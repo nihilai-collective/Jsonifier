@@ -37,8 +37,6 @@ namespace jsonifier::generic {
 		JSONIFIER_INLINE generic_value(const generic_value& other) noexcept : iter{ other.iter }, doc{ other.doc }, depth{ other.depth }, error_code{ other.error_code } {
 		}
 
-		template<internal::string_view_convertible_types key_type> JSONIFIER_INLINE value operator[](key_type&& key) const noexcept;
-
 		[[nodiscard]] JSONIFIER_INLINE error_codes rawJson(string_view& out) const noexcept {
 			if (error_code != error_codes::success) [[unlikely]] {
 				return error_code;
@@ -51,6 +49,7 @@ namespace jsonifier::generic {
 				}
 				if (doc->cursor == iter) [[likely]] {
 					doc->cursor = afterClose;
+					doc->depth	= depth - 1;
 				}
 				out = string_view{ std::bit_cast<const char*>(valueStart), static_cast<uint64_t>(doc->root + *(afterClose - 1) + 1 - valueStart) };
 				return error_codes::success;
@@ -150,6 +149,17 @@ namespace jsonifier::generic {
 			return unescape(iter, out);
 		}
 
+		[[nodiscard]] JSONIFIER_INLINE error_codes getString(string_view& out) const noexcept {
+			if (error_code != error_codes::success) [[unlikely]] {
+				return error_code;
+			}
+			if (!doc->template charAt<internal::uint_c_v<'"'>>(iter)) [[unlikely]] {
+				return error_codes::incorrect_type;
+			}
+			consume();
+			return unescape(iter, out);
+		}
+
 		[[nodiscard]] JSONIFIER_INLINE error_codes getBool(bool& out) const noexcept {
 			if (error_code != error_codes::success) [[unlikely]] {
 				return error_code;
@@ -170,8 +180,6 @@ namespace jsonifier::generic {
 				}
 			}
 		}
-
-		JSONIFIER_INLINE value findFieldUnordered(string_view key) const noexcept;
 
 		JSONIFIER_INLINE value atPointer(string_view pointer) const noexcept;
 
@@ -218,12 +226,16 @@ namespace jsonifier::generic {
 				source + length, state);
 		}
 
-		template<internal::string_types value_type> JSONIFIER_INLINE error_codes unescape(internal::read_structural_index_ptr stringIter, value_type& result) const noexcept {
+		template<internal::string_types value_type> JSONIFIER_INLINE_EXCEPT_GCC_AVX512 error_codes unescape(internal::read_structural_index_ptr stringIter, value_type& result) const noexcept {
 			internal::read_buffer_ptr stringStart = doc->root + *stringIter + 1;
 			if (const uint64_t directLength = zeroCopyLength<true>(stringStart); directLength != noZeroCopy) [[likely]] {
 				result = value_type{ std::bit_cast<const char*>(stringStart), static_cast<size_t>(directLength) };
 				return error_codes::success;
 			}
+			return unescapeSlow(stringStart, result);
+		}
+
+		template<internal::string_types value_type> JSONIFIER_NOINLINE error_codes unescapeSlow(internal::read_buffer_ptr stringStart, value_type& result) const noexcept {
 			char* scratch	  = doc->arena->scratch();
 			const auto parsed = internal::string_parser::impl(stringStart, doc->end, scratch);
 			if (parsed.outLength == std::numeric_limits<uint64_t>::max()) [[unlikely]] {
@@ -382,6 +394,7 @@ namespace jsonifier::generic {
 		JSONIFIER_INLINE void consume() const noexcept {
 			if (doc->cursor == iter) [[likely]] {
 				doc->cursor = iter + 1;
+				doc->depth	= depth - 1;
 			}
 		}
 
