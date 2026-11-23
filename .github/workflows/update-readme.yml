@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Nihilai Collective Corp
+# https://github.com/nihilai-collective/jsonifier
+# .github/workflows/update-readme.yml
+
+name: Update ReadMe Geomeans
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/update-readme.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-readme
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Fetch Json-Performance results
+        run: |
+          for pair in main:main generic-parsing-main:generic; do
+            branch="${pair%%:*}"
+            dest="jp-data/${pair##*:}"
+            git clone -q --depth 1 --filter=blob:none --sparse --branch "$branch" https://github.com/nihilai-collective/Json-Performance.git "$dest"
+            git -C "$dest" sparse-checkout set csv
+          done
+
+      - name: Rewrite ReadMe geomeans
+        run: |
+          python3 - <<'EOF'
+          import csv, json, math, os, re
+
+          DATA = 'jp-data'
+          ORDER = ['Linux-GCC', 'Linux-Clang', 'macOS-GCC', 'macOS-Clang', 'Windows-MSVC']
+          LABEL = {'Linux-GCC': 'Linux GCC', 'Linux-Clang': 'Linux Clang', 'macOS-GCC': 'macOS GCC',
+                   'macOS-Clang': 'macOS Clang', 'Windows-MSVC': 'Windows MSVC'}
+
+          def load(path):
+              with open(path, encoding='utf-8') as f:
+                  lines = [l for l in f if not l.startswith('#') and l.strip()]
+              return {r['Library']: float(r['Throughput (MB/s)']) for r in csv.DictReader(lines)}
+
+          def tests(key, plat):
+              folder = os.path.join(DATA, key, 'csv', plat)
+              for name in sorted(os.listdir(folder)):
+                  if name.endswith('.csv') and name != 'Results.csv':
+                      yield name[:-4], load(os.path.join(folder, name))
+
+          def best(rows, prefix):
+              hits = [v for k, v in rows.items() if k.lower().startswith(prefix)]
+              return max(hits) if hits else None
+
+          def geomean(values):
+              return math.exp(sum(math.log(v) for v in values) / len(values)) if values else None
+
+          def ratio(key, plat, rival, kind=None):
+              out = []
+              for name, rows in tests(key, plat):
+                  if kind and not name.replace(' (Reused)', '').endswith(kind):
+                      continue
+                  mine, theirs = best(rows, 'jsonifier'), best(rows, rival)
+                  if mine and theirs:
+                      out.append(mine / theirs)
+              return geomean(out)
+
+          def fmt(x):
+              return f'{x:.2f}x' if x else 'n/a'
+
+          def span(values):
+              values = [v for v in values if v]
+              low, high = fmt(min(values)), fmt(max(values))
+              return low if low == high else f'{low} to {high}'
+
+          with open(os.path.join(DATA, 'main', 'csv', 'stats.json'), encoding='utf-8') as f:
+              main = json.load(f)
+
+          rows, cols = [], {k: [] for k in ('g', 's', 'o', 'rg', 'rs', 'rr', 'wg', 'ws')}
+          for plat in ORDER:
+              comp = main['platforms'][plat.lower()]['compiler'].split('-', 1)[1]
+              g = ratio('main', plat, 'glaze')
+              s = ratio('main', plat, 'simdjson')
+              o = ratio('generic', plat, 'simdjson (ondemand)')
+              cols['g'].append(g); cols['s'].append(s); cols['o'].append(o)
+              cols['rg'].append(ratio('main', plat, 'glaze', 'Read'))
+              cols['rs'].append(ratio('main', plat, 'simdjson (ondemand)', 'Read'))
+              cols['rr'].append(ratio('main', plat, 'simdjson (reflection)', 'Read'))
+              cols['wg'].append(ratio('main', plat, 'glaze', 'Write'))
+              cols['ws'].append(ratio('main', plat, 'simdjson (reflection)', 'Write'))
+              rows.append(f'| {LABEL[plat]} {comp} | {fmt(g)} | {fmt(s)} | {fmt(o)} |')
+
+          with open('ReadMe.md', encoding='utf-8') as f:
+              text = f.read()
+
+          header = '| :--- | :---: | :---: | :---: |\n'
+          start = text.index(header) + len(header)
+          end = text.index('\n\n', start)
+          text = text[:start] + '\n'.join(rows) + text[end:]
+
+          text = re.sub(r'(\* \*\*Faster reads:\*\* geometric-mean parse throughput is ).*?( that of Glaze, ).*?( that of simdjson On Demand, and ).*?( that of simdjson)',
+                        lambda m: m.group(1) + span(cols['rg']) + m.group(2) + span(cols['rs']) + m.group(3) + span(cols['rr']) + m.group(4), text)
+          text = re.sub(r'(\* \*\*Faster writes:\*\* geometric-mean serialization throughput is ).*?( that of Glaze and ).*?( that of simdjson)',
+                        lambda m: m.group(1) + span(cols['wg']) + m.group(2) + span(cols['ws']) + m.group(3), text)
+          text = re.sub(r'(\* \*\*Generic \(schemaless\) parsing:\*\*.*?running ).*?( faster)',
+                        lambda m: m.group(1) + span(cols['o']) + m.group(2), text)
+
+          with open('ReadMe.md', 'w', encoding='utf-8', newline='\n') as f:
+              f.write(text)
+          EOF
+
+      - name: Commit ReadMe
+        run: |
+          git diff --quiet ReadMe.md && exit 0
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add ReadMe.md
+          git commit -q -m "Update ReadMe geomeans [skip ci]"
+          git push

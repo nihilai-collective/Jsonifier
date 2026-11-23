@@ -11,210 +11,209 @@
 
 namespace jsonifier::internal {
 
-	alignas(64) static constexpr array<json_structural_type, 256> jsonTypes = []() constexpr {
-		array<json_structural_type, 256> returnValues{};
-		using enum json_structural_type;
-		returnValues['"'] = string;
-		returnValues[','] = comma;
-		returnValues['0'] = number;
-		returnValues['1'] = number;
-		returnValues['2'] = number;
-		returnValues['3'] = number;
-		returnValues['4'] = number;
-		returnValues['5'] = number;
-		returnValues['6'] = number;
-		returnValues['7'] = number;
-		returnValues['8'] = number;
-		returnValues['9'] = number;
-		returnValues['-'] = number;
-		returnValues[':'] = colon;
-		returnValues['['] = array_start;
-		returnValues[']'] = array_end;
-		returnValues['n'] = null;
-		returnValues['t'] = boolean;
-		returnValues['f'] = boolean;
-		returnValues['{'] = object_start;
-		returnValues['}'] = object_end;
+	consteval array<json_structural_types, 256ULL> genJsonTypes() noexcept {
+		array<json_structural_types, 256ULL> returnValues{};
+		using enum json_structural_types;
+		returnValues[uint_c_v<'"'>] = string;
+		returnValues[uint_c_v<','>] = comma;
+		returnValues[uint_c_v<'0'>] = number;
+		returnValues[uint_c_v<'1'>] = number;
+		returnValues[uint_c_v<'2'>] = number;
+		returnValues[uint_c_v<'3'>] = number;
+		returnValues[uint_c_v<'4'>] = number;
+		returnValues[uint_c_v<'5'>] = number;
+		returnValues[uint_c_v<'6'>] = number;
+		returnValues[uint_c_v<'7'>] = number;
+		returnValues[uint_c_v<'8'>] = number;
+		returnValues[uint_c_v<'9'>] = number;
+		returnValues[uint_c_v<'-'>] = number;
+		returnValues[uint_c_v<':'>] = colon;
+		returnValues[uint_c_v<'['>] = array_start;
+		returnValues[uint_c_v<']'>] = array_end;
+		returnValues[uint_c_v<'n'>] = null;
+		returnValues[uint_c_v<'t'>] = boolean;
+		returnValues[uint_c_v<'f'>] = boolean;
+		returnValues[uint_c_v<'{'>] = object_start;
+		returnValues[uint_c_v<'}'>] = object_end;
 		return returnValues;
-	}();
+	}
 
-	template<typename derived_type_new> struct minifier {
-	  public:
-		using derived_type = derived_type_new;
+	alignas(64) inline constexpr auto jsonTypesRaw{ genJsonTypes() };
 
-		template<string_t string_type> inline base_t<string_type> minifyJson(string_type&& in) noexcept {
-			if (derivedRef.stringBuffer.size() < in.size()) [[unlikely]] {
-				derivedRef.stringBuffer.resize(in.size());
-			}
-			derivedRef.errors.clear();
-			read_buffer_ptr rootIter = in.data();
-			read_buffer_ptr endIter	 = rootIter + in.size();
-			derivedRef.section.template reset<false>(rootIter, in.size());
-			structural_index_ptr iter{ derivedRef.section.begin() };
-			structural_index_ptr endStructural = derivedRef.section.end();
-			base_t<string_type> newString{};
-			if (iter == endStructural) {
-				derivedRef.errors.emplace_back(error::constructError<status_classes::minifying, minify_statuses::no_input>(rootIter, &rootIter[*iter], endIter));
-			} else {
-				auto index = impl(iter, endStructural, derivedRef.stringBuffer, rootIter, endIter);
-				if (index != std::numeric_limits<uint64_t>::max()) {
-					newString.resize(index);
-					memcpy_wrapper(newString.data(), derivedRef.stringBuffer.data(), index);
-				}
-			}
-			return newString;
+	inline constexpr const json_structural_types* __restrict jsonTypes{ jsonTypesRaw.data() };
+
+	template<typename> struct register_compressor;
+
+	template<uint64_t... indices> struct register_compressor<integer_sequence<indices...>> {
+		template<uint64_t index> JSONIFIER_INLINE static void impl(uint64_t& written, const simd_array_t block, const uint64_t keep, write_buffer_ptr out) noexcept {
+			written += simd::opCompressStore(block.template get<index + 1>(), keep >> (simdBytesPerRegister * (index + 1)), out + written);
 		}
 
-		template<string_t input_string_type, string_t output_buffer_type> inline bool minifyJson(input_string_type&& in, output_buffer_type&& buffer) noexcept {
-			if (derivedRef.stringBuffer.size() < in.size()) [[unlikely]] {
-				derivedRef.stringBuffer.resize(in.size());
-			}
-			derivedRef.errors.clear();
-			read_buffer_ptr rootIter = in.data();
-			read_buffer_ptr endIter	 = rootIter + in.size();
-			derivedRef.section.template reset<false>(rootIter, in.size());
-			structural_index_ptr iter{ derivedRef.section.begin() };
-			structural_index_ptr endStructural = derivedRef.section.end();
-			if (iter == endStructural) {
-				derivedRef.errors.emplace_back(error::constructError<status_classes::minifying, minify_statuses::no_input>(rootIter, &rootIter[*iter], endIter));
-				return false;
-			}
-			auto index = impl(iter, endStructural, derivedRef.stringBuffer, rootIter, endIter);
-			if (index != std::numeric_limits<uint64_t>::max()) [[likely]] {
-				if (buffer.size() != index) [[likely]] {
-					buffer.resize(index);
-				}
-				memcpy_wrapper(buffer.data(), derivedRef.stringBuffer.data(), index);
-				return true;
-			} else {
-				return false;
-			}
-		}
-
-	  protected:
-		derived_type& derivedRef{ *static_cast<derived_type*>(this) };
-
-		minifier() noexcept						   = default;
-		minifier& operator=(const minifier& other) = delete;
-		minifier(const minifier& other)			   = delete;
-		minifier& operator=(minifier&& other)	   = delete;
-		minifier(minifier&& other)				   = delete;
-		~minifier() noexcept					   = default;
-
-		JSONIFIER_INLINE void skipWs(int64_t& currentDistance, read_buffer_ptr previousPtr) noexcept {
-			while (whitespaceTable[static_cast<uint8_t>(previousPtr[--currentDistance])]) {
-			}
-		}
-
-		template<typename iterator_type>
-		JSONIFIER_INLINE void backTrackWs(int64_t& currentDistance, read_buffer_ptr& previousPtr, iterator_type iter, read_buffer_ptr rootIter) noexcept {
-			currentDistance = (rootIter + *iter) - previousPtr;
-			skipWs(currentDistance, previousPtr);
-			++currentDistance;
-		}
-
-		template<string_t string_type, typename iterator, typename iterator_end> inline uint64_t impl(iterator* __restrict& iter, iterator_end* __restrict endStructural,
-			string_type&& outBuffer, read_buffer_ptr rootIter, read_buffer_ptr endIter) noexcept {
-			using enum json_structural_type;
-			auto previousPtr = rootIter + *iter;
-			int64_t currentDistance{};
-			uint64_t index{};
-			++iter;
-
-			while (true) {
-				switch (static_cast<uint64_t>(jsonTypes[static_cast<uint8_t>(*previousPtr)])) {
-					case static_cast<uint64_t>(string): {
-						backTrackWs(currentDistance, previousPtr, iter, rootIter);
-						if (currentDistance > 0) [[likely]] {
-							memcpy_wrapper(&outBuffer[index], previousPtr, static_cast<uint64_t>(currentDistance));
-							index += static_cast<uint64_t>(currentDistance);
-						} else {
-							derivedRef.errors.emplace_back(
-								jsonifier::internal::error::constructError<status_classes::minifying, minify_statuses::invalid_string_length>(rootIter, &rootIter[*iter], endIter));
-							return std::numeric_limits<uint64_t>::max();
-						}
-						break;
-					}
-					case static_cast<uint64_t>(comma): {
-						outBuffer[index] = ',';
-						++index;
-						break;
-					}
-					case static_cast<uint64_t>(number): {
-						currentDistance = 0;
-						while (!whitespaceTable[static_cast<uint8_t>(previousPtr[++currentDistance])] && ((previousPtr + currentDistance) < (rootIter + *iter))) {
-						}
-						if (currentDistance > 0) [[likely]] {
-							memcpy_wrapper(&outBuffer[index], previousPtr, static_cast<uint64_t>(currentDistance));
-							index += static_cast<uint64_t>(currentDistance);
-						} else {
-							derivedRef.errors.emplace_back(
-								jsonifier::internal::error::constructError<status_classes::minifying, minify_statuses::invalid_number_value>(rootIter, &rootIter[*iter], endIter));
-							return std::numeric_limits<uint64_t>::max();
-						}
-						break;
-					}
-					case static_cast<uint64_t>(colon): {
-						outBuffer[index] = ':';
-						++index;
-						break;
-					}
-					case static_cast<uint64_t>(array_start): {
-						outBuffer[index] = '[';
-						++index;
-						break;
-					}
-					case static_cast<uint64_t>(array_end): {
-						outBuffer[index] = ']';
-						++index;
-						break;
-					}
-					case static_cast<uint64_t>(null): {
-						static constexpr uint32_t nullV{ pack_values<string_literal{ "null" }>::value };
-						pow2_memcpy_wrapper<4>(&outBuffer[index], &nullV);
-						index += 4;
-						break;
-					}
-					case static_cast<uint64_t>(boolean): {
-						if (*previousPtr == 'f') {
-							static constexpr uint64_t falseV{ pack_values<string_literal{ "false" }>::value };
-							pow2_memcpy_wrapper<8>(&outBuffer[index], &falseV);
-							index += 5;
-						} else {
-							static constexpr uint32_t trueV{ pack_values<string_literal{ "true" }>::value };
-							pow2_memcpy_wrapper<4>(&outBuffer[index], &trueV);
-							index += 4;
-						}
-						break;
-					}
-					case static_cast<uint64_t>(object_start): {
-						outBuffer[index] = '{';
-						++index;
-						break;
-					}
-					case static_cast<uint64_t>(object_end): {
-						outBuffer[index] = '}';
-						++index;
-						break;
-					}
-					case static_cast<uint64_t>(unset):
-						[[fallthrough]];
-					case static_cast<uint64_t>(error):
-						[[fallthrough]];
-					default: {
-						derivedRef.errors.emplace_back(jsonifier::internal::error::constructError<status_classes::minifying, minify_statuses::incorrect_structural_index>(rootIter,
-							&rootIter[*iter], endIter));
-						return std::numeric_limits<uint64_t>::max();
-					}
-				}
-				if (iter >= endStructural) {
-					break;
-				}
-				previousPtr = rootIter + *iter;
-				++iter;
-			}
-			return index;
+		JSONIFIER_INLINE static uint64_t impl(const simd_array_t block, const uint64_t keep, write_buffer_ptr out) noexcept {
+			uint64_t written{ simd::opCompressStore(block.template get<0>(), keep, out) };
+			(impl<indices>(written, block, keep, out), ...);
+			return written;
 		}
 	};
 
-}// namespace internal
+	struct minify_registers {
+		const jsonifier_simd_int_t whitespaceTable{ simd::gatherValues<jsonifier_simd_int_t>(simd::whitespaceArray<simdBytesPerRegister>.data()) };
+		const jsonifier_simd_int_t quoteRegister{ simd::gatherValue<jsonifier_simd_int_t, '"'>() };
+		const jsonifier_simd_int_t bsRegister{ simd::gatherValue<jsonifier_simd_int_t, '\\'>() };
+#if JSONIFIER_CLMUL || JSONIFIER_SVE2
+		const simd::prefix_xor_op::ones_type prefixXorOnes{ simd::prefix_xor_op::ones() };
+#endif
+	};
+
+	struct block_minifier : public simd::rope_detector<rope_block> {
+		using rope_type = simd::rope_detector<rope_block>;
+		JSONIFIER_INLINE static simd_array_t loadBlock(read_buffer_ptr blockPtr) noexcept {
+			simd_array_t block;
+			block.template set<0>(simd::gatherValuesU<jsonifier_simd_int_t>(blockPtr));
+			if constexpr (simdRegistersPerBlock > 1) {
+				block.template set<1>(simd::gatherValuesU<jsonifier_simd_int_t>(blockPtr + simdBytesPerRegister));
+				if constexpr (simdRegistersPerBlock > 2) {
+					block.template set<2>(simd::gatherValuesU<jsonifier_simd_int_t>(blockPtr + simdBytesPerRegister * 2));
+					block.template set<3>(simd::gatherValuesU<jsonifier_simd_int_t>(blockPtr + simdBytesPerRegister * 3));
+				}
+			}
+			return block;
+		}
+
+		JSONIFIER_INLINE static void storeBlock(const simd_array_t block, write_buffer_ptr out) noexcept {
+			simd::storeU(block.template get<0>(), out);
+			if constexpr (simdRegistersPerBlock > 1) {
+				simd::storeU(block.template get<1>(), out + simdBytesPerRegister);
+				if constexpr (simdRegistersPerBlock > 2) {
+					simd::storeU(block.template get<2>(), out + simdBytesPerRegister * 2);
+					simd::storeU(block.template get<3>(), out + simdBytesPerRegister * 3);
+				}
+			}
+		}
+
+		JSONIFIER_INLINE static uint64_t store(const simd_array_t block, const uint64_t whitespace, write_buffer_ptr out) noexcept {
+			if (!whitespace) {
+				storeBlock(block, out);
+				return simdBytesPerBlock;
+			}
+			return register_compressor<make_integer_sequence<simdRegistersPerBlock - 1>>::impl(block, ~whitespace, out);
+		}
+
+		JSONIFIER_INLINE uint64_t whitespaceOf(const simd_array_t block) noexcept {
+#if JSONIFIER_CLMUL || JSONIFIER_SVE2
+			rope_type::next(block, registers.bsRegister, registers.quoteRegister, registers.prefixXorOnes);
+#else
+			rope_type::next(block, registers.bsRegister, registers.quoteRegister);
+#endif
+			uint64_t whitespace{ simd::ws_collector::impl(block, registers.whitespaceTable) };
+#if JSONIFIER_COMPILER_GCC
+			__asm__("" : "+r"(whitespace));
+#endif
+			return whitespace & ~rope_type::inString;
+		}
+
+		JSONIFIER_INLINE uint64_t impl(read_buffer_ptr blockPtr, write_buffer_ptr out) noexcept {
+			const simd_array_t block{ loadBlock(blockPtr) };
+			return store(block, whitespaceOf(block), out);
+		}
+
+		JSONIFIER_INLINE uint64_t implQuad(read_buffer_ptr blockPtr, write_buffer_ptr out) noexcept {
+			const simd_array_t first{ loadBlock(blockPtr) };
+			const simd_array_t second{ loadBlock(blockPtr + simdBytesPerBlock) };
+			const simd_array_t third{ loadBlock(blockPtr + simdBytesPerBlock * 2) };
+			const simd_array_t fourth{ loadBlock(blockPtr + simdBytesPerBlock * 3) };
+			const uint64_t firstWhitespace{ whitespaceOf(first) };
+			const uint64_t secondWhitespace{ whitespaceOf(second) };
+			const uint64_t thirdWhitespace{ whitespaceOf(third) };
+			const uint64_t fourthWhitespace{ whitespaceOf(fourth) };
+			if (!(firstWhitespace | secondWhitespace | thirdWhitespace | fourthWhitespace)) {
+				storeBlock(first, out);
+				storeBlock(second, out + simdBytesPerBlock);
+				storeBlock(third, out + simdBytesPerBlock * 2);
+				storeBlock(fourth, out + simdBytesPerBlock * 3);
+				return 4 * simdBytesPerBlock;
+			}
+			uint64_t written{ store(first, firstWhitespace, out) };
+			written += store(second, secondWhitespace, out + written);
+			written += store(third, thirdWhitespace, out + written);
+			return written + store(fourth, fourthWhitespace, out + written);
+		}
+
+		const minify_registers registers{};
+	};
+
+	template<typename derived_type_new> struct minifier {
+		using derived_type = derived_type_new;
+
+		template<string_types input_string_type, string_types output_buffer_type> inline bool minifyJson(input_string_type&& in, output_buffer_type&& buffer) {
+			derivedRef.lastError.clear();
+			read_buffer_ptr rootIter{ std::bit_cast<read_buffer_ptr>(in.data()) };
+			const uint64_t length{ in.size() };
+			read_buffer_ptr endIter{ rootIter + length };
+			uint64_t firstIndex{};
+			while (firstIndex < length && whitespaceTable[static_cast<uint64_t>(rootIter[firstIndex])]) {
+				++firstIndex;
+			}
+			if (firstIndex == length) [[unlikely]] {
+				derivedRef.lastError = error::constructError<status_classes::minifying, minify_statuses::no_input>(rootIter, rootIter, endIter);
+				return false;
+			}
+			const uint64_t requiredSize{ length + simdBytesPerBlock };
+			const minify_writer writer{ rootIter, endIter, *this };
+			if constexpr (resize_and_overwriteable_types<remove_cvref_t<output_buffer_type>>) {
+				buffer.resize_and_overwrite(requiredSize, writer);
+			} else {
+				buffer.resize(requiredSize);
+				buffer.resize(writer(buffer.data(), requiredSize));
+			}
+			return !derivedRef.lastError.hasError();
+		}
+
+	  protected:
+		struct minify_writer {
+			JSONIFIER_INLINE uint64_t operator()(char* __restrict outNew, uint64_t) const noexcept {
+				return owner.impl(std::bit_cast<write_buffer_ptr>(outNew), rootIter, endIter);
+			}
+
+			read_buffer_ptr rootIter;
+			read_buffer_ptr endIter;
+			minifier& owner;
+		};
+
+		inline minifier() noexcept				   = default;
+		minifier& operator=(minifier&& other)	   = delete;
+		minifier(minifier&& other)				   = delete;
+		minifier& operator=(const minifier& other) = delete;
+		minifier(const minifier& other)			   = delete;
+
+		JSONIFIER_INLINE uint64_t impl(write_buffer_ptr out, read_buffer_ptr rootIter, read_buffer_ptr endIter) noexcept {
+			write_buffer_ptr dst{ out };
+			read_buffer_ptr iter{ rootIter };
+			block_minifier blockMinifier{};
+			read_buffer_ptr lastQuad{ endIter - 4 * simdBytesPerBlock };
+			while (iter <= lastQuad) {
+				dst += blockMinifier.implQuad(iter, dst);
+				iter += 4 * simdBytesPerBlock;
+			}
+			while (static_cast<uint64_t>(endIter - iter) >= simdBytesPerBlock) {
+				dst += blockMinifier.impl(iter, dst);
+				iter += simdBytesPerBlock;
+			}
+			if (const uint64_t remaining = static_cast<uint64_t>(endIter - iter); remaining != 0) {
+				alignas(simdBytesPerRegister) uint8_t tail[simdBytesPerBlock];
+				tail_block_builder::template impl<simdBytesPerBlock>(tail, iter, remaining);
+				dst += blockMinifier.impl(tail, dst);
+			}
+			if (blockMinifier.prevInString) [[unlikely]] {
+				derivedRef.lastError = error::constructError<status_classes::minifying, minify_statuses::invalid_string_length>(rootIter, endIter, endIter);
+				return 0;
+			}
+			return static_cast<uint64_t>(dst - out);
+		}
+
+		inline ~minifier() noexcept = default;
+
+		derived_type& __restrict derivedRef{ *static_cast<derived_type*>(this) };
+	};
+
+}
