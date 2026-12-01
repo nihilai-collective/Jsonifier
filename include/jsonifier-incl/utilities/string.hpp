@@ -471,23 +471,27 @@ namespace jsonifier {
 
 		JSONIFIER_INLINE void reserve(size_type capacityNew) {
 			if (capacityNew > capacityVal) [[likely]] {
-				pointer newPtr{ allocator::allocate(capacityNew + 1) };
-				try {
-					if (dataVal) [[likely]] {
-						if (sizeVal > 0) [[likely]] {
-							std::uninitialized_move(dataVal, dataVal + sizeVal, newPtr);
-						}
-						allocator::deallocate(dataVal, capacityVal + 1);
+				reserveOutline(capacityNew);
+			}
+		}
+
+		JSONIFIER_NOINLINE void reserveOutline(size_type capacityNew) {
+			pointer newPtr{ allocator::allocate(capacityNew + 1) };
+			try {
+				if (dataVal) [[likely]] {
+					if (sizeVal > 0) [[likely]] {
+						std::uninitialized_move(dataVal, dataVal + sizeVal, newPtr);
 					}
-					capacityVal = capacityNew;
-					dataVal		= newPtr;
-					if (dataVal) {
-						allocator::construct(&dataVal[sizeVal], value_type{});
-					}
-				} catch (...) {
-					allocator::deallocate(newPtr, capacityNew + 1);
-					throw;
+					allocator::deallocate(dataVal, capacityVal + 1);
 				}
+				capacityVal = capacityNew;
+				dataVal		= newPtr;
+				if (dataVal) {
+					allocator::construct(&dataVal[sizeVal], value_type{});
+				}
+			} catch (...) {
+				allocator::deallocate(newPtr, capacityNew + 1);
+				throw;
 			}
 		}
 

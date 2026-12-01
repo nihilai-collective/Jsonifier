@@ -22,24 +22,69 @@
 ##### *Often more than slightly.
 
 ----
-Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to read and write JSON **1.8x to 2.1x faster than Glaze** and **1.8x to 2.8x faster than simdjson**, across every major compiler and both x86-64 and ARM64. ([Nov 23, 2026 results](https://github.com/nihilai-collective/Json-Performance))
+Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to read and write JSON **1.9x to 2.2x faster than Glaze** and **1.8x to 2.8x faster than simdjson**, across every major compiler and both x86-64 and ARM64. ([Nov 30, 2026 results](https://github.com/nihilai-collective/Json-Performance))
 
-* **Schema-aware (reflected structs):** 1010 wins, 12 ties, and 23 losses in 1045 head-to-head tests against Glaze and simdjson on Linux, macOS, and Windows.
-* **Faster reads:** geometric-mean parse throughput is 1.37x to 1.50x that of Glaze, 1.71x to 2.05x that of simdjson On Demand, and 1.43x that of simdjson's C++26 reflection reader on both GCC builds.
-* **Faster writes:** geometric-mean serialization throughput is 2.20x to 3.38x that of Glaze and 4.76x to 5.70x that of simdjson's C++26 reflection writer.
-* **Generic (schemaless) parsing:** 1722 wins, 20 ties, and 58 losses in 1800 head-to-head tests against simdjson On Demand, running 1.29x to 1.40x faster across all five builds.
+* **Schema-aware (reflected structs):** 1008 wins, 13 ties, and 24 losses in 1045 head-to-head tests against Glaze and simdjson on Linux, macOS, and Windows.
+* **Faster reads:** geometric-mean parse throughput is 1.35x to 1.51x that of Glaze, 1.67x to 2.08x that of simdjson On Demand, and 1.39x to 1.41x that of simdjson's C++26 reflection reader on both GCC builds.
+* **Faster writes:** geometric-mean serialization throughput is 2.37x to 3.56x that of Glaze and 5.25x to 5.88x that of simdjson's C++26 reflection writer.
+* **Generic (schemaless) parsing:** 1756 wins, 10 ties, and 34 losses in 1800 head-to-head tests against simdjson On Demand, running 1.29x to 1.43x faster across all five builds.
 * **Portable:** CI-verified on GCC, Clang, and MSVC, on both the detected SIMD backend (whatever the runner's CPU supports, such as AVX-512 on x86-64 or NEON on arm64 macOS) and the pure-scalar fallback.
 * **Strict:** fully [RFC8259](https://datatracker.ietf.org/doc/html/rfc8259) compliant.
 
-| Platform | vs Glaze (schema-aware) | vs simdjson (schema-aware) | vs simdjson On Demand (generic) |
-| :--- | :---: | :---: | :---: |
-| Linux GCC 16.2.1 | 1.84x | 2.52x | 1.34x |
-| Linux Clang 24.0.0 | 1.84x | 1.91x | 1.29x |
-| macOS GCC 16.2.0 | 2.13x | 2.75x | 1.40x |
-| macOS Clang 23.1.5 | 2.01x | 2.05x | 1.39x |
-| Windows MSVC 19.52 | 1.81x | 1.84x | 1.34x |
+<!-- dashboard:start -->
+### Scoreboard
 
-<sub>Geometric mean of per-test throughput ratios: Jsonifier's best variant against each competitor's best variant. Glaze has no schemaless entry in the generic suite.</sub>
+| Suite | ISA | Builds | Wins | Ties | Losses | Win rate | Geomean vs fastest rival |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Schema-aware | AVX2 / NEON | 5 | **1008** | 13 | 24 | **96.5%** | **1.74x** |
+| Schema-aware | AVX-512 | 3 | **611** | 8 | 8 | **97.4%** | **1.84x** |
+| Generic (schemaless) | AVX2 / NEON | 5 | **1756** | 10 | 34 | **97.6%** | **1.37x** |
+| Generic (schemaless) | AVX-512 | 3 | **1026** | 8 | 46 | **95.0%** | **1.42x** |
+| Stage-1 (structural indexing) | AVX2 / NEON | 5 | **121** | 0 | 4 | **96.8%** | **1.27x** |
+| Stage-1 (structural indexing) | AVX-512 | 3 | **75** | 0 | 0 | **100.0%** | **1.33x** |
+| **Total** | | | **4597** | **39** | **116** | **96.7%** | |
+
+### Schema-aware
+
+| Build | vs Glaze | vs simdjson | W-T-L | Win rate |
+| :--- | :---: | :---: | :---: | :---: |
+| Linux GCC 16.2.1 | 1.92x | 2.60x | 209-0-0 | 100.0% |
+| Linux Clang 24.0.0 | 1.88x | 1.91x | 209-0-0 | 100.0% |
+| macOS GCC 16.2.0 | 2.17x | 2.75x | 182-12-15 | 87.1% |
+| macOS Clang 23.1.6 | 2.03x | 2.06x | 204-1-4 | 97.6% |
+| Windows MSVC 19.52.37029.0 | 1.88x | 1.83x | 204-0-5 | 97.6% |
+| Linux GCC 16.2.0 (AVX-512) | 2.08x | 2.61x | 201-5-3 | 96.2% |
+| Linux Clang 24.0.0 (AVX-512) | 2.03x | 1.98x | 209-0-0 | 100.0% |
+| Windows MSVC 19.52.37029.0 (AVX-512) | 2.12x | 2.04x | 201-3-5 | 96.2% |
+
+### Generic (schemaless)
+
+| Build | vs simdjson On Demand | W-T-L | Win rate |
+| :--- | :---: | :---: | :---: |
+| Linux GCC 16.2.1 | 1.35x | 358-0-2 | 99.4% |
+| Linux Clang 24.0.0 | 1.29x | 348-0-12 | 96.7% |
+| macOS GCC 16.2.0 | 1.41x | 350-5-5 | 97.2% |
+| macOS Clang 23.1.6 | 1.43x | 342-5-13 | 95.0% |
+| Windows MSVC 19.52.37029.0 | 1.36x | 358-0-2 | 99.4% |
+| Linux GCC 16.0.1 (AVX-512) | 1.31x | 336-4-20 | 93.3% |
+| Linux Clang 24.0.0 (AVX-512) | 1.41x | 344-2-14 | 95.6% |
+| Windows MSVC 19.52.37029.0 (AVX-512) | 1.55x | 346-2-12 | 96.1% |
+
+### Stage-1 (structural indexing)
+
+| Build | vs simdjson stage 1 | W-T-L | Win rate |
+| :--- | :---: | :---: | :---: |
+| Linux GCC 16.2.1 | 1.21x | 25-0-0 | 100.0% |
+| Linux Clang 24.0.0 | 1.21x | 25-0-0 | 100.0% |
+| macOS GCC 16.2.0 | 1.29x | 24-0-1 | 96.0% |
+| macOS Clang 23.1.6 | 1.27x | 22-0-3 | 88.0% |
+| Windows MSVC 19.52.37029.0 | 1.36x | 25-0-0 | 100.0% |
+| Linux GCC 16.0.1 (AVX-512) | 1.37x | 25-0-0 | 100.0% |
+| Linux Clang 24.0.0 (AVX-512) | 1.27x | 25-0-0 | 100.0% |
+| Windows MSVC 19.52.37029.0 (AVX-512) | 1.35x | 25-0-0 | 100.0% |
+
+<sub>Geometric mean of per-test throughput ratios: Jsonifier's best variant against each competitor's best variant ("fastest rival" takes the fastest non-Jsonifier library per test). W-T-L is Jsonifier's head-to-head record, decided by Welch's t-test. Glaze has no schemaless or stage-1 entry.</sub>
+<!-- dashboard:end -->
 
 **Jsonifier is fully [RFC8259](https://datatracker.ietf.org/doc/html/rfc8259) compliant.**
 
@@ -268,10 +313,6 @@ This library is licensed under the MIT License. See the [LICENSE](License.md) fi
 ## Contributing
 
 Contributions are welcome! Please feel free to submit pull requests or open issues on GitHub.
-
----
-
-**Star this repository if you find it useful!** ⭐
 
 ---
 

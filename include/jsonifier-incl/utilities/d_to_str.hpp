@@ -501,6 +501,29 @@ namespace jsonifier::internal {
 		bool hasLastDigit;
 	};
 
+	template<typename uint_type> JSONIFIER_NOINLINE to_decimal_result toDecimalIrregular(uint_type binSig, int64_t binExp) noexcept {
+		static constexpr int32_t extraShift{ exp_shift_table::extraShift };
+		int32_t decExp{ computeDecExp(static_cast<int32_t>(binExp), false) };
+		uint8_t shift{ static_cast<uint8_t>(computeExpShift(static_cast<int32_t>(binExp), decExp + 1) + extraShift) };
+		uint128 pow10{ staticData.pow10Significands[-decExp - 1] };
+		uint128 p{ umul192Hi128(pow10.hi, pow10.lo, static_cast<uint64_t>(binSig) << shift) };
+
+		int64_t integral{ static_cast<int64_t>(p.hi >> extraShift) };
+		uint64_t fractional{ (p.hi << (64 - extraShift)) | (p.lo >> extraShift) };
+
+		uint64_t halfUlp{ pow10.hi >> (extraShift + 1 - static_cast<int32_t>(shift)) };
+		bool roundUp{ halfUlp > ~uint64_t(0ULL) - fractional };
+		bool roundDown{ (halfUlp >> 1) > fractional };
+		integral += (roundUp ? 1LL : 0LL);
+
+		int32_t digit{ static_cast<int32_t>(umul128AddHi64(fractional, 10ULL, (1ULL << 63) - 1ULL)) };
+		int32_t lo{ static_cast<int32_t>(umul128AddHi64(fractional - (halfUlp >> 1), 10ULL, ~uint64_t(0ULL))) };
+		if (digit < lo) {
+			digit = lo;
+		}
+		return { digit, integral, decExp, (static_cast<uint32_t>(roundUp) + static_cast<uint32_t>(roundDown)) == 0U };
+	}
+
 	template<typename float_type, typename uint_type> JSONIFIER_INLINE to_decimal_result toDecimal(uint_type binSig, int64_t rawExp, bool regular) noexcept {
 		using traits = float_traits<float_type>;
 		int64_t binExp{ rawExp - traits::expOffset };
@@ -508,25 +531,7 @@ namespace jsonifier::internal {
 		static constexpr int32_t extraShift{ exp_shift_table::extraShift };
 
 		if (!regular) [[unlikely]] {
-			int32_t decExp{ computeDecExp(static_cast<int32_t>(binExp), false) };
-			uint8_t shift{ static_cast<uint8_t>(computeExpShift(static_cast<int32_t>(binExp), decExp + 1) + extraShift) };
-			uint128 pow10{ staticData.pow10Significands[-decExp - 1] };
-			uint128 p{ umul192Hi128(pow10.hi, pow10.lo, static_cast<uint64_t>(binSig) << shift) };
-
-			int64_t integral{ static_cast<int64_t>(p.hi >> extraShift) };
-			uint64_t fractional{ (p.hi << (64 - extraShift)) | (p.lo >> extraShift) };
-
-			uint64_t halfUlp{ pow10.hi >> (extraShift + 1 - static_cast<int32_t>(shift)) };
-			bool roundUp{ halfUlp > ~uint64_t(0ULL) - fractional };
-			bool roundDown{ (halfUlp >> 1) > fractional };
-			integral += (roundUp ? 1LL : 0LL);
-
-			int32_t digit{ static_cast<int32_t>(umul128AddHi64(fractional, 10ULL, (1ULL << 63) - 1ULL)) };
-			int32_t lo{ static_cast<int32_t>(umul128AddHi64(fractional - (halfUlp >> 1), 10ULL, ~uint64_t(0ULL))) };
-			if (digit < lo) {
-				digit = lo;
-			}
-			return { digit, integral, decExp, (static_cast<uint32_t>(roundUp) + static_cast<uint32_t>(roundDown)) == 0U };
+			return toDecimalIrregular(binSig, binExp);
 		}
 
 		static constexpr uint64_t log102Sig{ 78'913ULL };

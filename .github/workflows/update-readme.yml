@@ -26,92 +26,190 @@ jobs:
 
       - name: Fetch Json-Performance results
         run: |
-          for pair in main:main generic-parsing-main:generic; do
-            branch="${pair%%:*}"
-            dest="jp-data/${pair##*:}"
-            git clone -q --depth 1 --filter=blob:none --sparse --branch "$branch" https://github.com/nihilai-collective/Json-Performance.git "$dest"
-            git -C "$dest" sparse-checkout set csv
+          for branch in main benchmarking-avx512-main generic-parsing-main generic-parsing-avx512-main stage-1-parsing-main stage-1-parsing-avx512-main; do
+            git clone -q --depth 1 --filter=blob:none --sparse --branch "$branch" https://github.com/nihilai-collective/Json-Performance.git "jp-data/$branch"
+            git -C "jp-data/$branch" sparse-checkout set csv
           done
 
-      - name: Rewrite ReadMe geomeans
+      - name: Rewrite ReadMe dashboard
         run: |
-          python3 - <<'EOF'
-          import csv, json, math, os, re
+          python3 - jp-data ReadMe.md <<'EOF'
+          import csv, json, math, os, re, sys
+          from datetime import datetime
 
-          DATA = 'jp-data'
+          DATA = sys.argv[1]
+          README = sys.argv[2]
           ORDER = ['Linux-GCC', 'Linux-Clang', 'macOS-GCC', 'macOS-Clang', 'Windows-MSVC']
           LABEL = {'Linux-GCC': 'Linux GCC', 'Linux-Clang': 'Linux Clang', 'macOS-GCC': 'macOS GCC',
                    'macOS-Clang': 'macOS Clang', 'Windows-MSVC': 'Windows MSVC'}
+          SUITES = [
+              ('Schema-aware', 'main', 'benchmarking-avx512-main', 'jsonifier (combined)',
+               [('Glaze', 'glaze'), ('simdjson', 'simdjson')]),
+              ('Generic (schemaless)', 'generic-parsing-main', 'generic-parsing-avx512-main', 'jsonifier (generic)',
+               [('simdjson On Demand', 'simdjson (ondemand)')]),
+              ('Stage-1 (structural indexing)', 'stage-1-parsing-main', 'stage-1-parsing-avx512-main', 'jsonifier (stage-1)',
+               [('simdjson stage 1', 'simdjson (stage-1)')]),
+          ]
+
 
           def load(path):
               with open(path, encoding='utf-8') as f:
                   lines = [l for l in f if not l.startswith('#') and l.strip()]
               return {r['Library']: float(r['Throughput (MB/s)']) for r in csv.DictReader(lines)}
 
-          def tests(key, plat):
-              folder = os.path.join(DATA, key, 'csv', plat)
+
+          def tests(branch, plat):
+              folder = os.path.join(DATA, branch, 'csv', plat)
               for name in sorted(os.listdir(folder)):
                   if name.endswith('.csv') and name != 'Results.csv':
                       yield name[:-4], load(os.path.join(folder, name))
+
 
           def best(rows, prefix):
               hits = [v for k, v in rows.items() if k.lower().startswith(prefix)]
               return max(hits) if hits else None
 
+
+          def best_rival(rows):
+              hits = [v for k, v in rows.items() if not k.lower().startswith('jsonifier')]
+              return max(hits) if hits else None
+
+
           def geomean(values):
               return math.exp(sum(math.log(v) for v in values) / len(values)) if values else None
 
-          def ratio(key, plat, rival, kind=None):
+
+          def ratios(branch, plat, rival=None, kind=None):
               out = []
-              for name, rows in tests(key, plat):
+              for name, rows in tests(branch, plat):
                   if kind and not name.replace(' (Reused)', '').endswith(kind):
                       continue
-                  mine, theirs = best(rows, 'jsonifier'), best(rows, rival)
+                  mine = best(rows, 'jsonifier')
+                  theirs = best(rows, rival) if rival else best_rival(rows)
                   if mine and theirs:
                       out.append(mine / theirs)
-              return geomean(out)
+              return out
+
+
+          def ratio(branch, plat, rival=None, kind=None):
+              return geomean(ratios(branch, plat, rival, kind))
+
 
           def fmt(x):
               return f'{x:.2f}x' if x else 'n/a'
 
-          def span(values):
+
+          def span(values, digits=2):
               values = [v for v in values if v]
-              low, high = fmt(min(values)), fmt(max(values))
+              low, high = f'{min(values):.{digits}f}x', f'{max(values):.{digits}f}x'
               return low if low == high else f'{low} to {high}'
 
-          with open(os.path.join(DATA, 'main', 'csv', 'stats.json'), encoding='utf-8') as f:
-              main = json.load(f)
 
-          rows, cols = [], {k: [] for k in ('g', 's', 'o', 'rg', 'rs', 'rr', 'wg', 'ws')}
-          for plat in ORDER:
-              comp = main['platforms'][plat.lower()]['compiler'].split('-', 1)[1]
-              g = ratio('main', plat, 'glaze')
-              s = ratio('main', plat, 'simdjson')
-              o = ratio('generic', plat, 'simdjson (ondemand)')
-              cols['g'].append(g); cols['s'].append(s); cols['o'].append(o)
+          def stats(branch):
+              with open(os.path.join(DATA, branch, 'csv', 'stats.json'), encoding='utf-8') as f:
+                  return json.load(f)
+
+
+          def pick(table, library):
+              return next(v for k, v in table.items() if k.lower() == library)
+
+
+          def wtl(t):
+              return f"{t['wins']}-{t['ties']}-{t['losses']}"
+
+
+          def rate(t):
+              return f"{100 * t['wins'] / (t['wins'] + t['ties'] + t['losses']):.1f}%"
+
+
+          def platforms(branch):
+              return [p for p in ORDER if os.path.isdir(os.path.join(DATA, branch, 'csv', p))]
+
+
+          def build_label(st, plat, isa):
+              comp = st['platforms'][plat.lower()]['compiler'].split('-', 1)[1]
+              return f'{LABEL[plat]} {comp}' + (' (AVX-512)' if isa else '')
+
+
+          def dashboard():
+              out, board, total = [], [], {'wins': 0, 'ties': 0, 'losses': 0}
+              sections = []
+              for title, base, wide, library, rivals in SUITES:
+                  rows = []
+                  for branch, isa in ((base, False), (wide, True)):
+                      st = stats(branch)
+                      t = pick(st['summary'], library)
+                      for k in total:
+                          total[k] += t[k]
+                      everything = [r for p in platforms(branch) for r in ratios(branch, p)]
+                      board.append(f"| {title} | {'AVX-512' if isa else 'AVX2 / NEON'} | {len(platforms(branch))} | **{t['wins']}** | {t['ties']} | {t['losses']} | **{rate(t)}** | **{fmt(geomean(everything))}** |")
+                      for plat in platforms(branch):
+                          pt = pick(st['platforms'][plat.lower()]['wtl'], library)
+                          cells = ' | '.join(fmt(ratio(branch, plat, prefix)) for _, prefix in rivals)
+                          rows.append(f'| {build_label(st, plat, isa)} | {cells} | {wtl(pt)} | {rate(pt)} |')
+                  head = ' | '.join(f'vs {name}' for name, _ in rivals)
+                  sections.append((title, head, len(rivals), rows))
+              out.append('### Scoreboard')
+              out.append('')
+              out.append('| Suite | ISA | Builds | Wins | Ties | Losses | Win rate | Geomean vs fastest rival |')
+              out.append('| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |')
+              out.extend(board)
+              out.append(f"| **Total** | | | **{total['wins']}** | **{total['ties']}** | **{total['losses']}** | **{rate(total)}** | |")
+              for title, head, count, rows in sections:
+                  out.append('')
+                  out.append(f'### {title}')
+                  out.append('')
+                  out.append(f'| Build | {head} | W-T-L | Win rate |')
+                  out.append('| :--- | ' + ':---: | ' * count + ':---: | :---: |')
+                  out.extend(rows)
+              out.append('')
+              out.append("<sub>Geometric mean of per-test throughput ratios: Jsonifier's best variant against each competitor's best variant (\"fastest rival\" takes the fastest non-Jsonifier library per test). W-T-L is Jsonifier's head-to-head record, decided by Welch's t-test. Glaze has no schemaless or stage-1 entry.</sub>")
+              return '\n'.join(out)
+
+
+          main, generic = stats('main'), stats('generic-parsing-main')
+          cols = {k: [] for k in ('g', 's', 'o', 'rg', 'rs', 'rr', 'wg', 'ws')}
+          for plat in platforms('main'):
+              cols['g'].append(ratio('main', plat, 'glaze'))
+              cols['s'].append(ratio('main', plat, 'simdjson'))
               cols['rg'].append(ratio('main', plat, 'glaze', 'Read'))
               cols['rs'].append(ratio('main', plat, 'simdjson (ondemand)', 'Read'))
               cols['rr'].append(ratio('main', plat, 'simdjson (reflection)', 'Read'))
               cols['wg'].append(ratio('main', plat, 'glaze', 'Write'))
               cols['ws'].append(ratio('main', plat, 'simdjson (reflection)', 'Write'))
-              rows.append(f'| {LABEL[plat]} {comp} | {fmt(g)} | {fmt(s)} | {fmt(o)} |')
+          for plat in platforms('generic-parsing-main'):
+              cols['o'].append(ratio('generic-parsing-main', plat, 'simdjson (ondemand)'))
 
-          with open('ReadMe.md', encoding='utf-8') as f:
+
+          def tally(st, library):
+              t = pick(st['summary'], library)
+              return f"{t['wins']} wins, {t['ties']} ties, and {t['losses']} losses in {t['wins'] + t['ties'] + t['losses']}"
+
+
+          with open(README, encoding='utf-8') as f:
               text = f.read()
 
-          header = '| :--- | :---: | :---: | :---: |\n'
-          start = text.index(header) + len(header)
-          end = text.index('\n\n', start)
-          text = text[:start] + '\n'.join(rows) + text[end:]
+          start, end = '<!-- dashboard:start -->\n', '<!-- dashboard:end -->'
+          a = text.index(start) + len(start)
+          b = text.index(end, a)
+          text = text[:a] + dashboard() + '\n' + text[b:]
 
+          date = datetime.fromisoformat(main['generatedAt'][:19]).strftime('%b %d, %Y').replace(' 0', ' ')
+          text = re.sub(r'\*\*[\d.]+x(?: to [\d.]+x)? faster than Glaze\*\*', f"**{span(cols['g'], 1)} faster than Glaze**", text)
+          text = re.sub(r'\*\*[\d.]+x(?: to [\d.]+x)? faster than simdjson\*\*', f"**{span(cols['s'], 1)} faster than simdjson**", text)
+          text = re.sub(r'\(\[\w{3} \d{1,2}, \d{4} results\]', f'([{date} results]', text)
+          text = re.sub(r'(\* \*\*Schema-aware \(reflected structs\):\*\* ).*?( head-to-head)',
+                        lambda m: m.group(1) + tally(main, 'jsonifier (combined)') + m.group(2), text)
           text = re.sub(r'(\* \*\*Faster reads:\*\* geometric-mean parse throughput is ).*?( that of Glaze, ).*?( that of simdjson On Demand, and ).*?( that of simdjson)',
                         lambda m: m.group(1) + span(cols['rg']) + m.group(2) + span(cols['rs']) + m.group(3) + span(cols['rr']) + m.group(4), text)
           text = re.sub(r'(\* \*\*Faster writes:\*\* geometric-mean serialization throughput is ).*?( that of Glaze and ).*?( that of simdjson)',
                         lambda m: m.group(1) + span(cols['wg']) + m.group(2) + span(cols['ws']) + m.group(3), text)
+          text = re.sub(r'(\* \*\*Generic \(schemaless\) parsing:\*\* ).*?( head-to-head)',
+                        lambda m: m.group(1) + tally(generic, 'jsonifier (generic)') + m.group(2), text)
           text = re.sub(r'(\* \*\*Generic \(schemaless\) parsing:\*\*.*?running ).*?( faster)',
                         lambda m: m.group(1) + span(cols['o']) + m.group(2), text)
 
-          with open('ReadMe.md', 'w', encoding='utf-8', newline='\n') as f:
+          with open(README, 'w', encoding='utf-8', newline='\n') as f:
               f.write(text)
           EOF
 
@@ -121,5 +219,5 @@ jobs:
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add ReadMe.md
-          git commit -q -m "Update ReadMe geomeans [skip ci]"
+          git commit -q -m "Update ReadMe dashboard [skip ci]"
           git push
