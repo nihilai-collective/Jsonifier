@@ -338,7 +338,7 @@ namespace jsonifier::internal {
 			return escapeLane<bitsPerByte>(string1Start, string1End, string2, escapeMask);
 		}
 
-		template<uint64_t bitsPerByte, typename basic_iterator01, typename basic_iterator02, typename integer_type> JSONIFIER_NOINLINE static basic_iterator02 escapeLane(
+		template<uint64_t bitsPerByte, typename basic_iterator01, typename basic_iterator02, typename integer_type> JSONIFIER_INLINE static basic_iterator02 escapeLane(
 			basic_iterator01& string1Start, const basic_iterator01 laneEnd, basic_iterator02 string2, integer_type escapeMask) noexcept {
 			while (escapeMask != 0) {
 				const uint64_t runLength{ simd::postCmpTzcntUnsafe(escapeMask) };
