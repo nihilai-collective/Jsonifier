@@ -250,9 +250,9 @@ namespace jsonifier::generic {
 
 		JSONIFIER_INLINE static string_stop_masks stringStopMasks(internal::read_buffer_ptr current) noexcept {
 			const internal::jsonifier_simd_int_t values{ internal::simd::gatherValuesU<internal::jsonifier_simd_int_t>(current) };
-			const internal::jsonifier_simd_int_t backslashes{ internal::simd::gatherValue<internal::jsonifier_simd_int_t>(internal::uint_c_v<'\\'>) };
-			const internal::jsonifier_simd_int_t quotes{ internal::simd::gatherValue<internal::jsonifier_simd_int_t>(internal::uint_c_v<'"'>) };
-			const internal::jsonifier_simd_int_t controlCeiling{ internal::simd::gatherValue<internal::jsonifier_simd_int_t>(internal::uint_c_v<0x20>) };
+			const internal::jsonifier_simd_int_t backslashes{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<'\\'>) };
+			const internal::jsonifier_simd_int_t quotes{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<'"'>) };
+			const internal::jsonifier_simd_int_t controlCeiling{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<0x20>) };
 #if JSONIFIER_AVX || JSONIFIER_AVX2 || JSONIFIER_AVX512
 			using mask_type = std::make_unsigned_t<decltype(internal::simd::opBitMask(internal::jsonifier_simd_int_t{}))>;
 			const uint64_t nonAscii{ static_cast<uint64_t>(static_cast<mask_type>(internal::simd::opBitMask(values))) };
@@ -260,7 +260,7 @@ namespace jsonifier::generic {
 				internal::simd::opCmpLtSignedRaw(values, controlCeiling)) };
 			return { nonAscii, static_cast<uint64_t>(static_cast<mask_type>(internal::simd::opBitMask(stopsAndHigh))) & ~nonAscii };
 #else
-			const internal::jsonifier_simd_int_t asciiCeiling{ internal::simd::gatherValue<internal::jsonifier_simd_int_t>(static_cast<uint8_t>(0x7F)) };
+			const internal::jsonifier_simd_int_t asciiCeiling{ internal::simd::setValues<internal::jsonifier_simd_int_t>(static_cast<uint8_t>(0x7F)) };
 			const auto stops{ internal::simd::opOr(internal::simd::opOr(internal::simd::opCmpEqRaw(values, backslashes), internal::simd::opCmpEqRaw(values, quotes)),
 				internal::simd::opCmpLtRaw(values, controlCeiling)) };
 	#if JSONIFIER_NEON

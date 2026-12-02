@@ -30,16 +30,16 @@ namespace intrinsics_tests {
 		std::cout << "SIMD Intrinsics Layer Tests (active backend: " << jsonifier::cpuArchName << ", width: " << activeWidth << " bytes)" << std::endl;
 
 		rt_ut::unit_test<"op_cmp_eq_all_match", true>::assert_eq(true, [] {
-			auto a		  = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0x41));
-			auto b		  = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0x41));
+			auto a		  = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0x41));
+			auto b		  = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0x41));
 			auto allMatch = jsonifier::internal::simd::opCmpEq(a, b);
-			auto noMatch  = jsonifier::internal::simd::opCmpEq(a, jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0x3A)));
+			auto noMatch  = jsonifier::internal::simd::opCmpEq(a, jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0x3A)));
 			return allMatch != noMatch && allMatch == jsonifier::internal::simd::opCmpEq(a, b);
 		});
 
 		rt_ut::unit_test<"op_cmp_eq_no_match", true>::assert_eq(true, [] {
-			auto a		   = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0x41));
-			auto b		   = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0x3A));
+			auto a		   = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0x41));
+			auto b		   = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0x3A));
 			auto noMatch   = jsonifier::internal::simd::opCmpEq(a, b);
 			auto selfMatch = jsonifier::internal::simd::opCmpEq(a, a);
 			return noMatch != selfMatch;
@@ -47,7 +47,7 @@ namespace intrinsics_tests {
 
 		rt_ut::unit_test<"op_cmp_eq_single_byte_positions_distinct", true>::assert_eq(true, [] {
 			alignas(64) uint8_t buffer[activeWidth];
-			auto needle = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0x3A));
+			auto needle = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0x3A));
 			std::vector<decltype(jsonifier::internal::simd::opCmpEq(jsonifier::internal::simd::gatherValues<active_simd_t>(buffer), needle))> results;
 			for (uint64_t targetPos = 0; targetPos < activeWidth; ++targetPos) {
 				std::memset(buffer, 0x41, activeWidth);
@@ -67,16 +67,16 @@ namespace intrinsics_tests {
 		});
 
 		rt_ut::unit_test<"op_bit_mask_all_zero", true>::assert_eq(true, [] {
-			auto zero	  = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0x00));
-			auto ones	  = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0xFF));
+			auto zero	  = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0x00));
+			auto ones	  = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0xFF));
 			auto zeroMask = jsonifier::internal::simd::opBitMask(zero);
 			auto onesMask = jsonifier::internal::simd::opBitMask(ones);
 			return zeroMask != onesMask && zeroMask == jsonifier::internal::simd::opBitMask(zero);
 		});
 
 		rt_ut::unit_test<"op_bit_mask_all_ones", true>::assert_eq(true, [] {
-			auto ones	  = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0xFF));
-			auto zero	  = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0x00));
+			auto ones	  = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0xFF));
+			auto zero	  = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0x00));
 			auto onesMask = jsonifier::internal::simd::opBitMask(ones);
 			auto zeroMask = jsonifier::internal::simd::opBitMask(zero);
 			return onesMask != zeroMask && onesMask == jsonifier::internal::simd::opBitMask(ones);
@@ -111,7 +111,7 @@ namespace intrinsics_tests {
 
 		rt_ut::unit_test<"op_bit_mask_raw_structural_sweep_distinct", true>::assert_eq(true, [] {
 			alignas(64) uint8_t buffer[activeWidth];
-			auto needle = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0x3A));
+			auto needle = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0x3A));
 			std::memset(buffer, 0x41, activeWidth);
 			auto baselineLoaded = jsonifier::internal::simd::gatherValues<active_simd_t>(buffer);
 			auto baselineRaw	= jsonifier::internal::simd::opCmpEqRaw(baselineLoaded, needle);
@@ -140,31 +140,31 @@ namespace intrinsics_tests {
 		});
 
 		rt_ut::unit_test<"op_and_basic", true>::assert_eq(true, [] {
-			auto a	 = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0xF0));
-			auto b	 = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0x0F));
+			auto a	 = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0xF0));
+			auto b	 = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0x0F));
 			auto res = jsonifier::internal::simd::opAnd(a, b);
 			return static_cast<bool>(jsonifier::internal::simd::opTest(res));
 		});
 
 		rt_ut::unit_test<"op_or_basic", true>::assert_eq(true, [] {
-			auto a		  = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0xF0));
-			auto b		  = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0x0F));
+			auto a		  = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0xF0));
+			auto b		  = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0x0F));
 			auto res	  = jsonifier::internal::simd::opOr(a, b);
-			auto expected = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0xFF));
+			auto expected = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0xFF));
 			auto match	  = jsonifier::internal::simd::opCmpEq(res, expected);
 			auto mismatch = jsonifier::internal::simd::opCmpEq(res, a);
 			return match != mismatch;
 		});
 
 		rt_ut::unit_test<"op_xor_self_is_zero", true>::assert_eq(true, [] {
-			auto a	 = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0x5A));
+			auto a	 = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0x5A));
 			auto res = jsonifier::internal::simd::opXor(a, a);
 			return static_cast<bool>(jsonifier::internal::simd::opTest(res));
 		});
 
 		rt_ut::unit_test<"op_subs_saturates_at_zero", true>::assert_eq(true, [] {
-			auto a	 = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0x05));
-			auto b	 = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0x10));
+			auto a	 = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0x05));
+			auto b	 = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0x10));
 			auto res = jsonifier::internal::simd::opSubs(a, b);
 			return static_cast<bool>(jsonifier::internal::simd::opTest(res));
 		});
@@ -201,12 +201,12 @@ namespace intrinsics_tests {
 		});
 
 		rt_ut::unit_test<"is_ascii_true_for_ascii", true>::assert_eq(true, [] {
-			auto v = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0x41));
+			auto v = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0x41));
 			return jsonifier::internal::simd::isAscii(v);
 		});
 
 		rt_ut::unit_test<"is_ascii_false_for_high_bit", true>::assert_eq(false, [] {
-			auto v = jsonifier::internal::simd::gatherValue<active_simd_t>(static_cast<uint8_t>(0x80));
+			auto v = jsonifier::internal::simd::setValues<active_simd_t>(static_cast<uint8_t>(0x80));
 			return jsonifier::internal::simd::isAscii(v);
 		});
 

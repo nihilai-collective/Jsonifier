@@ -43,11 +43,11 @@ namespace jsonifier::internal {
 
 	enum class stream_targets : uint8_t;
 
-	template<uint64_t bufferSize, stream_targets stream_target> struct basic_stream;
+	template<stream_targets stream_target> struct basic_stream;
 
 	template<typename value_type> struct is_basic_stream : std::false_type {};
 
-	template<uint64_t bufferSize, stream_targets stream_target> struct is_basic_stream<basic_stream<bufferSize, stream_target>> : std::true_type {};
+	template<stream_targets stream_target> struct is_basic_stream<basic_stream<stream_target>> : std::true_type {};
 
 	template<typename value_type>
 	concept basic_stream_types = is_basic_stream<remove_cvref_t<value_type>>::value;

@@ -74,7 +74,7 @@ namespace fastio_tests {
 
 	inline void basicStreamWritesThroughImmediatelyTest() {
 		stream_capture capture{};
-		jsonifier::internal::basic_stream<4> stream{};
+		jsonifier::internal::basic_stream<> stream{};
 		stream << "ab";
 		stream << std::string_view{ "0123456789" };
 		std::string captured = capture.finish();

@@ -17,6 +17,7 @@
 #include <jsonifier-incl/simd/avx.hpp>
 #include <jsonifier-incl/simd/bit_ops.hpp>
 #include <jsonifier-incl/utilities/simd_digits.hpp>
+#include <jsonifier-incl/utilities/i_to_str.hpp>
 
 namespace jsonifier::internal {
 
@@ -630,6 +631,18 @@ namespace jsonifier::internal {
 
 			*buffer = '-';
 			buffer += (traits::isNegative(bits) ? 1 : 0);
+
+			if constexpr (traits::numBits == 64) {
+				const uint64_t unbiasedExp{ static_cast<uint64_t>(binExp - traits::expBias) };
+				if (unbiasedExp < 27ULL && ((bits << (traits::numExpBits + 1)) << unbiasedExp) == 0ULL) {
+					const uint32_t magnitude{ static_cast<uint32_t>((binSig | traits::implicitBit) >> (static_cast<uint64_t>(traits::numSigBits) - unbiasedExp)) };
+					if (magnitude < 100'000'000U) {
+						buffer = digit_writer::writeBelow1e8(buffer, magnitude);
+						pow2_memcpy::impl<2>(buffer, ".0");
+						return buffer + 2;
+					}
+				}
+			}
 
 			const auto* d{ &staticData };
 			JSONIFIER_ASM(("" : "+r"(d)));

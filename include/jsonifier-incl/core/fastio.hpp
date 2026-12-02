@@ -51,7 +51,7 @@ namespace jsonifier::internal {
 	struct endl_t {};
 	inline constexpr endl_t endl{};
 
-	template<uint64_t bufferSize = 8192, stream_targets stream_target = stream_targets::stdout_target> struct basic_stream {
+	template<stream_targets stream_target = stream_targets::stdout_target> struct basic_stream {
 		inline constexpr explicit basic_stream() noexcept = default;
 
 		basic_stream& operator=(const basic_stream&) = delete;
@@ -62,15 +62,10 @@ namespace jsonifier::internal {
 		inline const basic_stream& operator<<(value_type&& value) const noexcept {
 			uint64_t indent{};
 			const uint64_t requiredSize{ get_size<options>::impl(value, indent) + 64 };
-			if (requiredSize > bufferSize) {
-				byte_alloc_buffer allocBuffer{ requiredSize };
-				if (allocBuffer) {
-					serializeAndWrite<options>(value, std::bit_cast<write_buffer_ptr>(allocBuffer.values), indent);
-				}
-				return *this;
+			byte_alloc_buffer allocBuffer{ requiredSize };
+			if (allocBuffer) {
+				serializeAndWrite<options>(value, std::bit_cast<write_buffer_ptr>(allocBuffer.values), indent);
 			}
-			alignas(64) uint8_t scratch[bufferSize];
-			serializeAndWrite<options>(value, std::bit_cast<write_buffer_ptr>(+scratch), indent);
 			return *this;
 		}
 
@@ -99,8 +94,7 @@ namespace jsonifier::internal {
 		}
 
 		inline const basic_stream& operator<<(endl_t) const noexcept {
-			static constexpr char newline{ '\n' };
-			write(&newline, 1);
+			write(+"\n", 1);
 			return *this;
 		}
 
@@ -173,9 +167,9 @@ namespace jsonifier::internal {
 	#pragma clang diagnostic ignored "-Wglobal-constructors"
 #endif
 
-	inline constexpr basic_stream<8192, stream_targets::stdout_target> cout{};
+	inline constexpr basic_stream<stream_targets::stdout_target> cout{};
 
-	inline constexpr basic_stream<8192, stream_targets::stderr_target> err{};
+	inline constexpr basic_stream<stream_targets::stderr_target> err{};
 
 #if JSONIFIER_COMPILER_CLANG
 	#pragma clang diagnostic pop

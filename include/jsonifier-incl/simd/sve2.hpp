@@ -66,7 +66,7 @@ namespace jsonifier::internal::simd {
 		return svext_u8(previous, current, shift);
 	}
 
-	template<simd_int_sve2_types simd_int_t01, uint8_t value> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue() noexcept {
+	template<simd_int_sve2_types simd_int_t01, uint8_t value> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues() noexcept {
 		return svdup_n_u8(value);
 	}
 
@@ -135,13 +135,13 @@ namespace jsonifier::internal::simd {
 
 	template<simd_int_sve2_types simd_int_t01, typename char_t>
 		requires(sizeof(char_t) == 8)
-	[[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue(char_t str) noexcept {
+	[[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues(char_t str) noexcept {
 		return svreinterpret_u8_u64(svdup_n_u64(static_cast<uint64_t>(str)));
 	}
 
 	template<simd_int_sve2_types simd_int_t01, typename char_t>
 		requires(sizeof(char_t) == 1)
-	[[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue(char_t str) noexcept {
+	[[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues(char_t str) noexcept {
 		return svdup_n_u8(static_cast<uint8_t>(str));
 	}
 

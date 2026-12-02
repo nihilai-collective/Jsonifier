@@ -121,11 +121,11 @@ namespace jsonifier::internal {
 		}
 
 		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> impl(unrestrict_t<read_buffer_ptr> iter, read_buffer_ptr end) noexcept {
-			const jsonifier_simd_int_t bsRegister{ simd::gatherValue<jsonifier_simd_int_t, '\\'>() };
-			const jsonifier_simd_int_t quoteRegister{ simd::gatherValue<jsonifier_simd_int_t, '"'>() };
-			const jsonifier_simd_int_t spaceMask{ simd::gatherValue<jsonifier_simd_int_t, 0x20>() };
-			const jsonifier_simd_int_t openRegister{ simd::gatherValue<jsonifier_simd_int_t, '{'>() };
-			const jsonifier_simd_int_t closeRegister{ simd::gatherValue<jsonifier_simd_int_t, '}'>() };
+			const jsonifier_simd_int_t bsRegister{ simd::setValues<jsonifier_simd_int_t, '\\'>() };
+			const jsonifier_simd_int_t quoteRegister{ simd::setValues<jsonifier_simd_int_t, '"'>() };
+			const jsonifier_simd_int_t spaceMask{ simd::setValues<jsonifier_simd_int_t, 0x20>() };
+			const jsonifier_simd_int_t openRegister{ simd::setValues<jsonifier_simd_int_t, '{'>() };
+			const jsonifier_simd_int_t closeRegister{ simd::setValues<jsonifier_simd_int_t, '}'>() };
 			simd::rope_detector<rope_block> rope{};
 			uint64_t depth{};
 			while (static_cast<uint64_t>(end - iter) >= simdBytesPerBlock) {
@@ -595,7 +595,7 @@ namespace jsonifier::internal {
 		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> spanIsIndent(read_buffer_ptr iterLocal, uint64_t count, base_t<decltype(*read_buffer_ptr{})> wsChar,
 			read_buffer_ptr endPtr) noexcept {
 			if (count <= 16 && static_cast<uint64_t>(endPtr - iterLocal) >= 16) [[likely]] {
-				const jsonifier_simd_int_128 charValue{ gatherValue<jsonifier_simd_int_128>(wsChar) };
+				const jsonifier_simd_int_128 charValue{ setValues<jsonifier_simd_int_128>(wsChar) };
 				const jsonifier_simd_int_128 iterValues{ gatherValuesU<jsonifier_simd_int_128>(iterLocal) };
 				const uint32_t wanted{ (uint32_t{ 1 } << count) - 1u };
 				const uint16_t misses{ static_cast<uint16_t>(~static_cast<uint32_t>(static_cast<uint16_t>(opCmpEq(charValue, iterValues))) & wanted) };
@@ -607,7 +607,7 @@ namespace jsonifier::internal {
 			const uint64_t fill{ static_cast<uint64_t>(static_cast<uint8_t>(wsChar)) * 0x0101010101010101ull };
 			uint64_t remaining{ count };
 			while (remaining > 16) {
-				const jsonifier_simd_int_128 charValue{ gatherValue<jsonifier_simd_int_128>(wsChar) };
+				const jsonifier_simd_int_128 charValue{ setValues<jsonifier_simd_int_128>(wsChar) };
 				const jsonifier_simd_int_128 iterValues{ gatherValuesU<jsonifier_simd_int_128>(iterLocal) };
 				const uint16_t mask{ static_cast<uint16_t>(opCmpEq(charValue, iterValues)) };
 				if (mask != std::numeric_limits<uint16_t>::max()) {
@@ -733,7 +733,7 @@ namespace jsonifier::internal {
 			if (predicted < 14 && static_cast<uint64_t>(context.endIter - iter) >= 16) [[likely]] {
 				uint16_t lead;
 				pow2_memcpy::impl<2>(&lead, iter);
-				const jsonifier_simd_int_128 charValue{ gatherValue<jsonifier_simd_int_128>(context.wsChar) };
+				const jsonifier_simd_int_128 charValue{ setValues<jsonifier_simd_int_128>(context.wsChar) };
 				const jsonifier_simd_int_128 iterValues{ gatherValuesU<jsonifier_simd_int_128>(iter) };
 				const uint32_t wsMask{ static_cast<uint32_t>(static_cast<uint16_t>(opCmpEq(charValue, iterValues))) };
 				const uint32_t wanted{ ((uint32_t{ 1 } << predicted) - 1u) << 2u };

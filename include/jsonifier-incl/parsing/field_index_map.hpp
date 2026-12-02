@@ -21,7 +21,7 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE static uint64_t match(const int8_t* controls, int8_t control) noexcept {
 			const jsonifier_simd_int_128 group{ simd::gatherValuesU<jsonifier_simd_int_128>(controls) };
-			const jsonifier_simd_int_128 needles{ simd::gatherValue<jsonifier_simd_int_128>(static_cast<uint8_t>(control)) };
+			const jsonifier_simd_int_128 needles{ simd::setValues<jsonifier_simd_int_128>(static_cast<uint8_t>(control)) };
 			return static_cast<uint64_t>(simd::opBitMaskRaw(simd::opCmpEqRaw(group, needles))) & laneMask;
 		}
 

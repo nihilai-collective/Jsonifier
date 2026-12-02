@@ -731,7 +731,7 @@ namespace jsonifier::internal {
 						const auto hash{ hasher.hashKeyRt(iter, length) };
 						const uint64_t group{ (hash >> 8) & (sizeMask) };
 						const uint64_t resultIndex{ group * hashData<value_type>.bucketSize };
-						const uint64_t matches{ simd::opCmpEq(simd::gatherValue<simd_type>(static_cast<uint8_t>(hash)),
+						const uint64_t matches{ simd::opCmpEq(simd::setValues<simd_type>(static_cast<uint8_t>(hash)),
 							simd::gatherValues<simd_type>(ctrlBytesPtr + resultIndex)) };
 						if (matches != 0) [[likely]] {
 							return hashData<value_type>.indices[resultIndex + simd::postCmpTzcntUnsafe(matches)];

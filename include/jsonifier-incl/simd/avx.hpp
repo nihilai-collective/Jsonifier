@@ -31,11 +31,15 @@ namespace jsonifier::internal::simd {
 		return popcount(keep & 0xFFFFULL);
 	}
 
-	template<simd_int_128_types simd_int_t01, uint64_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue(const char_t str) noexcept {
+	template<simd_int_128_types simd_int_t01, uint64_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues(const char_t str) noexcept {
 		return _mm_set1_epi64x(static_cast<const int64_t>(str));
 	}
 
-	template<simd_int_128_types simd_int_t01, uint8_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue(const char_t str) noexcept {
+	template<simd_int_128_types simd_int_t01, uint64_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues(const char_t value01, const char_t value02) noexcept {
+		return _mm_set_epi64x(static_cast<const int64_t>(value01), static_cast<const int64_t>(value02));
+	}
+
+	template<simd_int_128_types simd_int_t01, uint8_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues(const char_t str) noexcept {
 		return _mm_set1_epi8(static_cast<char>(str));
 	}
 
@@ -45,6 +49,14 @@ namespace jsonifier::internal::simd {
 
 	template<uint64_t shift, simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE auto opSrLii32(const simd_int_t01 value) noexcept {
 		return _mm_srli_epi32(value, shift);
+	}
+
+	template<uint64_t shift, simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE auto opSrLii64(const simd_int_t01 value) noexcept {
+		return _mm_srli_epi64(value, shift);
+	}
+
+	template<uint64_t index, simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE uint64_t opExtractu64(const simd_int_t01 value) noexcept {
+		return static_cast<uint64_t>(_mm_extract_epi64(value, index));
 	}
 
 	template<int32_t alignment, simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE auto opSrLi(const simd_int_t01 value) noexcept {
@@ -67,7 +79,7 @@ namespace jsonifier::internal::simd {
 		return countrZeroUnsafe(value);
 	}
 
-	template<simd_int_128_types simd_int_t01, uint8_t value> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue() noexcept {
+	template<simd_int_128_types simd_int_t01, uint8_t value> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues() noexcept {
 		return _mm_set1_epi8(static_cast<char>(value));
 	}
 
@@ -140,6 +152,11 @@ namespace jsonifier::internal::simd {
 	}
 
 	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE auto opMulu32(const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		return _mm_mul_epu32(value, other);
+	}
+
+	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
 	[[maybe_unused]] JSONIFIER_INLINE auto opAddi16(const simd_int_t01 value, const simd_int_t02 other) noexcept {
 		return _mm_add_epi16(value, other);
 	}
@@ -188,11 +205,11 @@ namespace jsonifier::internal::simd {
 		_mm256_store_si256(static_cast<__m256i*>(storageLocation), value);
 	}
 
-	template<simd_int_256_types simd_int_t01, uint64_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue(const char_t value) noexcept {
+	template<simd_int_256_types simd_int_t01, uint64_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues(const char_t value) noexcept {
 		return _mm256_set1_epi64x(static_cast<const int64_t>(value));
 	}
 
-	template<simd_int_256_types simd_int_t01, uint8_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue(const char_t value) noexcept {
+	template<simd_int_256_types simd_int_t01, uint8_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues(const char_t value) noexcept {
 		return _mm256_set1_epi8(static_cast<char>(value));
 	}
 
@@ -220,7 +237,7 @@ namespace jsonifier::internal::simd {
 		return _mm256_alignr_epi8(cur, _mm256_permute2x128_si256(prev, cur, 0x21), shift);
 	}
 
-	template<simd_int_256_types simd_int_t01, uint8_t value> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue() noexcept {
+	template<simd_int_256_types simd_int_t01, uint8_t value> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues() noexcept {
 		return _mm256_set1_epi8(static_cast<char>(value));
 	}
 
@@ -293,11 +310,11 @@ namespace jsonifier::internal::simd {
 		_mm512_store_si512(static_cast<__m512i*>(storageLocation), value);
 	}
 
-	template<simd_int_512_types simd_int_t01, uint64_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue(const char_t value) noexcept {
+	template<simd_int_512_types simd_int_t01, uint64_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues(const char_t value) noexcept {
 		return _mm512_set1_epi64(static_cast<const int64_t>(value));
 	}
 
-	template<simd_int_512_types simd_int_t01, uint8_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue(const char_t value) noexcept {
+	template<simd_int_512_types simd_int_t01, uint8_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues(const char_t value) noexcept {
 		return _mm512_set1_epi8(static_cast<char>(value));
 	}
 
@@ -336,7 +353,7 @@ namespace jsonifier::internal::simd {
 		return _mm512_movepi8_mask(value);
 	}
 
-	template<simd_int_512_types simd_int_t01, uint8_t value> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue() noexcept {
+	template<simd_int_512_types simd_int_t01, uint8_t value> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues() noexcept {
 		return _mm512_set1_epi8(static_cast<char>(value));
 	}
 

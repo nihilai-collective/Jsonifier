@@ -42,11 +42,11 @@ namespace jsonifier::internal {
 		}
 
 		template<uint8_t value> JSONIFIER_INLINE static simd_type splat() noexcept {
-			return simd::gatherValue<simd_type, value>();
+			return simd::setValues<simd_type, value>();
 		}
 
 		JSONIFIER_INLINE static simd_type splat(const uint8_t value) noexcept {
-			return simd::gatherValue<simd_type>(value);
+			return simd::setValues<simd_type>(value);
 		}
 
 		JSONIFIER_INLINE static uint64_t bits(const simd_type values) noexcept {

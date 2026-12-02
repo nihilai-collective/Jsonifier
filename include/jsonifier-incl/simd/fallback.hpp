@@ -530,7 +530,7 @@ namespace jsonifier::internal::simd {
 
 	template<simd_int_128_types simd_int_t01, typename char_t>
 		requires(sizeof(char_t) == 8)
-	[[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue(const char_t str) noexcept {
+	[[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues(const char_t str) noexcept {
 		simd_int_t01 result;
 		result.values.xUint64[0] = static_cast<uint64_t>(str);
 		result.values.xUint64[1] = static_cast<uint64_t>(str);
@@ -539,7 +539,7 @@ namespace jsonifier::internal::simd {
 
 	template<simd_int_128_types simd_int_t01, typename char_t>
 		requires(sizeof(char_t) == 1)
-	[[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue(const char_t str) noexcept {
+	[[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues(const char_t str) noexcept {
 		simd_int_t01 result;
 		result.values.xUint8[0]	 = static_cast<uint8_t>(str);
 		result.values.xUint8[1]	 = static_cast<uint8_t>(str);
@@ -560,8 +560,8 @@ namespace jsonifier::internal::simd {
 		return result;
 	}
 
-	template<simd_int_128_types simd_int_t01, uint8_t value> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue() noexcept {
-		return gatherValue<simd_int_t01>(value);
+	template<simd_int_128_types simd_int_t01, uint8_t value> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues() noexcept {
+		return setValues<simd_int_t01>(value);
 	}
 
 	template<typename simd_type> JSONIFIER_INLINE bool isAscii(simd_type value) noexcept {

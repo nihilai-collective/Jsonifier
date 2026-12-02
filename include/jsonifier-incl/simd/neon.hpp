@@ -38,11 +38,11 @@ namespace jsonifier::internal::simd {
 		return vshrq_n_u8(value, alignment);
 	}
 
-	template<simd_int_128_types simd_int_t01, uint64_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue(char_t str) noexcept {
+	template<simd_int_128_types simd_int_t01, uint64_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues(char_t str) noexcept {
 		return vdupq_n_u64(str);
 	}
 
-	template<simd_int_128_types simd_int_t01, uint8_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue(char_t str) noexcept {
+	template<simd_int_128_types simd_int_t01, uint8_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues(char_t str) noexcept {
 		return vdupq_n_u8(static_cast<uint8_t>(str));
 	}
 
@@ -106,7 +106,7 @@ namespace jsonifier::internal::simd {
 		}
 	}
 
-	template<simd_int_128_types simd_int_t01, uint8_t value> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue() noexcept {
+	template<simd_int_128_types simd_int_t01, uint8_t value> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues() noexcept {
 		return vdupq_n_u8(value);
 	}
 
@@ -159,6 +159,10 @@ namespace jsonifier::internal::simd {
 	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
 	[[maybe_unused]] JSONIFIER_INLINE auto opCmpLtRaw(const simd_int_t01 value, const simd_int_t02 other) noexcept {
 		return vcgtq_u8(other, value);
+	}
+
+	template<uint64_t index, simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE uint64_t opExtractu64(const simd_int_t01 value) noexcept {
+		return vgetq_lane_u64(vreinterpretq_u64_u8(value), index);
 	}
 
 	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>

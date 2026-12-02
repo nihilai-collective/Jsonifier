@@ -118,17 +118,17 @@ namespace jsonifier::internal {
 		utf8_checker(const utf8_checker&)			 = delete;
 
 		JSONIFIER_INLINE jsonifier_simd_int_t checkMultibyteLengths(jsonifier_simd_int_t input, jsonifier_simd_int_t prev, jsonifier_simd_int_t sc) noexcept {
-			return opXor(opAnd(mustBe23Continuation(opPrev<14>(input, prev), opPrev<13>(input, prev)), gatherValue<jsonifier_simd_int_t, 0x80u>()), sc);
+			return opXor(opAnd(mustBe23Continuation(opPrev<14>(input, prev), opPrev<13>(input, prev)), setValues<jsonifier_simd_int_t, 0x80u>()), sc);
 		}
 
 		JSONIFIER_INLINE jsonifier_simd_int_t checkSpecialCases(jsonifier_simd_int_t input, jsonifier_simd_int_t p1) noexcept {
-			const jsonifier_simd_int_t loNibbleMask{ gatherValue<jsonifier_simd_int_t, 0x0Fu>() };
+			const jsonifier_simd_int_t loNibbleMask{ setValues<jsonifier_simd_int_t, 0x0Fu>() };
 			return opAnd(opAnd(opShuffle(lookupH, opAnd(opSrLi<4>(p1), loNibbleMask)), opShuffle(lookupL, opAnd(p1, loNibbleMask))),
 				opShuffle(lookup2, opAnd(opSrLi<4>(input), loNibbleMask)));
 		}
 
 		JSONIFIER_INLINE jsonifier_simd_int_t mustBe23Continuation(jsonifier_simd_int_t p2, jsonifier_simd_int_t p3) noexcept {
-			return opOr(opSubs(p2, gatherValue<jsonifier_simd_int_t, 0xE0u - 0x80u>()), opSubs(p3, gatherValue<jsonifier_simd_int_t, 0xF0u - 0x80u>()));
+			return opOr(opSubs(p2, setValues<jsonifier_simd_int_t, 0xE0u - 0x80u>()), opSubs(p3, setValues<jsonifier_simd_int_t, 0xF0u - 0x80u>()));
 		}
 
 		JSONIFIER_INLINE void checkChunk(jsonifier_simd_int_t input, jsonifier_simd_int_t prev) noexcept {
@@ -236,7 +236,7 @@ namespace jsonifier::internal {
 			tmp[bytesProcessed - 3] = state.prevBytes[0];
 			tmp[bytesProcessed - 2] = state.prevBytes[1];
 			tmp[bytesProcessed - 1] = state.prevBytes[2];
-			incompleteRegister		= state.prevIncomplete ? simd::gatherValue<simd_type, 0x80u>() : simd_type{};
+			incompleteRegister		= state.prevIncomplete ? simd::setValues<simd_type, 0x80u>() : simd_type{};
 			prevInput				= simd::gatherValues<simd_type>(std::bit_cast<const simd_type* __restrict>(+tmp));
 			touched					= true;
 		}
@@ -314,19 +314,19 @@ namespace jsonifier::internal {
 		}
 
 		JSONIFIER_INLINE static simd_type continuationMask01() noexcept {
-			return simd::gatherValue<simd_type, 0xE0u - 0x80u>();
+			return simd::setValues<simd_type, 0xE0u - 0x80u>();
 		}
 
 		JSONIFIER_INLINE static simd_type continuationMask02() noexcept {
-			return simd::gatherValue<simd_type, 0xF0u - 0x80u>();
+			return simd::setValues<simd_type, 0xF0u - 0x80u>();
 		}
 
 		JSONIFIER_INLINE static simd_type maskNibble01() noexcept {
-			return simd::gatherValue<simd_type, 0x80u>();
+			return simd::setValues<simd_type, 0x80u>();
 		}
 
 		JSONIFIER_INLINE static simd_type loNibbleMask() noexcept {
-			return simd::gatherValue<simd_type, 0x0Fu>();
+			return simd::setValues<simd_type, 0x0Fu>();
 		}
 
 		JSONIFIER_INLINE bool hardErrors() noexcept {
