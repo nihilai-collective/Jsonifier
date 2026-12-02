@@ -193,7 +193,7 @@ namespace jsonifier::internal {
 
 		if (i < len) {
 			alignas(simdBytesPerRegister) uint8_t tmp[simdBytesPerStep];
-			std::memset(tmp, 0x41, simdBytesPerStep);
+			jsonifierMemsetUpTo<std::byte{ 0x41 }, simdBytesPerStep>(tmp, simdBytesPerStep);
 			jsonifierMemcpyUpTo<simdBytesPerStep - 1>(tmp, src + i, len - i);
 			checker.checkStep(tmp);
 		}
@@ -300,7 +300,7 @@ namespace jsonifier::internal {
 				return;
 			}
 			alignas(simdBytesPerRegister) uint8_t tmp[bytesProcessed];
-			std::memset(tmp, 32, bytesProcessed);
+			jsonifierMemsetUpTo<std::byte{ 0x20 }, bytesProcessed>(tmp, bytesProcessed);
 			jsonifierMemcpyUpTo<bytesProcessed - 1>(tmp, src, count);
 			checkRegister(simd::gatherValues<simd_type>(std::bit_cast<const simd_type* __restrict>(+tmp)));
 		}

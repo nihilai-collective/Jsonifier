@@ -466,7 +466,7 @@ namespace jsonifier::internal {
 			bufferPtr += advance;
 			const uint64_t remaining{ totalIndent - capped };
 			if (remaining) [[unlikely]] {
-				std::memset(bufferPtr, indentChar, remaining);
+				jsonifierMemset<static_cast<std::byte>(indentChar)>(bufferPtr, remaining);
 				bufferPtr += remaining;
 			}
 		}

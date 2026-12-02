@@ -76,7 +76,7 @@ namespace jsonifier::internal {
 		}
 
 		template<uint64_t paddedBytes> JSONIFIER_INLINE static void buildByCopy(write_buffer_ptr dst, read_buffer_ptr src, uint64_t remaining) noexcept {
-			std::memset(dst + remaining, static_cast<uint8_t>(0x20), paddedBytes - remaining);
+			jsonifierMemsetUpTo<static_cast<std::byte>(0x20), paddedBytes>(dst + remaining, paddedBytes - remaining);
 			jsonifierMemcpyUpTo<paddedBytes - 1>(dst, src, remaining);
 		}
 

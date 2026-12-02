@@ -111,7 +111,7 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE void reset() noexcept {
 			if (count != 0) {
-				std::memset(controls.data(), static_cast<uint8_t>(emptyControl), slotCount);
+				jsonifierMemset<static_cast<std::byte>(emptyControl)>(controls.data(), slotCount);
 				count = 0;
 			}
 		}
@@ -218,7 +218,7 @@ namespace jsonifier::internal {
 			const uint64_t oldSlotCount{ slotCount };
 			controls.reserve(newSlotCount);
 			entries.reserve(newSlotCount);
-			std::memset(controls.data(), static_cast<uint8_t>(emptyControl), newSlotCount);
+			jsonifierMemset<static_cast<std::byte>(emptyControl)>(controls.data(), newSlotCount);
 			slotCount = static_cast<uint32_t>(newSlotCount);
 			groupMask = newSlotCount / groupWidth - 1;
 			for (uint64_t slot{ 0 }; slot < oldSlotCount; ++slot) {

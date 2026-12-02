@@ -356,62 +356,107 @@ namespace jsonifier::internal {
 
 	template<typename value_type> inline constexpr uint64_t char_size_v{ char_sizes<value_type>::value };
 
-	template<uint64_t bucketSize, typename sequence_type> struct memcpy_runner_impl;
-
 	inline constexpr uint64_t registerWidth{ cpu_properties::getValue(cpu_property_types::simd_alignment) };
 
-	template<uint64_t bucketSize, uint64_t... indices> struct memcpy_runner_impl<bucketSize, integer_sequence<indices...>> {
-		static_assert(std::has_single_bit(bucketSize), "Sorry, but buckets must be a power-of-2 size.");
-		static constexpr uint64_t chunkSize{ bucketSize < registerWidth ? bucketSize : registerWidth };
-		static constexpr uint64_t chunkCount{ bucketSize / chunkSize };
-
-		JSONIFIER_INLINE static void impl(std::byte* __restrict dst, const std::byte* __restrict src, uint64_t byteCount) noexcept {
-			std::byte* __restrict dstTail		= dst + byteCount - bucketSize;
-			const std::byte* __restrict srcTail = src + byteCount - bucketSize;
-			(pow2MemcpyWrapper<chunkSize>(dst + indices * chunkSize, src + indices * chunkSize), ...);
-			(pow2MemcpyWrapper<chunkSize>(dstTail + indices * chunkSize, srcTail + indices * chunkSize), ...);
-		}
+	template<uint64_t size> struct mem_chunk {
+		std::byte bytes[size];
 	};
 
-	template<uint64_t bucketSize> struct memcpy_runner {
-		static_assert(std::has_single_bit(bucketSize), "Sorry, but buckets must be a power-of-2 size.");
-		static constexpr uint64_t chunkSize{ bucketSize < registerWidth ? bucketSize : registerWidth };
-		static constexpr uint64_t chunkCount{ bucketSize / chunkSize };
-
-		JSONIFIER_INLINE static void impl(std::byte* __restrict dst, const std::byte* __restrict src, uint64_t byteCount) noexcept {
-			memcpy_runner_impl<bucketSize, make_integer_sequence<chunkCount>>::impl(dst, src, byteCount);
-		}
-	};
-
-#if JSONIFIER_HAS_AVX512BW
-	inline constexpr uint64_t smallCopyLimit{ 64 };
-
-	JSONIFIER_INLINE void copySmall(std::byte* __restrict dst, const std::byte* __restrict src, uint64_t byteCount) noexcept {
-		const __mmask64 mask = byteCount == 0 ? 0 : (~0ull >> (64 - byteCount));
-		_mm512_mask_storeu_epi8(dst, mask, _mm512_maskz_loadu_epi8(mask, src));
+	template<uint64_t size> JSONIFIER_INLINE void storeChunk(std::byte* dst, const mem_chunk<size>& chunk) noexcept {
+		pow2MemcpyWrapper<size>(dst, &chunk);
 	}
-#else
+
+	struct copy_load {
+		template<uint64_t size> JSONIFIER_INLINE static mem_chunk<size> impl(const std::byte* src) noexcept {
+			mem_chunk<size> chunk;
+			pow2MemcpyWrapper<size>(&chunk, src);
+			return chunk;
+		}
+	};
+
+	struct fill_load {
+		template<std::byte value, uint64_t size> JSONIFIER_INLINE static mem_chunk<size> impl() noexcept {
+			mem_chunk<size> chunk;
+			pow2_memset::impl<value, size>(&chunk);
+			return chunk;
+		}
+	};
+
+	template<typename load_op_type, uint64_t chunkSize> struct memop_chunk {
+		template<auto... values, typename... arg_types> JSONIFIER_INLINE static mem_chunk<chunkSize> load([[maybe_unused]] uint64_t offset, arg_types... args) noexcept {
+			return load_op_type::template impl<values..., chunkSize>((args + offset)...);
+		}
+	};
+
+	template<uint64_t bucketSize, typename load_op_type, typename sequence_type> struct memop_runner_impl;
+
+	template<uint64_t bucketSize, typename load_op_type, uint64_t... indices> struct memop_runner_impl<bucketSize, load_op_type, integer_sequence<indices...>> {
+		static_assert(std::has_single_bit(bucketSize), "Sorry, but buckets must be a power-of-2 size.");
+		static constexpr uint64_t chunkSize{ bucketSize < registerWidth ? bucketSize : registerWidth };
+		using chunk_type = memop_chunk<load_op_type, chunkSize>;
+
+		template<auto... values, typename... arg_types> JSONIFIER_INLINE static void impl(std::byte* dst, uint64_t byteCount, arg_types... args) noexcept {
+			const uint64_t tailOffset = byteCount - bucketSize;
+			const mem_chunk<chunkSize> head[]{ chunk_type::template load<values...>(indices * chunkSize, args...)... };
+			const mem_chunk<chunkSize> tail[]{ chunk_type::template load<values...>(tailOffset + indices * chunkSize, args...)... };
+			(storeChunk<chunkSize>(dst + indices * chunkSize, head[indices]), ...);
+			(storeChunk<chunkSize>(dst + tailOffset + indices * chunkSize, tail[indices]), ...);
+		}
+	};
+
+	template<typename load_op_type, uint64_t bucketSize> struct memop_runner {
+		static_assert(std::has_single_bit(bucketSize), "Sorry, but buckets must be a power-of-2 size.");
+		static constexpr uint64_t chunkSize{ bucketSize < registerWidth ? bucketSize : registerWidth };
+		static constexpr uint64_t chunkCount{ bucketSize / chunkSize };
+
+		template<auto... values, typename... arg_types> JSONIFIER_INLINE static void impl(std::byte* dst, uint64_t byteCount, arg_types... args) noexcept {
+			memop_runner_impl<bucketSize, load_op_type, make_integer_sequence<chunkCount>>::template impl<values...>(dst, byteCount, args...);
+		}
+	};
+
+	template<uint64_t bucketSize> using copy_runner = memop_runner<copy_load, bucketSize>;
+
+	template<uint64_t bucketSize> using fill_runner = memop_runner<fill_load, bucketSize>;
+
 	inline constexpr uint64_t smallCopyLimit{ 16 };
 
-	JSONIFIER_INLINE void copySmall(std::byte* __restrict dst, const std::byte* __restrict src, uint64_t byteCount) noexcept {
-		if (byteCount >= 4) {
-			const uint64_t inner = static_cast<uint64_t>(byteCount >= 8) << 2;
-			const uint64_t outer = byteCount - 4;
-			pow2MemcpyWrapper<4>(dst, src);
-			pow2MemcpyWrapper<4>(dst + inner, src + inner);
-			pow2MemcpyWrapper<4>(dst + outer - inner, src + outer - inner);
-			pow2MemcpyWrapper<4>(dst + outer, src + outer);
-		} else if (byteCount != 0) {
-			const uint64_t middle = byteCount >> 1;
-			const std::byte first = src[0];
-			const std::byte mid	  = src[middle];
-			const std::byte last  = src[byteCount - 1];
-			dst[0]				  = first;
-			dst[middle]			  = mid;
-			dst[byteCount - 1]	  = last;
+	struct small_memcpy {
+		template<auto... values> JSONIFIER_INLINE static void impl(std::byte* __restrict dst, uint64_t byteCount, const std::byte* __restrict src) noexcept {
+			if (byteCount >= 4) {
+				const uint64_t inner = static_cast<uint64_t>(byteCount >= 8) << 2;
+				const uint64_t outer = byteCount - 4;
+				pow2_memcpy::impl<4>(dst, src);
+				pow2_memcpy::impl<4>(dst + inner, src + inner);
+				pow2_memcpy::impl<4>(dst + outer - inner, src + outer - inner);
+				pow2_memcpy::impl<4>(dst + outer, src + outer);
+			} else if (byteCount != 0) {
+				const uint64_t middle = byteCount >> 1;
+				const std::byte first = src[0];
+				const std::byte mid	  = src[middle];
+				const std::byte last  = src[byteCount - 1];
+				dst[0]				  = first;
+				dst[middle]			  = mid;
+				dst[byteCount - 1]	  = last;
+			}
 		}
-	}
-#endif
+	};
+
+	struct small_memset {
+		template<std::byte value> JSONIFIER_INLINE static void impl(std::byte* __restrict dst, uint64_t byteCount) noexcept {
+			if (byteCount >= 8) {
+				pow2_memset::impl<value, 8>(dst);
+				pow2_memset::impl<value, 8>(dst + byteCount - 8);
+			} else if (byteCount >= 4) {
+				pow2_memset::impl<value, 4>(dst);
+				pow2_memset::impl<value, 4>(dst + byteCount - 4);
+			} else if (byteCount >= 2) {
+				pow2_memset::impl<value, 2>(dst);
+				pow2_memset::impl<value, 2>(dst + byteCount - 2);
+			} else if (byteCount != 0) {
+				*dst = value;
+			}
+		}
+	};
 
 	inline constexpr uint64_t firstPairSize{ std::bit_floor(smallCopyLimit + 1) };
 	inline constexpr uint64_t largestPairSize{ 128 };
@@ -422,32 +467,79 @@ namespace jsonifier::internal {
 		topPairSize<maxBytes> < firstPairSize ? 0 : static_cast<uint64_t>(std::bit_width(topPairSize<maxBytes>) - std::bit_width(firstPairSize)) + 1
 	};
 
-	template<typename sequence_type> struct fold_dispatcher;
+	struct small_memmove {
+		template<auto... values> JSONIFIER_INLINE static void impl(std::byte* dst, uint64_t byteCount, const std::byte* src) noexcept {
+			if (byteCount >= 8) {
+				const mem_chunk<8> head = copy_load::impl<8>(src);
+				const mem_chunk<8> tail = copy_load::impl<8>(src + byteCount - 8);
+				storeChunk<8>(dst, head);
+				storeChunk<8>(dst + byteCount - 8, tail);
+			} else if (byteCount >= 4) {
+				const mem_chunk<4> head = copy_load::impl<4>(src);
+				const mem_chunk<4> tail = copy_load::impl<4>(src + byteCount - 4);
+				storeChunk<4>(dst, head);
+				storeChunk<4>(dst + byteCount - 4, tail);
+			} else if (byteCount != 0) {
+				const uint64_t middle = byteCount >> 1;
+				const std::byte first = src[0];
+				const std::byte mid	  = src[middle];
+				const std::byte last  = src[byteCount - 1];
+				dst[0]				  = first;
+				dst[middle]			  = mid;
+				dst[byteCount - 1]	  = last;
+			}
+		}
+	};
 
-	template<uint64_t... classIndices> struct fold_dispatcher<integer_sequence<classIndices...>> {
-		template<uint64_t pairSize> JSONIFIER_INLINE static bool tryPair(std::byte* __restrict dst, const std::byte* __restrict src, uint64_t byteCount) noexcept {
+	template<template<uint64_t> typename runner_type, typename small_op_type, typename fallback_op_type, typename sequence_type> struct fold_dispatcher;
+
+	template<template<uint64_t> typename runner_type, typename small_op_type, typename fallback_op_type, uint64_t... classIndices>
+	struct fold_dispatcher<runner_type, small_op_type, fallback_op_type, integer_sequence<classIndices...>> {
+		template<uint64_t pairSize, auto... values, typename... arg_types> JSONIFIER_INLINE static bool tryPair(std::byte* dst, uint64_t byteCount, arg_types... args) noexcept {
 			if (byteCount <= pairSize * 2) {
-				memcpy_runner<pairSize>::impl(dst, src, byteCount);
+				runner_type<pairSize>::template impl<values...>(dst, byteCount, args...);
 				return true;
 			}
 			return false;
 		}
 
-		JSONIFIER_INLINE static void impl(std::byte* __restrict dst, const std::byte* __restrict src, uint64_t byteCount) noexcept {
+		template<auto... values, typename... arg_types> JSONIFIER_INLINE static void impl(std::byte* dst, uint64_t byteCount, arg_types... args) noexcept {
 			if (byteCount <= smallCopyLimit) {
-				copySmall(dst, src, byteCount);
-			} else if (!(tryPair<(firstPairSize << classIndices)>(dst, src, byteCount) || ...)) {
-				memcpyWrapper(dst, src, byteCount);
+				small_op_type::template impl<values...>(dst, byteCount, args...);
+			} else if (!(tryPair<(firstPairSize << classIndices), values...>(dst, byteCount, args...) || ...)) {
+				fallback_op_type::template impl<values...>(dst, byteCount, args...);
 			}
 		}
 	};
 
+	template<uint64_t maxBytes> using memcpy_dispatcher = fold_dispatcher<copy_runner, small_memcpy, memcpy_wrapper, make_integer_sequence<pairClassCount<maxBytes>>>;
+
+	template<uint64_t maxBytes> using memset_dispatcher = fold_dispatcher<fill_runner, small_memset, memset_wrapper, make_integer_sequence<pairClassCount<maxBytes>>>;
+
+	template<uint64_t maxBytes> using memmove_dispatcher = fold_dispatcher<copy_runner, small_memmove, memmove_wrapper, make_integer_sequence<pairClassCount<maxBytes>>>;
+
 	template<uint64_t maxBytes> JSONIFIER_INLINE void jsonifierMemcpyUpTo(void* __restrict dst, const void* __restrict src, uint64_t byteCount) noexcept {
-		fold_dispatcher<make_integer_sequence<pairClassCount<maxBytes>>>::impl(static_cast<std::byte*>(dst), static_cast<const std::byte*>(src), byteCount);
+		memcpy_dispatcher<maxBytes>::impl(static_cast<std::byte*>(dst), byteCount, static_cast<const std::byte*>(src));
 	}
 
 	JSONIFIER_INLINE void jsonifierMemcpy(void* __restrict dst, const void* __restrict src, uint64_t byteCount) noexcept {
 		jsonifierMemcpyUpTo<std::numeric_limits<uint64_t>::max()>(dst, src, byteCount);
+	}
+
+	template<std::byte value, uint64_t maxBytes> JSONIFIER_INLINE void jsonifierMemsetUpTo(void* __restrict dst, uint64_t byteCount) noexcept {
+		memset_dispatcher<maxBytes>::template impl<value>(static_cast<std::byte*>(dst), byteCount);
+	}
+
+	template<std::byte value> JSONIFIER_INLINE void jsonifierMemset(void* __restrict dst, uint64_t byteCount) noexcept {
+		jsonifierMemsetUpTo<value, std::numeric_limits<uint64_t>::max()>(dst, byteCount);
+	}
+
+	template<uint64_t maxBytes> JSONIFIER_INLINE void jsonifierMemmoveUpTo(void* dst, const void* src, uint64_t byteCount) noexcept {
+		memmove_dispatcher<maxBytes>::impl(static_cast<std::byte*>(dst), byteCount, static_cast<const std::byte*>(src));
+	}
+
+	JSONIFIER_INLINE void jsonifierMemmove(void* dst, const void* src, uint64_t byteCount) noexcept {
+		jsonifierMemmoveUpTo<std::numeric_limits<uint64_t>::max()>(dst, src, byteCount);
 	}
 
 }
@@ -460,14 +552,14 @@ namespace jsonifier::internal::simd {
 	using avx_integer_list = type_list_t<type_holder<64, simd_type_wrapper<avx_types::m512>, uint64_t, 64>, type_holder<32, simd_type_wrapper<avx_types::m256>, uint32_t, 32>,
 		type_holder<16, simd_type_wrapper<avx_types::m128>, uint64_t, 16>>;
 	using avx_list		   = type_list_t<type_holder<64, simd_type_wrapper<avx_types::m512>, uint64_t, std::numeric_limits<uint64_t>::max()>,
-		type_holder<32, simd_type_wrapper<avx_types::m256>, uint32_t, std::numeric_limits<uint32_t>::max()>,
-		type_holder<16, simd_type_wrapper<avx_types::m128>, uint64_t, std::numeric_limits<uint64_t>::max()>>;
+				type_holder<32, simd_type_wrapper<avx_types::m256>, uint32_t, std::numeric_limits<uint32_t>::max()>,
+				type_holder<16, simd_type_wrapper<avx_types::m128>, uint64_t, std::numeric_limits<uint64_t>::max()>>;
 #else
 	using avx_integer_list = type_list_t<type_holder<64, simd_type_wrapper<avx_types::m512>, uint64_t, 64>, type_holder<32, simd_type_wrapper<avx_types::m256>, uint32_t, 32>,
 		type_holder<16, simd_type_wrapper<avx_types::m128>, uint16_t, 16>>;
 	using avx_list		   = type_list_t<type_holder<64, simd_type_wrapper<avx_types::m512>, uint64_t, std::numeric_limits<uint64_t>::max()>,
-		type_holder<32, simd_type_wrapper<avx_types::m256>, uint32_t, std::numeric_limits<uint32_t>::max()>,
-		type_holder<16, simd_type_wrapper<avx_types::m128>, uint16_t, std::numeric_limits<uint16_t>::max()>>;
+				type_holder<32, simd_type_wrapper<avx_types::m256>, uint32_t, std::numeric_limits<uint32_t>::max()>,
+				type_holder<16, simd_type_wrapper<avx_types::m128>, uint16_t, std::numeric_limits<uint16_t>::max()>>;
 #endif
 
 }

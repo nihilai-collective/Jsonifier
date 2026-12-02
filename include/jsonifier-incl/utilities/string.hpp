@@ -154,7 +154,7 @@ namespace jsonifier {
 				reserve(sizeVal + newSize);
 			}
 
-			internal::memmoveWrapper(dataVal + posNew + newSize, dataVal + posNew, (sizeVal - posNew) * sizeof(value_type));
+			internal::jsonifierMemmove(dataVal + posNew + newSize, dataVal + posNew, (sizeVal - posNew) * sizeof(value_type));
 			std::copy(start.operator->(), start.operator->() + newSize, dataVal + posNew);
 			sizeVal += newSize;
 			allocator::construct(&dataVal[sizeVal], value_type{});
@@ -303,7 +303,7 @@ namespace jsonifier {
 				reserve((sizeVal + 1) * 2);
 			}
 			const auto newSize{ sizeVal - positionNew };
-			internal::memmoveWrapper(dataVal + positionNew + 1, dataVal + positionNew, newSize * sizeof(value_type));
+			internal::jsonifierMemmove(dataVal + positionNew + 1, dataVal + positionNew, newSize * sizeof(value_type));
 			allocator::construct(&dataVal[positionNew], toInsert);
 			++sizeVal;
 		}
