@@ -38,7 +38,7 @@ namespace jsonifier::internal::simd {
 	}
 
 	template<simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE void storeU(const simd_int_t01 value, void* storageLocation) noexcept {
-		pow2MemcpyWrapper<16>(storageLocation, &value.values);
+		pow2_memcpy::impl<16>(storageLocation, &value.values);
 	}
 
 	template<simd_int_128_types simd_int_t01>
@@ -53,7 +53,7 @@ namespace jsonifier::internal::simd {
 	}
 
 	template<simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE void store(const simd_int_t01 value, void* storageLocation) noexcept {
-		pow2MemcpyWrapper<16>(storageLocation, &value.values);
+		pow2_memcpy::impl<16>(storageLocation, &value.values);
 	}
 
 	template<uint16_t alignment, simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 opSrLi(const simd_int_t01 value) noexcept {
@@ -71,13 +71,13 @@ namespace jsonifier::internal::simd {
 
 	template<simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValuesU(const void* str) noexcept {
 		simd_int_t01 result;
-		pow2MemcpyWrapper<16>(&result.values, str);
+		pow2_memcpy::impl<16>(&result.values, str);
 		return result;
 	}
 
 	template<simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValues(const void* str) noexcept {
 		simd_int_t01 result;
-		pow2MemcpyWrapper<16>(&result.values, str);
+		pow2_memcpy::impl<16>(&result.values, str);
 		return result;
 	}
 

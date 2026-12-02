@@ -51,7 +51,7 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE static sig_type toBits(float_type value) noexcept {
 			sig_type bits;
-			pow2MemcpyWrapper<sizeof(value)>(&bits, &value);
+			pow2_memcpy::impl<sizeof(value)>(&bits, &value);
 			return bits;
 		}
 
@@ -475,8 +475,8 @@ namespace jsonifier::internal {
 
 	JSONIFIER_INLINE void writeDigits(write_buffer_ptr buffer, dec_digits<64>::digits_type digits, bool dropLeadingZero) noexcept {
 		if constexpr (!JSONIFIER_ANY_SIMD) {
-			pow2MemcpyWrapper<sizeof(digits)>(buffer, &digits);
-			pow2MemmoveWrapper<sizeof(digits)>(buffer, buffer + (dropLeadingZero ? 1 : 0));
+			pow2_memcpy::impl<sizeof(digits)>(buffer, &digits);
+			pow2_memmove::impl<sizeof(digits)>(buffer, buffer + (dropLeadingZero ? 1 : 0));
 			return;
 		}
 #if JSONIFIER_NEON || JSONIFIER_SVE2
@@ -490,8 +490,8 @@ namespace jsonifier::internal {
 	}
 
 	JSONIFIER_INLINE void writeDigits(write_buffer_ptr buffer, uint64_t digits, bool dropLeadingZero) noexcept {
-		pow2MemcpyWrapper<sizeof(digits)>(buffer, &digits);
-		pow2MemmoveWrapper<sizeof(digits)>(buffer, buffer + (dropLeadingZero ? 1 : 0));
+		pow2_memcpy::impl<sizeof(digits)>(buffer, &digits);
+		pow2_memmove::impl<sizeof(digits)>(buffer, buffer + (dropLeadingZero ? 1 : 0));
 	}
 
 	struct to_decimal_result {
@@ -637,11 +637,11 @@ namespace jsonifier::internal {
 			bool isNormal{ static_cast<uint32_t>(binExp - 1LL) < static_cast<uint32_t>(traits::expMask - 1) };
 			if (!isNormal) [[unlikely]] {
 				if (binExp != 0) {
-					pow2MemcpyWrapper<4>(buffer, binSig == 0ULL ? "inf" : "nan");
+					pow2_memcpy::impl<4>(buffer, binSig == 0ULL ? "inf" : "nan");
 					return buffer + 3;
 				}
 				if (binSig == 0ULL) {
-					pow2MemcpyWrapper<4>(buffer, "0.0");
+					pow2_memcpy::impl<4>(buffer, "0.0");
 					return buffer + 3;
 				}
 				return writeSubnormal(buffer, d, binSig);
@@ -666,7 +666,7 @@ namespace jsonifier::internal {
 			auto dig{ toDigits<traits::numBits>(static_cast<uint64_t>(decSig)) };
 			static constexpr int32_t bcdSize{ traits::numBits == 64 ? 16 : 8 };
 			if (decExp >= traits::minFixedDecExp && decExp <= traits::maxFixedDecExp) {
-				pow2MemcpyWrapper<8>(start, &zeros);
+				pow2_memcpy::impl<8>(start, &zeros);
 				uint8_t lastDigitChar{ static_cast<uint8_t>(static_cast<int32_t>('0') + (-static_cast<int32_t>(hasLastDigit) & decLastDigit)) };
 				int32_t numDigits{ hasLastDigit ? bcdSize : dig.numDigits - 1 };
 
@@ -711,7 +711,7 @@ namespace jsonifier::internal {
 					writeDigits(buffer, dig.digits, !hasExtraDigit);
 					buffer[bcdSize + (hasExtraDigit ? 1 : 0) - 1] = lastDigitChar;
 					uint32_t pointPos{ layout.pointPos };
-					pow2MemmoveWrapper<static_cast<uint64_t>(bcdSize)>(start + layout.shiftPos, start + pointPos);
+					pow2_memmove::impl<static_cast<uint64_t>(bcdSize)>(start + layout.shiftPos, start + pointPos);
 					start[pointPos] = '.';
 					return buffer + layout.endPos[static_cast<uint64_t>(numDigits + (hasExtraDigit ? 1 : 0) - 1)];
 #if JSONIFIER_ANY_AVX || JSONIFIER_NEON || JSONIFIER_SVE2
@@ -723,7 +723,7 @@ namespace jsonifier::internal {
 				return writeExpFloatSimd(buffer, dig, decLastDigit, hasLastDigit, hasExtraDigit, expData);
 			} else {
 				buffer += (hasExtraDigit ? 1 : 0);
-				pow2MemcpyWrapper<bcdSize>(buffer, &dig.digits);
+				pow2_memcpy::impl<bcdSize>(buffer, &dig.digits);
 				buffer[bcdSize] = static_cast<uint8_t>(static_cast<int32_t>('0') + decLastDigit);
 				buffer += select(hasLastDigit ? 1ULL : 0ULL, bcdSize + 1, dig.numDigits);
 				start[0] = start[1];
@@ -735,7 +735,7 @@ namespace jsonifier::internal {
 				if constexpr (isBigEndian) {
 					expData = std::byteswap(expData);
 				}
-				pow2MemcpyWrapper<(traits::max_exponent10 >= 100 ? 8ULL : 4ULL)>(buffer, &expData);
+				pow2_memcpy::impl<(traits::max_exponent10 >= 100 ? 8ULL : 4ULL)>(buffer, &expData);
 				return buffer + len;
 			}
 		}

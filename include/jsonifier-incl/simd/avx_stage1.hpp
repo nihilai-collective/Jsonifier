@@ -49,9 +49,16 @@ namespace jsonifier::internal::simd {
 			return _mm_set1_epi8(static_cast<char>(-1));
 		}
 
-		JSONIFIER_INLINE static uint64_t impl(const uint64_t bitmask, const ones_type allOnes) noexcept {
+		JSONIFIER_INLINE static uint64_t impl(const uint64_t bitmask, [[maybe_unused]] const ones_type allOnes) noexcept {
+		#if JSONIFIER_AVX512 && JSONIFIER_HAS_BMI2
+			static constexpr uint64_t evenBits{ 0x5555555555555555ULL };
+			const uint64_t opens{ _pdep_u64(evenBits, bitmask) };
+			const uint64_t closes{ bitmask ^ opens };
+			return closes - opens;
+		#else
 			const __m128i result{ _mm_clmulepi64_si128(_mm_set_epi64x(0, static_cast<int64_t>(bitmask)), allOnes, 0) };
 			return static_cast<uint64_t>(_mm_cvtsi128_si64(result));
+		#endif
 		}
 	#endif
 	};

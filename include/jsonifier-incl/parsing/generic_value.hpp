@@ -301,7 +301,7 @@ namespace jsonifier::generic {
 				return false;
 			}
 			uint32_t comparison;
-			internal::pow2MemcpyWrapper<4>(&comparison, valueStart);
+			internal::pow2_memcpy::impl<4>(&comparison, valueStart);
 			if constexpr (std::endian::native == std::endian::big) {
 				comparison = std::byteswap(comparison);
 			}

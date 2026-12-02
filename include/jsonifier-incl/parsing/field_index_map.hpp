@@ -149,7 +149,7 @@ namespace jsonifier::internal {
 
 		template<typename word_type> JSONIFIER_INLINE static uint64_t loadWord(read_buffer_ptr source) noexcept {
 			word_type word;
-			pow2MemcpyWrapper<sizeof(word_type)>(&word, source);
+			pow2_memcpy::impl<sizeof(word_type)>(&word, source);
 			return static_cast<uint64_t>(word);
 		}
 

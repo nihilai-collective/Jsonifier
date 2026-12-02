@@ -174,7 +174,7 @@ namespace jsonifier::internal {
 			}
 
 			uint32_t comparison;
-			pow2MemcpyWrapper<4>(&comparison, iter);
+			pow2_memcpy::impl<4>(&comparison, iter);
 			if constexpr (std::endian::native == std::endian::big) {
 				comparison = std::byteswap(comparison);
 			}
@@ -354,7 +354,7 @@ namespace jsonifier::internal {
 				return reject<parse_statuses::invalid_null_value>(iter, context);
 			}
 			uint32_t comparison;
-			pow2MemcpyWrapper<4>(&comparison, iter);
+			pow2_memcpy::impl<4>(&comparison, iter);
 			if constexpr (std::endian::native == std::endian::big) {
 				comparison = std::byteswap(comparison);
 			}
@@ -557,7 +557,7 @@ namespace jsonifier::internal {
 			}
 
 			uint32_t comparison;
-			pow2MemcpyWrapper<4>(&comparison, iter);
+			pow2_memcpy::impl<4>(&comparison, iter);
 			if constexpr (std::endian::native == std::endian::big) {
 				comparison = std::byteswap(comparison);
 			}
@@ -618,7 +618,7 @@ namespace jsonifier::internal {
 			}
 			while (remaining > 8) {
 				uint64_t chunk;
-				pow2MemcpyWrapper<8>(&chunk, iterLocal);
+				pow2_memcpy::impl<8>(&chunk, iterLocal);
 				const uint64_t diff{ chunk ^ fill };
 				if (diff) {
 					return setTag(iterLocal + (simd::countrZeroUnsafe(diff) >> 3), indent_result_types::fail);
@@ -637,7 +637,7 @@ namespace jsonifier::internal {
 				}
 				case static_cast<uint64_t>(ws_sizes::eq_2): {
 					uint16_t chunk;
-					pow2MemcpyWrapper<2>(&chunk, iterLocal);
+					pow2_memcpy::impl<2>(&chunk, iterLocal);
 					const uint16_t diff{ static_cast<uint16_t>(chunk ^ static_cast<uint16_t>(fill)) };
 					if (diff) {
 						return setTag(iterLocal + (simd::countrZeroUnsafe(diff) >> 3), indent_result_types::fail);
@@ -648,8 +648,8 @@ namespace jsonifier::internal {
 				case static_cast<uint64_t>(ws_sizes::gt_2): {
 					const uint64_t difference{ remaining - 2 };
 					uint32_t chunk;
-					pow2MemcpyWrapper<2>(std::bit_cast<write_buffer_ptr>(&chunk), iterLocal);
-					pow2MemcpyWrapper<2>(std::bit_cast<write_buffer_ptr>(&chunk) + 2, iterLocal + difference);
+					pow2_memcpy::impl<2>(std::bit_cast<write_buffer_ptr>(&chunk), iterLocal);
+					pow2_memcpy::impl<2>(std::bit_cast<write_buffer_ptr>(&chunk) + 2, iterLocal + difference);
 					const uint32_t diff{ chunk ^ static_cast<uint32_t>(fill) };
 					if (diff) {
 						return setTag(iterLocal + (simd::countrZeroUnsafe(diff) >> 3), indent_result_types::fail);
@@ -659,7 +659,7 @@ namespace jsonifier::internal {
 				}
 				case static_cast<uint64_t>(ws_sizes::eq_4): {
 					uint32_t chunk;
-					pow2MemcpyWrapper<4>(&chunk, iterLocal);
+					pow2_memcpy::impl<4>(&chunk, iterLocal);
 					const uint32_t diff{ chunk ^ static_cast<uint32_t>(fill) };
 					if (diff) {
 						return setTag(iterLocal + (simd::countrZeroUnsafe(diff) >> 3), indent_result_types::fail);
@@ -670,8 +670,8 @@ namespace jsonifier::internal {
 				case static_cast<uint64_t>(ws_sizes::gt_4): {
 					const uint64_t difference{ remaining - 4 };
 					uint64_t chunk;
-					pow2MemcpyWrapper<4>(std::bit_cast<write_buffer_ptr>(&chunk), iterLocal);
-					pow2MemcpyWrapper<4>(std::bit_cast<write_buffer_ptr>(&chunk) + 4, iterLocal + difference);
+					pow2_memcpy::impl<4>(std::bit_cast<write_buffer_ptr>(&chunk), iterLocal);
+					pow2_memcpy::impl<4>(std::bit_cast<write_buffer_ptr>(&chunk) + 4, iterLocal + difference);
 					const uint64_t diff{ chunk ^ fill };
 					if (diff) {
 						return setTag(iterLocal + (simd::countrZeroUnsafe(diff) >> 3), indent_result_types::fail);
@@ -681,7 +681,7 @@ namespace jsonifier::internal {
 				}
 				case static_cast<uint64_t>(ws_sizes::eq_8): {
 					uint64_t chunk;
-					pow2MemcpyWrapper<8>(&chunk, iterLocal);
+					pow2_memcpy::impl<8>(&chunk, iterLocal);
 					const uint64_t diff{ chunk ^ fill };
 					if (diff) {
 						return setTag(iterLocal + (simd::countrZeroUnsafe(diff) >> 3), indent_result_types::fail);
@@ -732,7 +732,7 @@ namespace jsonifier::internal {
 			const uint64_t predicted{ context.indentSize * depth };
 			if (predicted < 14 && static_cast<uint64_t>(context.endIter - iter) >= 16) [[likely]] {
 				uint16_t lead;
-				pow2MemcpyWrapper<2>(&lead, iter);
+				pow2_memcpy::impl<2>(&lead, iter);
 				const jsonifier_simd_int_128 charValue{ gatherValue<jsonifier_simd_int_128>(context.wsChar) };
 				const jsonifier_simd_int_128 iterValues{ gatherValuesU<jsonifier_simd_int_128>(iter) };
 				const uint32_t wsMask{ static_cast<uint32_t>(static_cast<uint16_t>(opCmpEq(charValue, iterValues))) };
@@ -923,7 +923,7 @@ namespace jsonifier::internal {
 					: static_cast<uint16_t>((static_cast<uint16_t>(':') << 8) | static_cast<uint16_t>(' ')) };
 			if (context.endIter - iter >= 2) [[likely]] {
 				uint16_t chunk;
-				pow2MemcpyWrapper<2>(&chunk, iter);
+				pow2_memcpy::impl<2>(&chunk, iter);
 				if (chunk == colonSpace) [[likely]] {
 					iter += 2;
 					return true;
@@ -994,7 +994,7 @@ namespace jsonifier::internal {
 				return reject<parse_statuses::invalid_null_value>(iter, context);
 			}
 			uint32_t comparison;
-			pow2MemcpyWrapper<4>(&comparison, iter);
+			pow2_memcpy::impl<4>(&comparison, iter);
 			if constexpr (std::endian::native == std::endian::big) {
 				comparison = std::byteswap(comparison);
 			}
@@ -1351,7 +1351,7 @@ namespace jsonifier::internal {
 				return reject<parse_statuses::invalid_null_value>(iter, context);
 			}
 			uint32_t comparison;
-			pow2MemcpyWrapper<4>(&comparison, ptr);
+			pow2_memcpy::impl<4>(&comparison, ptr);
 			if constexpr (std::endian::native == std::endian::big) {
 				comparison = std::byteswap(comparison);
 			}
@@ -1456,7 +1456,7 @@ namespace jsonifier::internal {
 			}
 
 			uint32_t comparison;
-			pow2MemcpyWrapper<4>(&comparison, ptr);
+			pow2_memcpy::impl<4>(&comparison, ptr);
 			if constexpr (std::endian::native == std::endian::big) {
 				comparison = std::byteswap(comparison);
 			}

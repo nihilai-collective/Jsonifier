@@ -431,7 +431,7 @@ namespace jsonifier::internal {
 			static constexpr uint64_t sizeToCopy{ sizeof(uint64_t) };
 			static constexpr uint64_t offset{ index * sizeof(uint64_t) };
 			if (static_cast<int64_t>(remainingLength) > 0) {
-				pow2MemcpyWrapper<sizeToCopy>(bufferPtr + offset, ptr);
+				pow2_memcpy::impl<sizeToCopy>(bufferPtr + offset, ptr);
 				remainingLength -= sizeToCopy;
 				return true;
 			} else {
@@ -520,7 +520,7 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE static void blit(write_buffer_ptr& bufferPtr) noexcept {
 			if constexpr (isScalar) {
-				pow2MemcpyWrapper<lengthToCopy>(bufferPtr, &value);
+				pow2_memcpy::impl<lengthToCopy>(bufferPtr, &value);
 			} else {
 				jsonifierMemcpy(bufferPtr, value.data(), lengthToCopy);
 			}
@@ -620,7 +620,7 @@ namespace jsonifier::internal {
 				*bufferPtr = '}';
 				++bufferPtr;
 			} else {
-				pow2MemcpyWrapper<emptyObject.lengthToCopy>(bufferPtr, &emptyObject.value);
+				pow2_memcpy::impl<emptyObject.lengthToCopy>(bufferPtr, &emptyObject.value);
 				bufferPtr += emptyObject.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -648,7 +648,7 @@ namespace jsonifier::internal {
 				++bufferPtr;
 			}
 			if constexpr (options.prettify) {
-				pow2MemcpyWrapper<colonSpace.lengthToCopy>(bufferPtr, &colonSpace.value);
+				pow2_memcpy::impl<colonSpace.lengthToCopy>(bufferPtr, &colonSpace.value);
 				bufferPtr += colonSpace.lengthToAdvance;
 			} else {
 				*bufferPtr = ':';
@@ -688,7 +688,7 @@ namespace jsonifier::internal {
 				*bufferPtr = '}';
 				++bufferPtr;
 			} else {
-				pow2MemcpyWrapper<emptyObject.lengthToCopy>(bufferPtr, &emptyObject.value);
+				pow2_memcpy::impl<emptyObject.lengthToCopy>(bufferPtr, &emptyObject.value);
 				bufferPtr += emptyObject.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -922,7 +922,7 @@ namespace jsonifier::internal {
 				*bufferPtr = ']';
 				++bufferPtr;
 			} else {
-				pow2MemcpyWrapper<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
+				pow2_memcpy::impl<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
 				bufferPtr += emptyArray.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -968,7 +968,7 @@ namespace jsonifier::internal {
 				*bufferPtr = ']';
 				++bufferPtr;
 			} else {
-				pow2MemcpyWrapper<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
+				pow2_memcpy::impl<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
 				bufferPtr += emptyArray.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -1006,7 +1006,7 @@ namespace jsonifier::internal {
 				*bufferPtr = ']';
 				++bufferPtr;
 			} else {
-				pow2MemcpyWrapper<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
+				pow2_memcpy::impl<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
 				bufferPtr += emptyArray.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -1057,7 +1057,7 @@ namespace jsonifier::internal {
 				*bufferPtr = ']';
 				++bufferPtr;
 			} else {
-				pow2MemcpyWrapper<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
+				pow2_memcpy::impl<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
 				bufferPtr += emptyArray.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -1077,7 +1077,7 @@ namespace jsonifier::internal {
 				*bufferPtr = '"';
 				++bufferPtr;
 			} else {
-				pow2MemcpyWrapper<emptyString.lengthToCopy>(bufferPtr, &emptyString.value);
+				pow2_memcpy::impl<emptyString.lengthToCopy>(bufferPtr, &emptyString.value);
 				bufferPtr += emptyString.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -1092,13 +1092,13 @@ namespace jsonifier::internal {
 			++bufferPtr;
 			if constexpr (sizeof(char_type) == 1) {
 				const char_escape_entry& entry{ charEscapeEntries[static_cast<uint8_t>(value)] };
-				pow2MemcpyWrapper<8>(bufferPtr, entry.values);
+				pow2_memcpy::impl<8>(bufferPtr, entry.values);
 				bufferPtr += entry.size;
 			} else {
 				const uint32_t codePoint{ static_cast<uint32_t>(static_cast<std::make_unsigned_t<char_type>>(value)) };
 				if (codePoint < 0x80) {
 					const char_escape_entry& entry{ charEscapeEntries[codePoint] };
-					pow2MemcpyWrapper<8>(bufferPtr, entry.values);
+					pow2_memcpy::impl<8>(bufferPtr, entry.values);
 					bufferPtr += entry.size;
 				} else if (codePoint < 0x800) {
 					bufferPtr[0] = static_cast<uint8_t>(0xC0 | (codePoint >> 6));
@@ -1172,14 +1172,14 @@ namespace jsonifier::internal {
 #if JSONIFIER_COMPILER_GCC
 			static constexpr uint64_t trueState{ falseVInt - trueVInt };
 			if (static_cast<bool>(value)) {
-				pow2MemcpyWrapper<8>(bufferPtr, &trueState);
+				pow2_memcpy::impl<8>(bufferPtr, &trueState);
 				return bufferPtr + 4;
 			}
-			pow2MemcpyWrapper<8>(bufferPtr, &falseVInt);
+			pow2_memcpy::impl<8>(bufferPtr, &falseVInt);
 			return bufferPtr + 5;
 #else
 			const uint64_t state{ falseVInt - (value * trueVInt) };
-			pow2MemcpyWrapper<8>(bufferPtr, &state);
+			pow2_memcpy::impl<8>(bufferPtr, &state);
 			return bufferPtr + (5 - value);
 #endif
 		}
@@ -1192,7 +1192,7 @@ namespace jsonifier::internal {
 				return serialize<options>::impl(*value, bufferPtr, indent);
 			} else {
 				static constexpr char_blitter<"null"> nullV{};
-				pow2MemcpyWrapper<nullV.lengthToCopy>(bufferPtr, &nullV.value);
+				pow2_memcpy::impl<nullV.lengthToCopy>(bufferPtr, &nullV.value);
 				return bufferPtr + nullV.lengthToAdvance;
 			}
 		}
@@ -1235,7 +1235,7 @@ namespace jsonifier::internal {
 				}
 				default: {
 					static constexpr char_blitter<"null"> nullV{};
-					pow2MemcpyWrapper<nullV.lengthToCopy>(bufferPtr, &nullV.value);
+					pow2_memcpy::impl<nullV.lengthToCopy>(bufferPtr, &nullV.value);
 					return bufferPtr + nullV.lengthToAdvance;
 				}
 			}
@@ -1245,7 +1245,7 @@ namespace jsonifier::internal {
 	template<skip_or_always_null_types value_type, serialize_options options> struct serialize_impl<value_type, options> {
 		template<typename value_type_new> JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(value_type_new&&, write_buffer_ptr bufferPtr, uint64_t) noexcept {
 			static constexpr char_blitter<"null"> nullV{};
-			pow2MemcpyWrapper<nullV.lengthToCopy>(bufferPtr, &nullV.value);
+			pow2_memcpy::impl<nullV.lengthToCopy>(bufferPtr, &nullV.value);
 			return bufferPtr + nullV.lengthToAdvance;
 		}
 	};

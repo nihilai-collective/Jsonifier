@@ -73,7 +73,7 @@ namespace jsonifier::internal {
 				return reportError<parse_statuses::invalid_bool_value>(rootIter, rootIter, endIter);
 			}
 			uint32_t comparison;
-			pow2MemcpyWrapper<4>(&comparison, rootIter);
+			pow2_memcpy::impl<4>(&comparison, rootIter);
 			if constexpr (std::endian::native == std::endian::big) {
 				comparison = std::byteswap(comparison);
 			}

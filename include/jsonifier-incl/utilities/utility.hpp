@@ -363,13 +363,13 @@ namespace jsonifier::internal {
 	};
 
 	template<uint64_t size> JSONIFIER_INLINE void storeChunk(std::byte* dst, const mem_chunk<size>& chunk) noexcept {
-		pow2MemcpyWrapper<size>(dst, &chunk);
+		pow2_memcpy::impl<size>(dst, &chunk);
 	}
 
 	struct copy_load {
 		template<uint64_t size> JSONIFIER_INLINE static mem_chunk<size> impl(const std::byte* src) noexcept {
 			mem_chunk<size> chunk;
-			pow2MemcpyWrapper<size>(&chunk, src);
+			pow2_memcpy::impl<size>(&chunk, src);
 			return chunk;
 		}
 	};

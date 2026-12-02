@@ -744,7 +744,7 @@ namespace jsonifier::internal {
 
 		template<uint_types v_type> JSONIFIER_INLINE v_type load(read_buffer_ptr str) noexcept {
 			v_type chunk;
-			pow2MemcpyWrapper<sizeof(v_type)>(&chunk, str);
+			pow2_memcpy::impl<sizeof(v_type)>(&chunk, str);
 			return chunk;
 		}
 

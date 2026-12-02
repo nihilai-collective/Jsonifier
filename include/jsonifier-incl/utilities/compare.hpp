@@ -96,7 +96,7 @@ namespace jsonifier::internal {
 					static constexpr auto highBits{ repeatByte<0x80, uint64_t>() };
 					static constexpr auto lowBits{ repeatByte<0x01, uint64_t>() };
 					uint64_t simdValue;
-					pow2MemcpyWrapper<sizeof(uint64_t)>(&simdValue, data);
+					pow2_memcpy::impl<sizeof(uint64_t)>(&simdValue, data);
 					const auto chunk{ simdValue ^ valueNew };
 					auto next{ ((chunk - lowBits) & ~chunk) & highBits };
 					if (next) {
@@ -116,7 +116,7 @@ namespace jsonifier::internal {
 					static constexpr auto highBits{ repeatByte<0x80, uint32_t>() };
 					static constexpr auto lowBits{ repeatByte<0x01, uint32_t>() };
 					uint32_t simdValue;
-					pow2MemcpyWrapper<sizeof(uint32_t)>(&simdValue, data);
+					pow2_memcpy::impl<sizeof(uint32_t)>(&simdValue, data);
 					const auto chunk{ simdValue ^ valueNew };
 					auto next{ ((chunk - lowBits) & ~chunk) & highBits };
 					if (next) {
@@ -136,7 +136,7 @@ namespace jsonifier::internal {
 					static constexpr auto highBits{ repeatByte<0x80, uint16_t>() };
 					static constexpr auto lowBits{ repeatByte<0x01, uint16_t>() };
 					uint16_t simdValue;
-					pow2MemcpyWrapper<sizeof(uint16_t)>(&simdValue, data);
+					pow2_memcpy::impl<sizeof(uint16_t)>(&simdValue, data);
 					const auto chunk{ simdValue ^ valueNew };
 					auto next{ ((chunk - lowBits) & ~chunk) & highBits };
 					if (next) {
@@ -218,8 +218,8 @@ namespace jsonifier::internal {
 				static constexpr uint64_t nBytes{ sizeof(uint64_t) };
 				if (lengthNew >= nBytes) {
 					uint64_t v1, v2;
-					pow2MemcpyWrapper<nBytes>(&v1, lhs);
-					pow2MemcpyWrapper<nBytes>(&v2, rhs);
+					pow2_memcpy::impl<nBytes>(&v1, lhs);
+					pow2_memcpy::impl<nBytes>(&v2, rhs);
 					if ((v1 ^ v2) != 0) {
 						return false;
 					}
@@ -232,8 +232,8 @@ namespace jsonifier::internal {
 				static constexpr uint64_t nBytes{ sizeof(uint32_t) };
 				if (lengthNew >= nBytes) {
 					uint32_t v1, v2;
-					pow2MemcpyWrapper<nBytes>(&v1, lhs);
-					pow2MemcpyWrapper<nBytes>(&v2, rhs);
+					pow2_memcpy::impl<nBytes>(&v1, lhs);
+					pow2_memcpy::impl<nBytes>(&v2, rhs);
 					if ((v1 ^ v2) != 0) {
 						return false;
 					}
@@ -246,8 +246,8 @@ namespace jsonifier::internal {
 				static constexpr uint64_t nBytes{ sizeof(uint16_t) };
 				if (lengthNew >= nBytes) {
 					uint16_t v1, v2;
-					pow2MemcpyWrapper<nBytes>(&v1, lhs);
-					pow2MemcpyWrapper<nBytes>(&v2, rhs);
+					pow2_memcpy::impl<nBytes>(&v1, lhs);
+					pow2_memcpy::impl<nBytes>(&v2, rhs);
 					if ((v1 ^ v2) != 0) {
 						return false;
 					}
@@ -405,7 +405,7 @@ namespace jsonifier::internal {
 			static constexpr auto newCount{ stringLiteral.size() };
 			static constexpr uint16_t valuesNew{ pack_values<stringLiteral>::value };
 			uint16_t l;
-			pow2MemcpyWrapper<2>(&l, str);
+			pow2_memcpy::impl<2>(&l, str);
 			return !(l ^ valuesNew) ? str + newCount : nullptr;
 		}
 	};
@@ -419,8 +419,8 @@ namespace jsonifier::internal {
 			static constexpr uint16_t loValuesNew{ pack_values<loString>::value };
 			static constexpr uint16_t hiValuesNew{ pack_values<hiString>::value };
 			uint16_t lo, hi;
-			pow2MemcpyWrapper<2>(&lo, str);
-			pow2MemcpyWrapper<2>(&hi, str + 1);
+			pow2_memcpy::impl<2>(&lo, str);
+			pow2_memcpy::impl<2>(&hi, str + 1);
 			return !((lo ^ loValuesNew) | (hi ^ hiValuesNew)) ? str + newCount : nullptr;
 		}
 	};
@@ -431,7 +431,7 @@ namespace jsonifier::internal {
 			static constexpr auto newCount{ stringLiteral.size() };
 			static constexpr uint32_t valuesNew{ pack_values<stringLiteral>::value };
 			uint32_t l;
-			pow2MemcpyWrapper<4>(&l, str);
+			pow2_memcpy::impl<4>(&l, str);
 			return !(l ^ valuesNew) ? str + newCount : nullptr;
 		}
 	};
@@ -445,8 +445,8 @@ namespace jsonifier::internal {
 			static constexpr uint32_t loValuesNew{ pack_values<loString>::value };
 			static constexpr uint32_t hiValuesNew{ pack_values<hiString>::value };
 			uint32_t lo, hi;
-			pow2MemcpyWrapper<4>(&lo, str);
-			pow2MemcpyWrapper<4>(&hi, str + 1);
+			pow2_memcpy::impl<4>(&lo, str);
+			pow2_memcpy::impl<4>(&hi, str + 1);
 			return !((lo ^ loValuesNew) | (hi ^ hiValuesNew)) ? str + newCount : nullptr;
 		}
 	};
@@ -460,8 +460,8 @@ namespace jsonifier::internal {
 			static constexpr uint32_t loValuesNew{ pack_values<loString>::value };
 			static constexpr uint32_t hiValuesNew{ pack_values<hiString>::value };
 			uint32_t lo, hi;
-			pow2MemcpyWrapper<4>(&lo, str);
-			pow2MemcpyWrapper<4>(&hi, str + 2);
+			pow2_memcpy::impl<4>(&lo, str);
+			pow2_memcpy::impl<4>(&hi, str + 2);
 			return !((lo ^ loValuesNew) | (hi ^ hiValuesNew)) ? str + newCount : nullptr;
 		}
 	};
@@ -475,8 +475,8 @@ namespace jsonifier::internal {
 			static constexpr uint32_t loValuesNew{ pack_values<loString>::value };
 			static constexpr uint32_t hiValuesNew{ pack_values<hiString>::value };
 			uint32_t lo, hi;
-			pow2MemcpyWrapper<4>(&lo, str);
-			pow2MemcpyWrapper<4>(&hi, str + 3);
+			pow2_memcpy::impl<4>(&lo, str);
+			pow2_memcpy::impl<4>(&hi, str + 3);
 			return !((lo ^ loValuesNew) | (hi ^ hiValuesNew)) ? str + newCount : nullptr;
 		}
 	};
@@ -487,7 +487,7 @@ namespace jsonifier::internal {
 			static constexpr auto newCount{ stringLiteral.size() };
 			static constexpr uint64_t valuesNew{ pack_values<stringLiteral>::value };
 			uint64_t l;
-			pow2MemcpyWrapper<8>(&l, str);
+			pow2_memcpy::impl<8>(&l, str);
 			return !(l ^ valuesNew) ? str + newCount : nullptr;
 		}
 	};
@@ -505,15 +505,15 @@ namespace jsonifier::internal {
 			static constexpr tail_type tailValuesNew{ pack_values<tailString>::value };
 			uint64_t lo;
 			tail_type tail;
-			pow2MemcpyWrapper<8>(&lo, str);
-			pow2MemcpyWrapper<tailBytes>(&tail, str + newCount - tailBytes);
+			pow2_memcpy::impl<8>(&lo, str);
+			pow2_memcpy::impl<tailBytes>(&tail, str + newCount - tailBytes);
 			return !((lo ^ loValuesNew) | static_cast<uint64_t>(static_cast<tail_type>(tail ^ tailValuesNew))) ? str + newCount : nullptr;
 #else
 			static constexpr auto hiString{ stringLiteral.template substr<newCount - 8, 8>() };
 			static constexpr uint64_t hiValuesNew{ pack_values<hiString>::value };
 			uint64_t lo, hi;
-			pow2MemcpyWrapper<8>(&lo, str);
-			pow2MemcpyWrapper<8>(&hi, str + newCount - 8);
+			pow2_memcpy::impl<8>(&lo, str);
+			pow2_memcpy::impl<8>(&hi, str + newCount - 8);
 			return !((lo ^ loValuesNew) | (hi ^ hiValuesNew)) ? str + newCount : nullptr;
 #endif
 		}

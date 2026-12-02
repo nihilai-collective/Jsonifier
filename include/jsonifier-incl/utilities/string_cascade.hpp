@@ -83,7 +83,7 @@ namespace jsonifier::internal {
 		JSONIFIER_NOINLINE static simd_register_t<width> copyLoad(read_buffer_ptr src, read_buffer_ptr docEnd) noexcept {
 			alignas(width) uint8_t buffer[width]{};
 			const uint64_t available{ docEnd > src ? static_cast<uint64_t>(docEnd - src) : 0 };
-			memcpyWrapper(buffer, src, available < width ? available : width);
+			memcpy_wrapper::impl(buffer, available < width ? available : width, src);
 			return simd::gatherValues<simd_register_t<width>>(std::bit_cast<const simd_register_t<width>*>(+buffer));
 		}
 
@@ -99,21 +99,21 @@ namespace jsonifier::internal {
 		JSONIFIER_NOINLINE static uint64_t copyLoad(read_buffer_ptr src, read_buffer_ptr docEnd) noexcept {
 			uint64_t value{};
 			const uint64_t available{ docEnd > src ? static_cast<uint64_t>(docEnd - src) : 0 };
-			memcpyWrapper(&value, src, available < sizeof(value) ? available : sizeof(value));
+			memcpy_wrapper::impl(&value, available < sizeof(value) ? available : sizeof(value), src);
 			return value;
 		}
 
 		JSONIFIER_INLINE static uint64_t load(read_buffer_ptr src, read_buffer_ptr docEnd) noexcept {
 			if (static_cast<uint64_t>(docEnd - src) >= sizeof(uint64_t)) [[likely]] {
 				uint64_t value;
-				pow2MemcpyWrapper<sizeof(value)>(&value, src);
+				pow2_memcpy::impl<sizeof(value)>(&value, src);
 				return value;
 			}
 			return copyLoad(src, docEnd);
 		}
 
 		JSONIFIER_INLINE static void store(const uint64_t value, write_buffer_ptr dst) noexcept {
-			pow2MemcpyWrapper<sizeof(value)>(dst, &value);
+			pow2_memcpy::impl<sizeof(value)>(dst, &value);
 		}
 
 		template<uint8_t target> JSONIFIER_INLINE static constexpr uint64_t hasByte(const uint64_t value) noexcept {
@@ -164,7 +164,7 @@ namespace jsonifier::internal {
 
 	struct cascade_tail_copy {
 		template<uint64_t bytes> JSONIFIER_INLINE static void move(read_buffer_ptr src, write_buffer_ptr dst) noexcept {
-			pow2MemcpyWrapper<bytes>(dst, src);
+			pow2_memcpy::impl<bytes>(dst, src);
 		}
 
 		JSONIFIER_INLINE static void impl(read_buffer_ptr src, write_buffer_ptr dst, const uint64_t count) noexcept {
@@ -216,7 +216,7 @@ namespace jsonifier::internal {
 		JSONIFIER_INLINE static uint64_t swar(read_buffer_ptr src, read_buffer_ptr docEnd) noexcept {
 			if (direct<cascadeSwarBytes>(src, docEnd)) [[likely]] {
 				uint64_t value;
-				pow2MemcpyWrapper<sizeof(value)>(&value, src);
+				pow2_memcpy::impl<sizeof(value)>(&value, src);
 				return value;
 			}
 			return cascade_swar::copyLoad(src, docEnd);
