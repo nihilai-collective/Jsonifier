@@ -69,6 +69,82 @@ namespace jsonifier::internal::simd {
 		return result;
 	}
 
+	template<uint64_t shift, simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 opSrLii32(const simd_int_t01 value) noexcept {
+		simd_int_t01 result;
+		if constexpr (shift >= 32) {
+			result.values.xUint32[0] = 0;
+			result.values.xUint32[1] = 0;
+			result.values.xUint32[2] = 0;
+			result.values.xUint32[3] = 0;
+		} else {
+			result.values.xUint32[0] = value.values.xUint32[0] >> shift;
+			result.values.xUint32[1] = value.values.xUint32[1] >> shift;
+			result.values.xUint32[2] = value.values.xUint32[2] >> shift;
+			result.values.xUint32[3] = value.values.xUint32[3] >> shift;
+		}
+		return result;
+	}
+
+	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE simd_int_t01 opMulLoi32(const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		simd_int_t01 result;
+		result.values.xUint32[0] = value.values.xUint32[0] * other.values.xUint32[0];
+		result.values.xUint32[1] = value.values.xUint32[1] * other.values.xUint32[1];
+		result.values.xUint32[2] = value.values.xUint32[2] * other.values.xUint32[2];
+		result.values.xUint32[3] = value.values.xUint32[3] * other.values.xUint32[3];
+		return result;
+	}
+
+	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE simd_int_t01 opMulLoi16(const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		simd_int_t01 result;
+		result.values.xUint16[0] = static_cast<uint16_t>(static_cast<uint32_t>(value.values.xUint16[0]) * static_cast<uint32_t>(other.values.xUint16[0]));
+		result.values.xUint16[1] = static_cast<uint16_t>(static_cast<uint32_t>(value.values.xUint16[1]) * static_cast<uint32_t>(other.values.xUint16[1]));
+		result.values.xUint16[2] = static_cast<uint16_t>(static_cast<uint32_t>(value.values.xUint16[2]) * static_cast<uint32_t>(other.values.xUint16[2]));
+		result.values.xUint16[3] = static_cast<uint16_t>(static_cast<uint32_t>(value.values.xUint16[3]) * static_cast<uint32_t>(other.values.xUint16[3]));
+		result.values.xUint16[4] = static_cast<uint16_t>(static_cast<uint32_t>(value.values.xUint16[4]) * static_cast<uint32_t>(other.values.xUint16[4]));
+		result.values.xUint16[5] = static_cast<uint16_t>(static_cast<uint32_t>(value.values.xUint16[5]) * static_cast<uint32_t>(other.values.xUint16[5]));
+		result.values.xUint16[6] = static_cast<uint16_t>(static_cast<uint32_t>(value.values.xUint16[6]) * static_cast<uint32_t>(other.values.xUint16[6]));
+		result.values.xUint16[7] = static_cast<uint16_t>(static_cast<uint32_t>(value.values.xUint16[7]) * static_cast<uint32_t>(other.values.xUint16[7]));
+		return result;
+	}
+
+	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE simd_int_t01 opMulHiu16(const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		simd_int_t01 result;
+		result.values.xUint16[0] = static_cast<uint16_t>((static_cast<uint32_t>(value.values.xUint16[0]) * static_cast<uint32_t>(other.values.xUint16[0])) >> 16);
+		result.values.xUint16[1] = static_cast<uint16_t>((static_cast<uint32_t>(value.values.xUint16[1]) * static_cast<uint32_t>(other.values.xUint16[1])) >> 16);
+		result.values.xUint16[2] = static_cast<uint16_t>((static_cast<uint32_t>(value.values.xUint16[2]) * static_cast<uint32_t>(other.values.xUint16[2])) >> 16);
+		result.values.xUint16[3] = static_cast<uint16_t>((static_cast<uint32_t>(value.values.xUint16[3]) * static_cast<uint32_t>(other.values.xUint16[3])) >> 16);
+		result.values.xUint16[4] = static_cast<uint16_t>((static_cast<uint32_t>(value.values.xUint16[4]) * static_cast<uint32_t>(other.values.xUint16[4])) >> 16);
+		result.values.xUint16[5] = static_cast<uint16_t>((static_cast<uint32_t>(value.values.xUint16[5]) * static_cast<uint32_t>(other.values.xUint16[5])) >> 16);
+		result.values.xUint16[6] = static_cast<uint16_t>((static_cast<uint32_t>(value.values.xUint16[6]) * static_cast<uint32_t>(other.values.xUint16[6])) >> 16);
+		result.values.xUint16[7] = static_cast<uint16_t>((static_cast<uint32_t>(value.values.xUint16[7]) * static_cast<uint32_t>(other.values.xUint16[7])) >> 16);
+		return result;
+	}
+
+	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE simd_int_t01 opAddi64(const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		simd_int_t01 result;
+		result.values.xUint64[0] = value.values.xUint64[0] + other.values.xUint64[0];
+		result.values.xUint64[1] = value.values.xUint64[1] + other.values.xUint64[1];
+		return result;
+	}
+
+	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE simd_int_t01 opAddi16(const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		simd_int_t01 result;
+		result.values.xUint16[0] = static_cast<uint16_t>(value.values.xUint16[0] + other.values.xUint16[0]);
+		result.values.xUint16[1] = static_cast<uint16_t>(value.values.xUint16[1] + other.values.xUint16[1]);
+		result.values.xUint16[2] = static_cast<uint16_t>(value.values.xUint16[2] + other.values.xUint16[2]);
+		result.values.xUint16[3] = static_cast<uint16_t>(value.values.xUint16[3] + other.values.xUint16[3]);
+		result.values.xUint16[4] = static_cast<uint16_t>(value.values.xUint16[4] + other.values.xUint16[4]);
+		result.values.xUint16[5] = static_cast<uint16_t>(value.values.xUint16[5] + other.values.xUint16[5]);
+		result.values.xUint16[6] = static_cast<uint16_t>(value.values.xUint16[6] + other.values.xUint16[6]);
+		result.values.xUint16[7] = static_cast<uint16_t>(value.values.xUint16[7] + other.values.xUint16[7]);
+		return result;
+	}
+
 	template<simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValuesU(const void* str) noexcept {
 		simd_int_t01 result;
 		pow2_memcpy::impl<16>(&result.values, str);

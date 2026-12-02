@@ -43,6 +43,10 @@ namespace jsonifier::internal::simd {
 		return _mm_or_si128(chunks.template get<0>(), _mm_or_si128(chunks.template get<1>(), _mm_or_si128(chunks.template get<2>(), chunks.template get<3>())));
 	}
 
+	template<uint64_t shift, simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE auto opSrLii32(const simd_int_t01 value) noexcept {
+		return _mm_srli_epi32(value, shift);
+	}
+
 	template<int32_t alignment, simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE auto opSrLi(const simd_int_t01 value) noexcept {
 		return _mm_srli_epi16(value, alignment);
 	}
@@ -111,8 +115,33 @@ namespace jsonifier::internal::simd {
 	}
 
 	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE auto opMulLoi32(const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		return _mm_mullo_epi32(value, other);
+	}
+
+	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE auto opMulLoi16(const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		return _mm_mullo_epi16(value, other);
+	}
+
+	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE auto opMulHiu16(const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		return _mm_mulhi_epu16(value, other);
+	}
+
+	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
 	[[maybe_unused]] JSONIFIER_INLINE auto opCmpEq(const simd_int_t01 value, const simd_int_t02 other) noexcept {
 		return static_cast<uint32_t>(_mm_movemask_epi8(_mm_cmpeq_epi8(value, other)));
+	}
+
+	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE auto opAddi64(const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		return _mm_add_epi64(value, other);
+	}
+
+	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE auto opAddi16(const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		return _mm_add_epi16(value, other);
 	}
 
 	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>

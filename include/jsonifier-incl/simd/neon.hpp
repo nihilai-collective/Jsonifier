@@ -67,6 +67,45 @@ namespace jsonifier::internal::simd {
 		return vgetq_lane_u16(vreinterpretq_u16_u8(tmp), 0);
 	}
 
+	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE auto opAddi64(const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		return vreinterpretq_u8_u64(vaddq_u64(vreinterpretq_u64_u8(value), vreinterpretq_u64_u8(other)));
+	}
+
+	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE auto opAddi16(const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		return vreinterpretq_u8_u16(vaddq_u16(vreinterpretq_u16_u8(value), vreinterpretq_u16_u8(other)));
+	}
+
+	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE auto opMulLoi32(const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		return vreinterpretq_u8_u32(vmulq_u32(vreinterpretq_u32_u8(value), vreinterpretq_u32_u8(other)));
+	}
+
+	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE auto opMulLoi16(const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		return vreinterpretq_u8_u16(vmulq_u16(vreinterpretq_u16_u8(value), vreinterpretq_u16_u8(other)));
+	}
+
+	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE auto opMulHiu16(const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		const uint16x8_t a	= vreinterpretq_u16_u8(value);
+		const uint16x8_t b	= vreinterpretq_u16_u8(other);
+		const uint32x4_t lo = vmull_u16(vget_low_u16(a), vget_low_u16(b));
+		const uint32x4_t hi = vmull_high_u16(a, b);
+		return vreinterpretq_u8_u16(vuzp2q_u16(vreinterpretq_u16_u32(lo), vreinterpretq_u16_u32(hi)));
+	}
+
+	template<uint64_t shift, simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE auto opSrLii32(const simd_int_t01 value) noexcept {
+		if constexpr (shift == 0) {
+			return value;
+		} else if constexpr (shift >= 32) {
+			return vdupq_n_u8(0);
+		} else {
+			return vreinterpretq_u8_u32(vshrq_n_u32(vreinterpretq_u32_u8(value), shift));
+		}
+	}
+
 	template<simd_int_128_types simd_int_t01, uint8_t value> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 gatherValue() noexcept {
 		return vdupq_n_u8(value);
 	}

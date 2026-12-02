@@ -355,7 +355,7 @@ namespace jsonifier::internal {
 #if JSONIFIER_NEON || JSONIFIER_SVE2
 			uint64_t abcdEfgh64{ abcdefgh + neg10k * ((abcdefgh * div10kSig) >> div10kExp) };
 			int32x4_t abcdEfgh{ vcombine_s32(vreinterpret_s32_u64(vcreate_u64(abcdEfgh64)), vdup_n_s32(0)) };
-			uint8x16_t digits128{ toBcd4x4(abcdEfgh) };
+			uint8x16_t digits128{ toBcd4x4(vreinterpretq_u8_s32(abcdEfgh)) };
 			uint8x8_t digits{ vget_low_u8(digits128) };
 			uint64_t bcd{ vget_lane_u64(vreinterpret_u64_u8(vrev64_u8(digits)), 0) };
 			return { bcd, countTrailingNonzeros(bcd) };
@@ -439,7 +439,7 @@ namespace jsonifier::internal {
 #elif JSONIFIER_NEON || JSONIFIER_SVE2
 		uint64_t abcdEfgh{ value + neg10k * ((value * div10kSig) >> div10kExp) };
 		int32x4_t input{ vcombine_s32(vreinterpret_s32_u64(vcreate_u64(abcdEfgh)), vdup_n_s32(0)) };
-		uint8x16_t unshuffled{ toBcd4x4(input) };
+		uint8x16_t unshuffled{ toBcd4x4(vreinterpretq_u8_s32(input)) };
 		uint64_t unshuffledBcd{ vget_lane_u64(vreinterpret_u64_u8(vget_low_u8(unshuffled)), 0) };
 		int32_t len{ unshuffledBcd != 0ULL ? 8 - static_cast<int32_t>(simd::countrZeroUnsafe(unshuffledBcd)) / 8 : 0 };
 		return { unshuffled, std::byteswap(unshuffledBcd) + zeros, len };

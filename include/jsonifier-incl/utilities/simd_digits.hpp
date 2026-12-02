@@ -175,17 +175,6 @@ namespace jsonifier::internal {
 	}
 
 	struct alignas(simdBytesPerRegister) bcd_data {
-#if JSONIFIER_NEON || JSONIFIER_SVE2
-		static constexpr int32_t neg10k{ 0x10000 - 10000 };
-
-		using int32x4 = std::conditional_t<JSONIFIER_COMPILER_MSVC, int32_t[4], int32x4_t>;
-		using int16x8 = std::conditional_t<JSONIFIER_COMPILER_MSVC, int16_t[8], int16x8_t>;
-
-		static constexpr uint64_t mulConst{ 0xabcc77118461cefdULL };
-		static constexpr uint64_t hundredMillion{ 100000000ULL };
-		static constexpr int32x4 multipliers32{ static_cast<int32_t>(div10kSig), neg10k, static_cast<int32_t>(div100Sig << 12), static_cast<int32_t>(neg100) };
-		static constexpr int16x8 multipliers16{ 0xce0, static_cast<int16_t>(neg10) };
-#elif JSONIFIER_ANY_AVX
 		static constexpr uint128 div100{ splat32(div100Sig) };
 		static constexpr uint128 div10{ splat16(static_cast<uint16_t>(((1U << 16) / 10U) + 1U)) };
 		static constexpr uint128 neg100{ splat32(jsonifier::internal::neg100) };
@@ -194,51 +183,26 @@ namespace jsonifier::internal {
 		static constexpr uint128 div10k{ splat64(div10kSig) };
 		static constexpr uint128 neg10k{ splat64(jsonifier::internal::neg10k) };
 		static constexpr uint128 zeros{ splat64(jsonifier::internal::zeros) };
-#endif
 	};
 	alignas(simdBytesPerRegister) inline constexpr bcd_data bcdData{};
 
-#if JSONIFIER_NEON || JSONIFIER_SVE2
-
-	JSONIFIER_INLINE uint8x16_t toBcd4x4(int32x4_t efghAbcdMnopIjkl) noexcept {
-		JSONIFIER_ASM(("" : "+w"(efghAbcdMnopIjkl)));
-
-		int32x4_t efAbMnIj{ vqdmulhq_n_s32(efghAbcdMnopIjkl, bcdData.multipliers32[2]) };
-		int16x8_t ghEfCdAbOpMnKlIj{ vreinterpretq_s16_s32(vmlaq_n_s32(efghAbcdMnopIjkl, efAbMnIj, bcdData.multipliers32[3])) };
-		int16x8_t high10s{ vqdmulhq_n_s16(ghEfCdAbOpMnKlIj, bcdData.multipliers16[0]) };
-		return vreinterpretq_u8_s16(vmlaq_n_s16(ghEfCdAbOpMnKlIj, high10s, bcdData.multipliers16[1]));
+	JSONIFIER_INLINE jsonifier_simd_int_128 toBcd4x4(jsonifier_simd_int_128 y) noexcept {
+		const jsonifier_simd_int_128 div100Local{ simd::gatherValues<jsonifier_simd_int_128>(&bcdData.div100) };
+		const jsonifier_simd_int_128 div10Local{ simd::gatherValues<jsonifier_simd_int_128>(&bcdData.div10) };
+		const jsonifier_simd_int_128 neg100Local{ simd::gatherValues<jsonifier_simd_int_128>(&bcdData.neg100) };
+		const jsonifier_simd_int_128 neg10Local{ simd::gatherValues<jsonifier_simd_int_128>(&bcdData.neg10) };
+		jsonifier_simd_int_128 z{ simd::opAddi64(y, simd::opMulLoi32(neg100Local, simd::opSrLii32<3>(simd::opMulHiu16(y, div100Local)))) };
+		return simd::opAddi16(z, simd::opMulLoi16(neg10Local, simd::opMulHiu16(z, div10Local)));
 	}
 
-	JSONIFIER_INLINE uint8x16_t toUnshuffledDigits(uint64_t value) noexcept {
-		uint64_t hundredMillion{ bcdData.hundredMillion };
-
-		JSONIFIER_ASM(("" : "+r"(hundredMillion)));
-
-		uint64_t abcdefgh{ static_cast<uint64_t>(umul128(value, bcdData.mulConst) >> 90) };
-		uint64_t ijklmnop{ value - abcdefgh * hundredMillion };
-
-		uint64x1_t ijklmnopAbcdefgh64{ (ijklmnop << 32) | abcdefgh };
-		int32x2_t abcdefghIjklmnop{ vreinterpret_s32_u64(ijklmnopAbcdefgh64) };
-
-		int32x2_t abcdIjkl{ vreinterpret_s32_u32(vshr_n_u32(vreinterpret_u32_s32(vqdmulh_n_s32(abcdefghIjklmnop, bcdData.multipliers32[0])), 9U)) };
-		int32x2_t efghAbcdMnopIjkl32{ vmla_n_s32(abcdefghIjklmnop, abcdIjkl, bcdData.multipliers32[1]) };
-
-		int32x4_t efghAbcdMnopIjkl{ vreinterpretq_s32_u32(vshll_n_u16(vreinterpret_u16_s32(efghAbcdMnopIjkl32), 0U)) };
-		return toBcd4x4(efghAbcdMnopIjkl);
+	JSONIFIER_INLINE uint64_t splitTenThousands(uint64_t value) noexcept {
+		return value + neg10k * ((value * div10kSig) >> div10kExp);
 	}
 
-#elif JSONIFIER_ANY_AVX
-
-	JSONIFIER_INLINE __m128i toBcd4x4(__m128i y) noexcept {
-		const __m128i div100Local{ simd::gatherValues<jsonifier_simd_int_128>(&bcdData.div100) };
-		const __m128i div10Local{ simd::gatherValues<jsonifier_simd_int_128>(&bcdData.div10) };
-		const __m128i neg100Local{ simd::gatherValues<jsonifier_simd_int_128>(&bcdData.neg100) };
-		const __m128i neg10Local{ simd::gatherValues<jsonifier_simd_int_128>(&bcdData.neg10) };
-
-		__m128i z{ _mm_add_epi64(y, _mm_mullo_epi32(neg100Local, _mm_srli_epi32(_mm_mulhi_epu16(y, div100Local), 3))) };
-		return _mm_add_epi16(z, _mm_mullo_epi16(neg10Local, _mm_mulhi_epu16(z, div10Local)));
+	JSONIFIER_INLINE jsonifier_simd_int_128 toUnshuffledDigits(uint64_t value) noexcept {
+		const uint64_t abcdefgh{ div100Million(value) };
+		alignas(simdBytesPerRegister) const uint64_t halves[2]{ splitTenThousands(abcdefgh), splitTenThousands(value - abcdefgh * 100000000ULL) };
+		return toBcd4x4(simd::gatherValues<jsonifier_simd_int_128>(halves));
 	}
-
-#endif
 
 }
