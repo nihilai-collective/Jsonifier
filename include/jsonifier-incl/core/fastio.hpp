@@ -13,9 +13,12 @@
 namespace jsonifier::internal {
 
 	struct byte_alloc_buffer : public aligned_allocator<std::byte> {
-		using allocator = aligned_allocator<std::byte>;
+		using value_type = std::byte;
+		using pointer	 = value_type*;
+		using size_type	 = uint64_t;
+		using allocator	 = aligned_allocator<value_type>;
 
-		inline byte_alloc_buffer(uint64_t capacityNew) noexcept {
+		inline byte_alloc_buffer(size_type capacityNew) noexcept {
 			if (capacityNew <= allocator::maxSize() && capacityNew > 0) {
 				values = allocator::allocate(capacityNew);
 				if (values) {
@@ -29,7 +32,7 @@ namespace jsonifier::internal {
 		byte_alloc_buffer& operator=(const byte_alloc_buffer&) noexcept = delete;
 		byte_alloc_buffer(const byte_alloc_buffer&) noexcept			= delete;
 
-		inline operator bool() const noexcept {
+		JSONIFIER_INLINE operator bool() const noexcept {
 			return capacity > 0 && values;
 		}
 
@@ -39,8 +42,8 @@ namespace jsonifier::internal {
 			}
 		}
 
-		uint64_t capacity{};
-		std::byte* values{};
+		size_type capacity{};
+		pointer values{};
 	};
 
 	enum class stream_targets : uint8_t { stdout_target, stderr_target };
@@ -59,7 +62,7 @@ namespace jsonifier::internal {
 
 		template<typename value_type, serialize_options options = serialize_options{}>
 			requires(!stream_direct_types<value_type>)
-		inline const basic_stream& operator<<(value_type&& value) const noexcept {
+		inline const basic_stream& operator<<(value_type && value) const noexcept {
 			uint64_t indent{};
 			const uint64_t requiredSize{ get_size<options>::impl(value, indent) + 64 };
 			byte_alloc_buffer allocBuffer{ requiredSize };
@@ -77,28 +80,28 @@ namespace jsonifier::internal {
 
 		template<string_types value_type>
 			requires(!error_reportable_types<value_type>)
-		inline const basic_stream& operator<<(value_type&& value) const noexcept {
+		JSONIFIER_INLINE const basic_stream& operator<<(value_type&& value) const noexcept {
 			write(value.data(), value.size());
 			return *this;
 		}
 
-		template<uint64_t size> inline const basic_stream& operator<<(const char (&value)[size]) const noexcept {
+		template<uint64_t size> JSONIFIER_INLINE const basic_stream& operator<<(const char (&value)[size]) const noexcept {
 			write(value, size - 1);
 			return *this;
 		}
 
-		template<char_types value_type> inline const basic_stream& operator<<(value_type&& value) const noexcept {
+		template<char_types value_type> JSONIFIER_INLINE const basic_stream& operator<<(value_type&& value) const noexcept {
 			const char byte{ static_cast<char>(value) };
 			write(&byte, 1);
 			return *this;
 		}
 
-		inline const basic_stream& operator<<(endl_t) const noexcept {
+		JSONIFIER_INLINE const basic_stream& operator<<(endl_t) const noexcept {
 			write(+"\n", 1);
 			return *this;
 		}
 
-		template<serialize_options options, typename value_type> inline static void serializeAndWrite(value_type& value, write_buffer_ptr start, uint64_t& indent) noexcept {
+		template<serialize_options options, typename value_type> JSONIFIER_INLINE static void serializeAndWrite(value_type& value, write_buffer_ptr start, uint64_t& indent) noexcept {
 			const write_buffer_ptr end{ serialize<options>::impl(value, start, indent) };
 			write(start, static_cast<uint64_t>(end - start));
 		}
@@ -175,7 +178,7 @@ namespace jsonifier::internal {
 	#pragma clang diagnostic pop
 #endif
 
-	template<basic_stream_types basic_stream_type, uint64_t size> inline basic_stream_type& operator<<(basic_stream_type& os, const string_literal<size>& input) noexcept {
+	template<basic_stream_types basic_stream_type, uint64_t size> JSONIFIER_INLINE basic_stream_type& operator<<(basic_stream_type& os, const string_literal<size>& input) noexcept {
 		os.write(input.data(), input.size());
 		return os;
 	}

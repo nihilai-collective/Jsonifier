@@ -72,7 +72,7 @@ namespace jsonifier::generic {
 			}
 			consume();
 			internal::read_buffer_ptr stringStart{ doc->root + *iter + 1 };
-			if (const uint64_t directLength = zeroCopyLength<false>(stringStart); directLength != noZeroCopy) [[likely]] {
+			if (const uint64_t directLength = zeroCopyLength<true>(stringStart); directLength != noZeroCopy) [[likely]] {
 				if (!closesDocument(iter, stringStart + directLength)) [[unlikely]] {
 					return parse_statuses::unfinished_input;
 				}

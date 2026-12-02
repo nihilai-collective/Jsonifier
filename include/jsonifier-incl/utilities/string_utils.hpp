@@ -87,7 +87,7 @@ namespace jsonifier::internal {
 		if (static_cast<int64_t>(lengthNew) > 0) {
 			const auto endIter{ string1 + lengthNew };
 			while (string1 < endIter) {
-				auto* newIter = char_comparison<'"', base_t<decltype(*string1)>>::memchar(string1, lengthNew);
+				auto* newIter = memchar<'"', base_t<decltype(*string1)>>::impl(string1, lengthNew);
 				if (newIter) {
 					string1	  = newIter;
 					lengthNew = static_cast<uint64_t>(endIter - string1);
@@ -244,7 +244,7 @@ namespace jsonifier::internal {
 
 	consteval array<array<char, 8ULL>, 256ULL> genEscapeTable() noexcept {
 		array<array<char, 8ULL>, 256ULL> returnValues{};
-		static constexpr char hex[]{ "0123456789ABCDEF" };
+		constexpr char hex[]{ "0123456789ABCDEF" };
 		for (uint64_t x{ 0 }; x < 32ULL; ++x) {
 			returnValues[x] = { { '\\', 'u', '0', '0', hex[x >> 4], hex[x & 0xF], '\0', 6 } };
 		}

@@ -103,7 +103,7 @@ namespace jsonifier::internal {
 		JSONIFIER_INLINE bool keyHasEscape(read_structural_index_ptr iter) const noexcept {
 			read_buffer_ptr keyStart{ root + *iter + 1 };
 			read_buffer_ptr keyLimit{ root + *(iter + 1) };
-			return keyLimit > keyStart && char_comparison<'\\', uint8_t>::memchar(keyStart, static_cast<uint64_t>(keyLimit - keyStart));
+			return keyLimit > keyStart && memchar<'\\', uint8_t>::impl(keyStart, static_cast<uint64_t>(keyLimit - keyStart));
 		}
 
 		JSONIFIER_INLINE unrestrict_t<read_structural_index_ptr> skipValue(read_structural_index_ptr iter) const noexcept {

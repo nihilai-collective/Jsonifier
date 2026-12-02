@@ -38,6 +38,14 @@ namespace jsonifier::internal::simd {
 		return vshrq_n_u8(value, alignment);
 	}
 
+	template<simd_int_128_types simd_int_t01, uint64_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValue(const char_t value) noexcept {
+		return vreinterpretq_u8_u64(vsetq_lane_u64(static_cast<uint64_t>(value), vdupq_n_u64(0), 0));
+	}
+
+	template<simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE uint64_t getLane64(const simd_int_t01& value) noexcept {
+		return vgetq_lane_u64(vreinterpretq_u64_u8(value), 0);
+	}
+
 	template<simd_int_128_types simd_int_t01, uint64_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues(char_t str) noexcept {
 		return vdupq_n_u64(str);
 	}

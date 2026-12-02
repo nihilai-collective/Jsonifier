@@ -512,11 +512,59 @@ namespace jsonifier::internal {
 		}
 	};
 
-	template<uint64_t maxBytes> using memcpy_dispatcher = fold_dispatcher<copy_runner, small_memcpy, memcpy_wrapper, make_integer_sequence<pairClassCount<maxBytes>>>;
+	constexpr bool pairsCover(uint64_t maxBytes, uint64_t pairSize, uint64_t classCount) noexcept {
+		return classCount != 0 && maxBytes <= pairSize * 2;
+	}
 
-	template<uint64_t maxBytes> using memset_dispatcher = fold_dispatcher<fill_runner, small_memset, memset_wrapper, make_integer_sequence<pairClassCount<maxBytes>>>;
+	template<uint64_t maxBytes> inline constexpr bool pairsCoverMax{ pairsCover(maxBytes, topPairSize<maxBytes>, pairClassCount<maxBytes>) };
 
-	template<uint64_t maxBytes> using memmove_dispatcher = fold_dispatcher<copy_runner, small_memmove, memmove_wrapper, make_integer_sequence<pairClassCount<maxBytes>>>;
+	template<uint64_t maxBytes, template<uint64_t> typename runner_type, typename wrapper_type> using bounded_fallback =
+		conditional_t<pairsCoverMax<maxBytes>, runner_type<topPairSize<maxBytes>>, wrapper_type>;
+
+	template<uint64_t maxBytes> using memcpy_dispatcher =
+		fold_dispatcher<copy_runner, small_memcpy, bounded_fallback<maxBytes, copy_runner, memcpy_wrapper>, make_integer_sequence<pairClassCount<maxBytes>>>;
+
+	template<uint64_t maxBytes> using memset_dispatcher =
+		fold_dispatcher<fill_runner, small_memset, bounded_fallback<maxBytes, fill_runner, memset_wrapper>, make_integer_sequence<pairClassCount<maxBytes>>>;
+
+	template<uint64_t maxBytes> using memmove_dispatcher =
+		fold_dispatcher<copy_runner, small_memmove, bounded_fallback<maxBytes, copy_runner, memmove_wrapper>, make_integer_sequence<pairClassCount<maxBytes>>>;
+
+#if JSONIFIER_AVX512 && JSONIFIER_HAS_BMI2
+	inline constexpr uint64_t maskedWidth{ 64 };
+
+	JSONIFIER_INLINE __mmask64 lengthMask(uint64_t byteCount) noexcept {
+		return _bzhi_u64(~0ull, static_cast<uint32_t>(byteCount));
+	}
+
+	struct masked_memset {
+		template<std::byte value> JSONIFIER_INLINE static void impl(std::byte* dst, uint64_t byteCount) noexcept {
+			const __m512i fill{ _mm512_set1_epi8(static_cast<char>(value)) };
+			if (byteCount <= maskedWidth) {
+				_mm512_mask_storeu_epi8(dst, lengthMask(byteCount), fill);
+			} else {
+				_mm512_storeu_si512(dst, fill);
+				_mm512_mask_storeu_epi8(dst + maskedWidth, lengthMask(byteCount - maskedWidth), fill);
+			}
+		}
+	};
+
+	template<uint64_t maxBytes> JSONIFIER_INLINE bool fitsMasked(uint64_t byteCount) noexcept {
+		return maxBytes <= maskedWidth * 2 || byteCount <= maskedWidth * 2;
+	}
+
+	template<std::byte value, uint64_t maxBytes> JSONIFIER_INLINE void jsonifierMemsetUpTo(void* __restrict dst, uint64_t byteCount) noexcept {
+		if (fitsMasked<maxBytes>(byteCount)) {
+			masked_memset::impl<value>(static_cast<std::byte*>(dst), byteCount);
+		} else {
+			memset_dispatcher<maxBytes>::template impl<value>(static_cast<std::byte*>(dst), byteCount);
+		}
+	}
+#else
+	template<std::byte value, uint64_t maxBytes> JSONIFIER_INLINE void jsonifierMemsetUpTo(void* __restrict dst, uint64_t byteCount) noexcept {
+		memset_dispatcher<maxBytes>::template impl<value>(static_cast<std::byte*>(dst), byteCount);
+	}
+#endif
 
 	template<uint64_t maxBytes> JSONIFIER_INLINE void jsonifierMemcpyUpTo(void* __restrict dst, const void* __restrict src, uint64_t byteCount) noexcept {
 		memcpy_dispatcher<maxBytes>::impl(static_cast<std::byte*>(dst), byteCount, static_cast<const std::byte*>(src));
@@ -524,10 +572,6 @@ namespace jsonifier::internal {
 
 	JSONIFIER_INLINE void jsonifierMemcpy(void* __restrict dst, const void* __restrict src, uint64_t byteCount) noexcept {
 		jsonifierMemcpyUpTo<std::numeric_limits<uint64_t>::max()>(dst, src, byteCount);
-	}
-
-	template<std::byte value, uint64_t maxBytes> JSONIFIER_INLINE void jsonifierMemsetUpTo(void* __restrict dst, uint64_t byteCount) noexcept {
-		memset_dispatcher<maxBytes>::template impl<value>(static_cast<std::byte*>(dst), byteCount);
 	}
 
 	template<std::byte value> JSONIFIER_INLINE void jsonifierMemset(void* __restrict dst, uint64_t byteCount) noexcept {
@@ -552,14 +596,14 @@ namespace jsonifier::internal::simd {
 	using avx_integer_list = type_list_t<type_holder<64, simd_type_wrapper<avx_types::m512>, uint64_t, 64>, type_holder<32, simd_type_wrapper<avx_types::m256>, uint32_t, 32>,
 		type_holder<16, simd_type_wrapper<avx_types::m128>, uint64_t, 16>>;
 	using avx_list		   = type_list_t<type_holder<64, simd_type_wrapper<avx_types::m512>, uint64_t, std::numeric_limits<uint64_t>::max()>,
-				type_holder<32, simd_type_wrapper<avx_types::m256>, uint32_t, std::numeric_limits<uint32_t>::max()>,
-				type_holder<16, simd_type_wrapper<avx_types::m128>, uint64_t, std::numeric_limits<uint64_t>::max()>>;
+		type_holder<32, simd_type_wrapper<avx_types::m256>, uint32_t, std::numeric_limits<uint32_t>::max()>,
+		type_holder<16, simd_type_wrapper<avx_types::m128>, uint64_t, std::numeric_limits<uint64_t>::max()>>;
 #else
 	using avx_integer_list = type_list_t<type_holder<64, simd_type_wrapper<avx_types::m512>, uint64_t, 64>, type_holder<32, simd_type_wrapper<avx_types::m256>, uint32_t, 32>,
 		type_holder<16, simd_type_wrapper<avx_types::m128>, uint16_t, 16>>;
 	using avx_list		   = type_list_t<type_holder<64, simd_type_wrapper<avx_types::m512>, uint64_t, std::numeric_limits<uint64_t>::max()>,
-				type_holder<32, simd_type_wrapper<avx_types::m256>, uint32_t, std::numeric_limits<uint32_t>::max()>,
-				type_holder<16, simd_type_wrapper<avx_types::m128>, uint16_t, std::numeric_limits<uint16_t>::max()>>;
+		type_holder<32, simd_type_wrapper<avx_types::m256>, uint32_t, std::numeric_limits<uint32_t>::max()>,
+		type_holder<16, simd_type_wrapper<avx_types::m128>, uint16_t, std::numeric_limits<uint16_t>::max()>>;
 #endif
 
 }

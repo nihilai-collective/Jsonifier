@@ -23,10 +23,10 @@ namespace jsonifier::internal {
 		return static_cast<return_type>(static_cast<return_type>(0x0101010101010101ull) * static_cast<return_type>(repeat));
 	}
 
-	template<char valueNewer, typename char_type> struct char_comparison {
+	template<char valueNewer, typename char_type> struct memchar {
 		static constexpr char value{ valueNewer };
 
-		JSONIFIER_INLINE static const char_type* memchar(const char_type* data, uint64_t lengthNew) noexcept {
+		JSONIFIER_INLINE static const char_type* impl(const char_type* data, uint64_t lengthNew) noexcept {
 #if JSONIFIER_AVX512
 			if (lengthNew >= 64) {
 				using type_list_element = type_list_element_t<0, simd::avx_list>;

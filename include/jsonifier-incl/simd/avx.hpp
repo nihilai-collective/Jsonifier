@@ -35,6 +35,22 @@ namespace jsonifier::internal::simd {
 		return _mm_set1_epi64x(static_cast<const int64_t>(str));
 	}
 
+	template<simd_int_128_types simd_int_t01, uint32_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues(const char_t str) noexcept {
+		return _mm_set1_epi32(static_cast<const int32_t>(str));
+	}
+
+	template<simd_int_128_types simd_int_t01, uint64_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValue(const char_t str) noexcept {
+		return _mm_set_epi64x(0, static_cast<const int64_t>(str));
+	}
+
+	template<simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 reverseBytes64(const simd_int_t01& value) noexcept {
+		return _mm_shuffle_epi8(value, _mm_setr_epi8(7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8));
+	}
+
+	template<simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE uint64_t getLane64(const simd_int_t01& value) noexcept {
+		return static_cast<uint64_t>(_mm_cvtsi128_si64(value));
+	}
+
 	template<simd_int_128_types simd_int_t01, uint64_types char_t> [[maybe_unused]] JSONIFIER_INLINE simd_int_t01 setValues(const char_t value01, const char_t value02) noexcept {
 		return _mm_set_epi64x(static_cast<const int64_t>(value01), static_cast<const int64_t>(value02));
 	}

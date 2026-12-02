@@ -14,7 +14,7 @@ namespace compare_tests {
 		for (uint64_t pos = 0; pos < length; ++pos) {
 			std::string buffer(length, 'x');
 			buffer[pos]		   = '"';
-			const auto* result = jsonifier::internal::char_comparison<'"', char>::memchar(buffer.data(), length);
+			const auto* result = jsonifier::internal::memchar<'"', char>::impl(buffer.data(), length);
 			if (result != buffer.data() + pos) {
 				std::cout << "MEMCHAR failed to find needle at position " << pos << " for length " << length << std::endl;
 				return false;
@@ -25,7 +25,7 @@ namespace compare_tests {
 
 	template<uint64_t length> inline bool memcharReturnsNullWhenAbsent() {
 		std::string buffer(length, 'x');
-		const auto* result = jsonifier::internal::char_comparison<'"', char>::memchar(buffer.data(), length);
+		const auto* result = jsonifier::internal::memchar<'"', char>::impl(buffer.data(), length);
 		if (result != nullptr) {
 			std::cout << "MEMCHAR unexpectedly found a needle for length " << length << std::endl;
 			return false;
@@ -69,7 +69,7 @@ namespace compare_tests {
 
 		rt_ut::unit_test<"memchar_zero_length_returns_null", true>::assert_eq(true, [] {
 			std::string buffer(8, 'x');
-			return jsonifier::internal::char_comparison<'"', char>::memchar(buffer.data(), 0) == nullptr;
+			return jsonifier::internal::memchar<'"', char>::impl(buffer.data(), 0) == nullptr;
 		});
 
 		runMemcharLengthTest<"memchar_length_1", 1>();
@@ -95,13 +95,13 @@ namespace compare_tests {
 		rt_ut::unit_test<"memchar_different_needle_character_still_matches", true>::assert_eq(true, [] {
 			std::string buffer(40, 'x');
 			buffer[23]		   = '\n';
-			const auto* result = jsonifier::internal::char_comparison<'\n', char>::memchar(buffer.data(), buffer.size());
+			const auto* result = jsonifier::internal::memchar<'\n', char>::impl(buffer.data(), buffer.size());
 			return result == buffer.data() + 23;
 		});
 
 		rt_ut::unit_test<"memchar_needle_never_matches_when_absent_for_different_needle", true>::assert_eq(true, [] {
 			std::string buffer(40, 'x');
-			const auto* result = jsonifier::internal::char_comparison<'\n', char>::memchar(buffer.data(), buffer.size());
+			const auto* result = jsonifier::internal::memchar<'\n', char>::impl(buffer.data(), buffer.size());
 			return result == nullptr;
 		});
 

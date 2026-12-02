@@ -874,9 +874,8 @@ namespace jsonifier::internal {
 		static constexpr char_blitter<"[]"> emptyArray{};
 		static constexpr uint64_t predictorMinSize{ 8 };
 
-		template<typename writer_type, typename iterator_type>
-		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeElements(writer_type& writer, iterator_type iter, write_buffer_ptr bufferPtr, const uint64_t newSize,
-			const uint64_t innerIndent) noexcept {
+		template<typename writer_type, typename iterator_type> JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeElements(writer_type& writer, iterator_type iter,
+			write_buffer_ptr bufferPtr, const uint64_t newSize, const uint64_t innerIndent) noexcept {
 			bufferPtr = writer.impl(bufferPtr, iter[0], innerIndent);
 			for (uint64_t index{ 1 }; index != newSize; ++index) {
 				if constexpr (options.prettify) {

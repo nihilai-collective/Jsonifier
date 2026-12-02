@@ -79,8 +79,8 @@ namespace jsonifier::internal {
 #endif
 
 	JSONIFIER_INLINE constexpr int32_t computeDecExp(int32_t binExp, bool regular = true) noexcept {
-		static constexpr int32_t log103Over4Sig{ 131'072 };
-		static constexpr int32_t log102Sig = 315'653, log102Exp = 20;
+		constexpr int32_t log103Over4Sig{ 131'072 };
+		constexpr int32_t log102Sig = 315'653, log102Exp = 20;
 		return (binExp * log102Sig - (regular ? 0 : log103Over4Sig)) >> log102Exp;
 	}
 
