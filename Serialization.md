@@ -151,7 +151,7 @@ A `bool` becomes JSON with no branch and no table lookup. Two 64-bit constants a
 
 The writer computes `state = falseVInt - value × trueVInt`. When `value` is 0 the result is the `false` word. When it is 1 the difference cancels and the `true` word is left. One 8-byte store writes it, and the pointer advances by `5 - value`, so `true` moves 4 bytes and `false` moves 5. The extra bytes land in the slack the size pass reserved (5 bytes per bool plus 64 at the end) and are overwritten by whatever comes next.
 
-On the Bool test this writer leads Glaze by 7.79–13.61× freshly allocated on all five builds.
+On the Bool test this writer leads Glaze by 9.83–15.65× freshly allocated on all five builds.
 
 ### Strings: picked by length
 
@@ -167,17 +167,28 @@ Integers go through `to_chars` in `i_to_str.hpp`, which has one specialization p
 
 1. **Sign.** A signed value stores `'-'` unconditionally and advances the pointer by one only when the value is negative, then takes its magnitude in the unsigned type of the same width (`0 - v` when negative), so `INT64_MIN` works too. The magnitude goes to the unsigned writer of that width.
 2. **Below 10^8.** `writeBelow1e8` covers every value under 100,000,000 with at most two compares. Below 100 it copies 2 bytes from a 100-entry table of one- or two-digit groups and advances by 1 or 2. Below 10,000 it copies 4 bytes from the 10,000-entry four-digit table, starting past the leading zeros, so the store is always 4 bytes and the pointer advances by the true length. Otherwise it splits the value into two 4-digit halves, writes the high half the same way and the low half as a full 4-byte group.
-3. **10^8 and above.** A 64-bit value splits once at 10^8 into a high part and an 8-digit low part, and splits the high part again when it is itself 10^8 or more, so a 20-digit value is a 1-to-4-digit head plus two 8-digit blocks. A 32-bit value needs only one split, into a 1- or 2-digit head and one 8-digit block. Every 8-digit block is two 4-byte stores from the four-digit table.
+3. **10^8 and above.** On GCC, and on builds without SIMD, a 64-bit value splits once at 10^8 into a high part and an 8-digit low part, and splits the high part again when it is itself 10^8 or more, so a 20-digit value is a 1-to-4-digit head plus two 8-digit blocks. A 32-bit value needs only one split, into a 1- or 2-digit head and one 8-digit block. Every 8-digit block is two 4-byte stores from the four-digit table.
 
 Inside an 8-digit block the split at 10^4 is a multiply by 109951163 and a shift right by 40. The 10^8 splits are plain divisions by a constant, which the compiler lowers to a multiply by a reciprocal.
 
 So a 20-digit `uint64_t` is two 10^8 splits, one 10^4 split per 8-digit block and five 4-byte stores, with no loop and no per-digit work. Each table copy writes a full 2 or 4 bytes while the pointer advances only past the digits that count, so a short head can write a few bytes beyond its digits; the next store overwrites them, and the 32 bytes the size estimate reserves per number cover the last one.
 
-With the string reused, Jsonifier leads the fastest other library on Int64 and Uint64 on four of the five builds, by 1.04× to 2.48×; on macOS / GCC the reflection writer wins Int64 (0.85×) and ties Uint64 (1.00×).
+**The 16-digit vector writer.** On SIMD builds compiled by anything other than GCC (`scalarIntegerWriter` is false there), a 64-bit value of 10^8 or more skips those scalar splits. A value under 10^16 goes to `wide_digit_writer::writeNineToSixteen`, which converts all 16 digit positions at once and then drops the leading zeros; a larger value writes its 1-to-4-digit head from the four-digit table and its last 16 digits with `writeSixteen`, which trims nothing. How the 16 digits are produced depends on the instruction set:
+
+- **AVX-512 with IFMA.** One split at 10^8 puts each 8-digit half in a vector, `_mm512_madd52hi_epu64` and `_mm512_madd52lo_epu64` peel the digits against fixed-point reciprocals, and `_mm512_cvtepi64_epi8` narrows each half to eight ASCII bytes. One byte compare against `'0'` counts the leading zeros, and `_mm_maskz_compress_epi8` squeezes them out before a single 16-byte store.
+- **AVX2 and NEON.** A BCD conversion adapted from zmij (`simd_digits.hpp`) splits the value into two 8-digit halves, then into 4-digit groups and single digits with vector multiply-high and multiply-add steps (`toBcd4x4`). A compare and a byte mask count the leading zero digits, and one byte shuffle through `wideShiftTable` moves the significant digits to the front before the `'0'` bias is ORed in and 16 bytes are stored.
+
+Either way the pointer advances past the significant digits only, and the per-number slack covers the overstore.
+
+**Arrays of integers: a profiled width.** A vector of integers is written by one `profiled_integer_writer` for the whole array. It starts in the one-or-two-digit class, so each element costs one compare against 100 and one 2-byte table copy. The first element that does not fit calls `profile` once (`JSONIFIER_NOINLINE`, so it stays off the hot loop), which moves the writer to the four-digit or the eight-digit class for the rest of the array; values of 10^8 or more, and any later element above the chosen class, go through `to_chars` as usual.
+
+With the string reused, Jsonifier leads the fastest other library on Int64 on all five builds, by 1.04× to 2.16×, and on Uint64 on four of them, by 1.03× to 2.43×; on macOS / GCC the reflection writer ties Uint64 (2,749 vs 2,568 MB/s).
 
 ### Floats
 
 Doubles go through `jsonifier::internal::write`, a shortest-round-trip formatter vendored in `d_to_str.hpp`.
+
+**Arrays of doubles: a profiled decimal count.** A vector of doubles is written by one `fixed_decimal_double_writer` for the whole array. It starts by assuming whole numbers: a value below 10^15 that equals its own integer conversion is written as that integer through `to_chars<uint64_t>` followed by `.0`. The first value that does not fit calls `profile` once, which scales it by 10^9, checks that dividing back reproduces the value exactly, and strips trailing zero digits to find how many decimals the array uses. From then on, a value with magnitude from 10^-4 up to a bound that keeps the scaled value below 2^50 is scaled by that power of ten, rounded, and accepted when dividing back gives the same double and its last decimal is not zero. The whole part goes through the integer writer, then the fraction plus 10^d, so its leading zeros come for free, and the `1` that addition put in front is overwritten with the decimal point. Anything else, and every value after a failed profile, goes to the shortest-round-trip formatter.
 
 ## Minified and prettified output
 
@@ -196,9 +207,9 @@ This prettify path is the direct one, used when serializing an object. Prettifyi
 
 ## Performance results
 
-Jsonifier was fastest in 244 of the 255 write tests on five builds, tied 1 and lost 10. With the output string reused across iterations it was again fastest in 244 of 255, tied 1 and lost 10. Each build runs 51 write tests: five single-value tests, eleven corpus documents in minified and prettified form, the same eleven documents as "Small" cut-down copies (at most 5 KiB minified) in both forms, and the Minify and Prettify reformatting tests. Jsonifier wins Minify on the three x86 builds in both runs and loses it to simdjson On Demand on both macOS builds, and wins Prettify on every build except freshly allocated Windows / MSVC. Freshly allocated, two losses are to Glaze: minified Twitter and Prettify on Windows / MSVC. Two are to simdjson On Demand: Minify on macOS / GCC and macOS / Clang. The other six are against simdjson's reflection writer, which exists only on GCC: Uint64, minified CitmCatalog, minified Marine IK Reverse Small and minified Marine IK Small on Linux / GCC, and Double and minified Marine IK Small on macOS / GCC. The one freshly allocated tie is also against the reflection writer: minified Github Events Small on macOS / GCC. Reused, the two Minify losses on macOS remain, and the other eight losses are against the reflection writer: minified CitmCatalog, Marine IK Reverse Small and Marine IK Small on Linux / GCC, and Double, Int64 and minified CitmCatalog, Marine IK Reverse and CitmCatalog Small on macOS / GCC. The one reused tie is Uint64 on macOS / GCC. Linux / Clang wins all 51 tests in both runs, and Windows / MSVC wins all 51 reused. Prettified documents are where the lead is widest. Freshly allocated, full-size documents lead Glaze by 1.37–8.48× across the five builds and the reflection writer by 14–58× on the two GCC builds; Small documents lead them by 1.40–8.71× and 12–60×. Three AVX-512 builds are reported separately, in *AVX-512 builds* below: there Jsonifier was fastest in 149 of 153 write tests freshly allocated and 150 of 153 reused.
+Jsonifier was fastest in 244 of the 255 write tests on five builds, tied 3 and lost 8. With the output string reused across iterations it was fastest in 248 of 255, tied 3 and lost 4. Each build runs 51 write tests: five single-value tests, eleven corpus documents in minified and prettified form, the same eleven documents as "Small" cut-down copies (at most 5 KiB minified) in both forms, and the Minify and Prettify reformatting tests. Jsonifier wins Minify on every build in both runs except freshly allocated macOS / Clang, where simdjson On Demand takes it, and wins Prettify on every build except freshly allocated Windows / MSVC. Freshly allocated, three losses are to Glaze: minified Twitter and Prettify on Windows / MSVC, and minified Canada on macOS / Clang. One is to simdjson On Demand: Minify on macOS / Clang. The other four are against simdjson's reflection writer, which exists only on GCC, all on macOS / GCC: String, minified Canada, minified CitmCatalog and minified Canada Small. The three freshly allocated ties are also against the reflection writer on macOS / GCC: minified Google Maps Response, CitmCatalog Small and Github Events Small. Reused, the four losses are minified Canada on macOS / Clang, to Glaze, and minified Canada, CitmCatalog and Canada Small on macOS / GCC, to the reflection writer; the three ties are String, Uint64 and minified CitmCatalog Small on macOS / GCC. Linux / Clang and Linux / GCC win all 51 tests in both runs, and Windows / MSVC wins all 51 reused. Prettified documents are where the lead is widest. Freshly allocated, full-size documents lead Glaze by 1.26–6.93× across the five builds and the reflection writer by 11–56× on the two GCC builds; Small documents lead them by 1.19–7.55× and 11–56×. Three AVX-512 builds are reported separately, in *AVX-512 builds* below: there Jsonifier was fastest in 149 of 153 write tests freshly allocated and 151 of 153 reused.
 
-These results come from the [Json-Performance](https://github.com/nihilai-collective/Json-Performance) [4] sweep published November 27, 2026 (the two macOS builds finished on November 28), with Jsonifier [a1328b5](https://github.com/nihilai-collective/jsonifier/commit/a1328b5) [5], Glaze [283c9664](https://github.com/stephenberry/glaze/commit/283c9664) [6], simdjson [4ba1cb3ae](https://github.com/simdjson/simdjson/commit/4ba1cb3ae) [7] and BenchmarkSuite [ff0f871](https://github.com/nihilai-collective/benchmarksuite/commit/ff0f871) [8] on every build. Sampling and tie rules match those in [*Two Stages, On Demand*](https://github.com/nihilai-collective/jsonifier/blob/main/Two-Stages.md) [3]. `simdjson (reflection)` is simdjson 5's C++26 `to_json`. It only runs on GCC, which has P2996 reflection. Its writer has no single-pass pretty mode, so its prettified results are a small fraction of its minified throughput. The Minify and Prettify tests reformat existing JSON text instead of serializing objects; they compare Jsonifier against Glaze and simdjson On Demand and are counted with the rest.
+These results come from the [Json-Performance](https://github.com/nihilai-collective/Json-Performance) [4] sweep published November 30, 2026, with Jsonifier [b2e57bf](https://github.com/nihilai-collective/jsonifier/commit/b2e57bf) [5], Glaze [283c9664](https://github.com/stephenberry/glaze/commit/283c9664) [6], simdjson [6584ccc9c](https://github.com/simdjson/simdjson/commit/6584ccc9c) [7] and BenchmarkSuite [23af44c](https://github.com/nihilai-collective/benchmarksuite/commit/23af44c) [8] on every build. Sampling and tie rules match those in [*Two Stages, On Demand*](https://github.com/nihilai-collective/jsonifier/blob/main/Two-Stages.md) [3]. `simdjson (reflection)` is simdjson 5's C++26 `to_json`. It only runs on GCC, which has P2996 reflection. Its writer has no single-pass pretty mode, so its prettified results are a small fraction of its minified throughput. The Minify and Prettify tests reformat existing JSON text instead of serializing objects; they compare Jsonifier against Glaze and simdjson On Demand and are counted with the rest.
 
 ### Method
 
@@ -206,8 +217,8 @@ These results come from the [Json-Performance](https://github.com/nihilai-collec
 
 | Build | CPU | OS | Jsonifier | Glaze (string escape / float write) | simdjson |
 | --- | --- | --- | --- | --- | --- |
-| Linux / Clang 24.0 | Intel Core i9-14900KF | Linux 7.0.0-43 | AVX2 | AVX2 / SSE4.1 | haswell |
-| Linux / GCC 16.2 | Intel Core i9-14900KF | Linux 7.0.0-43 | AVX2 | AVX2 / SSE4.1 | haswell |
+| Linux / Clang 24.0 | Intel Core i9-14900KF | Linux 7.0.0-44 | AVX2 | AVX2 / SSE4.1 | haswell |
+| Linux / GCC 16.2 | Intel Core i9-14900KF | Linux 7.0.0-44 | AVX2 | AVX2 / SSE4.1 | haswell |
 | macOS / Clang 23.1 | Apple M2 Pro (virtual) | macOS 25.6.0 | NEON | NEON / NEON | arm64 |
 | macOS / GCC 16.2 | Apple M2 Pro (virtual) | macOS 25.6.0 | NEON | NEON / NEON | arm64 |
 | Windows / MSVC 19.52 | Intel Core i9-14900KF | Windows 10.0.26200 | AVX2 | AVX2 / SSE4.1 | haswell |
@@ -216,7 +227,7 @@ Each library picks its own instruction set at build or run time; the table lists
 
 **What is timed.** Every test runs twice. In the freshly allocated run, each iteration constructs a new output string, serializes into it, and destroys it, all inside the timed region, so allocation and deallocation are part of every measurement. In the reused run, labelled "(Reused)" in the sweep, the string is created once and held across iterations; it is cleared, keeping its capacity, outside the timed region before each iteration, so only the serialize work is measured. Both runs are tabulated below, freshly allocated first. The "Small" documents are cut-down copies of each corpus document, at most 5 KiB minified, and measure per-call overhead more than steady-state throughput. CPU caches are cleared before iterations. All libraries serialize the same test data.
 
-**Throughput.** MB/s counts output bytes: each iteration is credited with the size of the JSON string that library produced, and throughput is total bytes over total time in the kept epoch window. MB here means 2²⁰ bytes. Output sizes can differ slightly between libraries for the same data, because each formats floats in its own way; on the Double test, for example, Glaze writes 1,798 bytes, Jsonifier 1,811 and simdjson's reflection writer 1,997. Each library is credited with its own output size. Ratios are computed from unrounded throughput, so one recomputed from the rounded values shown can differ in the last digit.
+**Throughput.** MB/s counts output bytes: each iteration is credited with the size of the JSON string that library produced, and throughput is total bytes over total time in the kept epoch window. MB here means 2²⁰ bytes. Output sizes can differ slightly between libraries for the same data, because each formats floats in its own way; on the Double test, for example, Glaze writes 1,798 bytes, while Jsonifier and simdjson's reflection writer write 1,997 each. Each library is credited with its own output size. Ratios are computed from unrounded throughput, so one recomputed from the rounded values shown can differ in the last digit.
 
 **Sampling.**
 
@@ -227,7 +238,7 @@ Each library picks its own instruction set at build or run time; the table lists
 
 **Convergence.** A kept epoch counts as converged only if its RSE is under 5% and its mean shift under 2.5% on the three x86 builds, or under 10% and 5% on the virtualized M2 Pro. Non-converged results are included in the rankings and in the win, tie and loss counts. Each one is marked n/c in the tables below, and a test with a non-converged result should be read with reduced statistical confidence.
 
-**Ranking.** Libraries are ordered by throughput. Variance is Bessel-corrected, and two neighbouring libraries tie when Welch's t-test (two-sided, p < 0.05) on their per-call times cannot separate their kept epochs. Jsonifier is counted as a win when it ranks first and no other library is statistically tied with it, as a tie when it is statistically tied with another library at its rank, and as a loss when another library ranks above it and none is tied with it. Every tie in this sweep is at the top. Because the verdict is a significance test and not a ratio threshold, a lead of a few percent with tight samples is decisive: on Linux / GCC, Bool reused (3,305 vs the reflection writer's 3,190 MB/s) is a win of 1.04×, while a 10% lead with RSEs of 4.4% and 3.0% can still be a tie (see *Losses and ties*). Because the order follows MB/s, which credits each library its own output size, a library that is faster per call can still rank below one that writes more bytes. No single-value verdict in this sweep turns on that: on Double and Int64, Jsonifier and the reflection writer write the same bytes, so the MB/s order is also the per-call order.
+**Ranking.** Libraries are ordered by throughput. Variance is Bessel-corrected, and two neighbouring libraries tie when Welch's t-test (two-sided, p < 0.05) on their per-call times cannot separate their kept epochs. Jsonifier is counted as a win when it ranks first and no other library is statistically tied with it, as a tie when it is statistically tied with another library at its rank, and as a loss when another library ranks above it and none is tied with it. Every tie in this sweep is at the top. Because the verdict is a significance test and not a ratio threshold, a lead of a few percent with tight samples is decisive: on Linux / GCC, Uint64 reused (3,050 vs the reflection writer's 2,964 MB/s) is a win of 1.03×, while a 5% lead with RSEs of 2.9% and 2.8% can still be a tie (see *Losses and ties*). Because the order follows MB/s, which credits each library its own output size, a library that is faster per call can still rank below one that writes more bytes. No single-value verdict in this sweep turns on that: on Double and Int64, Jsonifier and the reflection writer write the same bytes, so the MB/s order is also the per-call order.
 
 **Caveats.** Keeping the quietest epoch favours each library's least-disturbed stretch, which raises absolute throughput somewhat, but the rule applies identically to every library. The M2 Pro numbers were taken in a virtual machine, so absolute MB/s may differ from bare metal; within a build, every library ran in the same environment.
 
@@ -235,10 +246,10 @@ Each library picks its own instruction set at build or run time; the table lists
 | --- | --- | --- | --- | --- |
 | Windows / MSVC 19.52 (i9-14900KF, AVX2) | 51 | 49 | 0 | 2 |
 | Linux / Clang 24.0 (i9-14900KF, AVX2) | 51 | 51 | 0 | 0 |
-| Linux / GCC 16.2 (i9-14900KF, AVX2) | 51 | 47 | 0 | 4 |
-| macOS / GCC 16.2 (Apple M2 Pro, NEON) | 51 | 47 | 1 | 3 |
-| macOS / Clang 23.1 (Apple M2 Pro, NEON) | 51 | 50 | 0 | 1 |
-| **Total** | **255** | **244** | **1** | **10** |
+| Linux / GCC 16.2 (i9-14900KF, AVX2) | 51 | 51 | 0 | 0 |
+| macOS / GCC 16.2 (Apple M2 Pro, NEON) | 51 | 44 | 3 | 4 |
+| macOS / Clang 23.1 (Apple M2 Pro, NEON) | 51 | 49 | 0 | 2 |
+| **Total** | **255** | **244** | **3** | **8** |
 
 Every write test per build follows, in MB/s, freshly allocated run first and reused run after it. Results marked n/c did not converge. Bool, Double, Int64, String and Uint64 serialize individual values one at a time in a loop. The rest serialize whole documents, and each build's second table holds the two reformatting tests. *Lead* is Jsonifier's throughput divided by the fastest other library's, so a value under 1 is a loss.
 
@@ -246,637 +257,635 @@ Every write test per build follows, in MB/s, freshly allocated run first and reu
 
 | Test | Jsonifier | Glaze | Lead |
 | --- | --- | --- | --- |
-| Bool | 1,148 | 101 | 11.42× |
-| Double | 494 | 153 | 3.24× |
-| Int64 | 609 | 135 | 4.50× |
-| String | 582 | 458 | 1.27× |
-| Uint64 | 593 (n/c) | 137 | 4.32× |
-| Apache Builds (minified) | 11,260 | 3,824 | 2.94× |
-| Canada (minified) | 1,327 | 776 | 1.71× |
-| Apache Builds (prettified) | 12,736 | 4,449 | 2.86× |
-| Canada (prettified) | 2,694 (n/c) | 1,319 | 2.04× |
-| CitmCatalog (minified) | 9,589 | 3,847 | 2.49× |
-| CitmCatalog (prettified) | 3,932 | 1,750 | 2.25× |
-| Discord (minified) | 10,645 | 4,112 | 2.59× |
-| Discord (prettified) | 10,664 | 3,396 | 3.14× |
-| Github Events (minified) | 10,543 | 5,178 | 2.04× |
-| Google Maps Response (minified) | 9,711 | 3,221 | 3.02× |
-| Github Events (prettified) | 11,088 | 2,988 | 3.71× |
-| Google Maps Response (prettified) | 14,321 | 5,180 | 2.76× |
-| Instruments (minified) | 14,949 | 3,776 | 3.96× |
-| Instruments (prettified) | 13,864 | 4,182 | 3.32× |
-| Marine IK Reverse (minified) | 991 | 665 | 1.49× |
-| Marine IK Reverse (prettified) | 2,997 | 1,670 | 1.79× |
-| Marine IK (minified) | 953 | 575 | 1.66× |
-| Marine IK (prettified) | 2,973 (n/c) | 1,205 | 2.47× |
-| Random (minified) | 3,627 | 2,862 | 1.27× |
-| Random (prettified) | 3,821 | 2,011 | 1.90× |
-| Twitter (minified) | 4,212 | 5,330 | 0.79× |
-| Twitter (prettified) | 4,222 | 1,786 | 2.36× |
-| Apache Builds Small (minified) | 9,112 | 3,643 | 2.50× |
-| Canada Small (minified) | 1,822 | 1,157 | 1.57× |
-| Apache Builds Small (prettified) | 10,026 | 3,894 | 2.57× |
-| Canada Small (prettified) | 4,734 | 2,852 | 1.66× |
-| CitmCatalog Small (minified) | 7,318 | 3,326 | 2.20× |
-| CitmCatalog Small (prettified) | 8,305 | 4,031 | 2.06× |
-| Discord Small (minified) | 9,387 | 3,474 | 2.70× |
-| Discord Small (prettified) | 8,443 | 3,282 | 2.57× |
-| Github Events Small (minified) | 10,182 | 4,351 | 2.34× |
-| Google Maps Response Small (minified) | 9,317 | 3,413 | 2.73× |
-| Github Events Small (prettified) | 8,039 | 3,632 | 2.21× |
-| Google Maps Response Small (prettified) | 12,975 | 4,743 | 2.74× |
-| Instruments Small (minified) | 14,061 | 3,129 | 4.49× |
-| Instruments Small (prettified) | 10,316 | 3,047 | 3.39× |
-| Marine IK Reverse Small (minified) | 1,449 | 884 | 1.64× |
-| Marine IK Reverse Small (prettified) | 5,349 | 2,857 | 1.87× |
-| Marine IK Small (minified) | 1,577 | 867 | 1.82× |
-| Marine IK Small (prettified) | 5,411 | 2,984 | 1.81× |
-| Random Small (minified) | 9,728 | 3,340 | 2.91× |
-| Random Small (prettified) | 11,226 | 3,923 | 2.86× |
-| Twitter Small (minified) | 10,461 | 4,843 | 2.16× |
-| Twitter Small (prettified) | 8,772 | 3,870 | 2.27× |
+| Bool | 1,223 | 102 | 12.00× |
+| Double | 514 | 162 | 3.17× |
+| Int64 | 607 | 151 | 4.03× |
+| String | 557 | 461 | 1.21× |
+| Uint64 | 592 | 138 | 4.30× |
+| Apache Builds (minified) | 11,837 | 4,136 | 2.86× |
+| Canada (minified) | 1,264 | 850 | 1.49× |
+| Apache Builds (prettified) | 13,307 | 4,624 | 2.88× |
+| Canada (prettified) | 2,757 | 1,469 | 1.88× |
+| CitmCatalog (minified) | 6,422 | 4,219 | 1.52× |
+| CitmCatalog (prettified) | 4,146 | 2,023 | 2.05× |
+| Discord (minified) | 10,466 | 4,180 | 2.50× |
+| Discord (prettified) | 11,800 | 4,040 | 2.92× |
+| Github Events (minified) | 11,691 | 5,081 | 2.30× |
+| Google Maps Response (minified) | 10,269 | 3,417 | 3.01× |
+| Github Events (prettified) | 11,090 | 3,274 | 3.39× |
+| Google Maps Response (prettified) | 14,222 | 5,335 | 2.67× |
+| Instruments (minified) | 13,043 | 3,971 | 3.28× |
+| Instruments (prettified) | 13,953 | 4,382 | 3.18× |
+| Marine IK Reverse (minified) | 1,426 | 676 | 2.11× |
+| Marine IK Reverse (prettified) | 3,544 | 1,853 | 1.91× |
+| Marine IK (minified) | 1,422 | 599 | 2.37× |
+| Marine IK (prettified) | 3,447 | 1,296 | 2.66× |
+| Random (minified) | 3,893 | 3,025 | 1.29× |
+| Random (prettified) | 4,290 | 2,225 | 1.93× |
+| Twitter (minified) | 3,878 | 4,798 | 0.81× |
+| Twitter (prettified) | 4,327 | 1,749 | 2.47× |
+| Apache Builds Small (minified) | 8,631 | 3,632 | 2.38× |
+| Canada Small (minified) | 1,635 | 1,151 | 1.42× |
+| Apache Builds Small (prettified) | 9,895 | 3,721 | 2.66× |
+| Canada Small (prettified) | 4,146 | 2,917 | 1.42× |
+| CitmCatalog Small (minified) | 6,688 | 3,101 | 2.16× |
+| CitmCatalog Small (prettified) | 8,165 | 4,188 | 1.95× |
+| Discord Small (minified) | 9,439 | 3,527 | 2.68× |
+| Discord Small (prettified) | 7,794 | 3,669 | 2.12× |
+| Github Events Small (minified) | 10,260 | 4,213 | 2.44× |
+| Google Maps Response Small (minified) | 9,734 | 3,488 | 2.79× |
+| Github Events Small (prettified) | 10,257 | 3,990 | 2.57× |
+| Google Maps Response Small (prettified) | 13,097 | 4,627 | 2.83× |
+| Instruments Small (minified) | 11,879 | 2,777 | 4.28× |
+| Instruments Small (prettified) | 11,311 | 3,513 | 3.22× |
+| Marine IK Reverse Small (minified) | 2,316 | 909 | 2.55× |
+| Marine IK Reverse Small (prettified) | 6,261 | 3,147 | 1.99× |
+| Marine IK Small (minified) | 2,251 | 914 | 2.46× |
+| Marine IK Small (prettified) | 6,443 | 3,091 | 2.08× |
+| Random Small (minified) | 9,337 | 3,385 | 2.76× |
+| Random Small (prettified) | 11,461 | 4,095 | 2.80× |
+| Twitter Small (minified) | 9,806 | 4,949 | 1.98× |
+| Twitter Small (prettified) | 8,028 | 2,875 | 2.79× |
 
 | Reformatting test | Jsonifier | Glaze | simdjson (ondemand) | Lead |
 | --- | --- | --- | --- | --- |
-| Minify | 9,869 | 1,895 | 8,468 | 1.17× |
-| Prettify | 2,592 | 2,692 | 1,480 | 0.96× |
+| Minify | 12,456 | 1,896 | 8,932 | 1.39× |
+| Prettify | 2,319 | 2,805 | 1,473 | 0.83× |
 
 ### Linux / Clang 24.0 (i9-14900KF, AVX2)
 
 | Test | Jsonifier | Glaze | Lead |
 | --- | --- | --- | --- |
-| Bool | 2,299 | 223 | 10.31× |
-| Double | 370 | 305 | 1.21× |
-| Int64 | 337 | 307 | 1.10× |
-| String | 1,616 | 880 | 1.84× |
-| Uint64 | 305 | 281 | 1.08× |
-| Apache Builds (minified) | 15,561 | 5,289 | 2.94× |
-| Canada (minified) | 1,905 | 962 | 1.98× |
-| Apache Builds (prettified) | 16,559 | 5,364 | 3.09× |
-| Canada (prettified) | 5,205 | 3,286 | 1.58× |
-| CitmCatalog (minified) | 10,064 | 5,069 | 1.99× |
-| CitmCatalog (prettified) | 14,007 | 5,274 | 2.66× |
-| Discord (minified) | 12,658 | 5,049 | 2.51× |
-| Discord (prettified) | 15,078 | 3,971 | 3.80× |
-| Github Events (minified) | 14,980 | 4,924 | 3.04× |
-| Google Maps Response (minified) | 11,781 | 3,879 | 3.04× |
-| Github Events (prettified) | 15,247 | 4,469 | 3.41× |
-| Google Maps Response (prettified) | 16,049 | 5,193 | 3.09× |
-| Instruments (minified) | 16,501 | 4,788 | 3.45× |
-| Instruments (prettified) | 18,613 | 4,835 | 3.85× |
-| Marine IK Reverse (minified) | 1,348 | 649 | 2.08× |
-| Marine IK Reverse (prettified) | 5,098 | 3,713 | 1.37× |
-| Marine IK (minified) | 1,319 | 642 | 2.06× |
-| Marine IK (prettified) | 4,761 | 2,977 | 1.60× |
-| Random (minified) | 13,915 | 3,600 | 3.87× |
-| Random (prettified) | 14,376 | 3,875 | 3.71× |
-| Twitter (minified) | 16,888 | 6,091 | 2.77× |
-| Twitter (prettified) | 16,608 | 4,143 | 4.01× |
-| Apache Builds Small (minified) | 9,070 | 3,397 | 2.67× |
-| Canada Small (minified) | 1,950 | 969 | 2.01× |
-| Apache Builds Small (prettified) | 10,978 | 3,379 | 3.25× |
-| Canada Small (prettified) | 5,289 | 3,358 | 1.57× |
-| CitmCatalog Small (minified) | 7,604 | 2,857 | 2.66× |
-| CitmCatalog Small (prettified) | 10,678 | 3,144 | 3.40× |
-| Discord Small (minified) | 9,841 | 3,126 | 3.15× |
-| Discord Small (prettified) | 11,223 | 2,574 | 4.36× |
-| Github Events Small (minified) | 9,529 | 3,924 | 2.43× |
-| Google Maps Response Small (minified) | 10,703 | 3,646 | 2.94× |
-| Github Events Small (prettified) | 9,959 | 3,489 | 2.85× |
-| Google Maps Response Small (prettified) | 17,036 | 4,839 | 3.52× |
-| Instruments Small (minified) | 11,420 | 2,538 | 4.50× |
-| Instruments Small (prettified) | 13,720 | 2,655 | 5.17× |
-| Marine IK Reverse Small (minified) | 1,642 | 836 | 1.97× |
-| Marine IK Reverse Small (prettified) | 5,511 | 3,495 | 1.58× |
-| Marine IK Small (minified) | 1,681 | 819 | 2.05× |
-| Marine IK Small (prettified) | 4,652 | 3,314 | 1.40× |
-| Random Small (minified) | 12,713 | 3,567 | 3.56× |
-| Random Small (prettified) | 14,205 | 3,473 | 4.09× |
-| Twitter Small (minified) | 8,230 | 4,111 | 2.00× |
-| Twitter Small (prettified) | 9,031 | 2,987 | 3.02× |
+| Bool | 2,189 | 223 | 9.83× |
+| Double | 376 | 302 | 1.25× |
+| Int64 | 330 | 307 | 1.08× |
+| String | 1,585 | 867 | 1.83× |
+| Uint64 | 302 | 268 | 1.13× |
+| Apache Builds (minified) | 15,188 | 5,355 | 2.84× |
+| Canada (minified) | 1,451 | 950 | 1.53× |
+| Apache Builds (prettified) | 16,550 | 5,314 | 3.11× |
+| Canada (prettified) | 4,084 | 3,250 | 1.26× |
+| CitmCatalog (minified) | 7,165 | 4,972 | 1.44× |
+| CitmCatalog (prettified) | 11,704 | 5,187 | 2.26× |
+| Discord (minified) | 12,710 | 4,866 | 2.61× |
+| Discord (prettified) | 14,998 | 4,290 | 3.50× |
+| Github Events (minified) | 15,060 | 5,006 | 3.01× |
+| Google Maps Response (minified) | 12,293 | 3,884 | 3.17× |
+| Github Events (prettified) | 14,970 | 4,255 | 3.52× |
+| Google Maps Response (prettified) | 15,914 | 5,171 | 3.08× |
+| Instruments (minified) | 17,041 | 4,617 | 3.69× |
+| Instruments (prettified) | 19,113 | 4,878 | 3.92× |
+| Marine IK Reverse (minified) | 1,686 | 648 | 2.60× |
+| Marine IK Reverse (prettified) | 6,343 | 3,681 | 1.72× |
+| Marine IK (minified) | 1,717 | 636 | 2.70× |
+| Marine IK (prettified) | 6,416 | 2,912 | 2.20× |
+| Random (minified) | 13,289 | 3,540 | 3.75× |
+| Random (prettified) | 14,280 | 3,866 | 3.69× |
+| Twitter (minified) | 16,383 | 5,978 | 2.74× |
+| Twitter (prettified) | 16,335 | 4,334 | 3.77× |
+| Apache Builds Small (minified) | 9,961 | 3,372 | 2.95× |
+| Canada Small (minified) | 1,548 | 961 | 1.61× |
+| Apache Builds Small (prettified) | 10,145 | 3,573 | 2.84× |
+| Canada Small (prettified) | 4,296 | 3,613 | 1.19× |
+| CitmCatalog Small (minified) | 6,318 | 2,770 | 2.28× |
+| CitmCatalog Small (prettified) | 9,306 | 3,367 | 2.76× |
+| Discord Small (minified) | 9,938 | 3,073 | 3.23× |
+| Discord Small (prettified) | 11,111 | 2,264 | 4.91× |
+| Github Events Small (minified) | 9,515 | 3,908 | 2.43× |
+| Google Maps Response Small (minified) | 10,914 | 3,615 | 3.02× |
+| Github Events Small (prettified) | 10,587 | 3,514 | 3.01× |
+| Google Maps Response Small (prettified) | 16,710 | 4,676 | 3.57× |
+| Instruments Small (minified) | 11,846 | 2,438 | 4.86× |
+| Instruments Small (prettified) | 13,621 | 2,702 | 5.04× |
+| Marine IK Reverse Small (minified) | 2,465 | 809 | 3.05× |
+| Marine IK Reverse Small (prettified) | 6,763 | 3,599 | 1.88× |
+| Marine IK Small (minified) | 2,484 | 815 | 3.05× |
+| Marine IK Small (prettified) | 6,604 | 3,559 | 1.86× |
+| Random Small (minified) | 12,413 | 3,545 | 3.50× |
+| Random Small (prettified) | 14,788 | 3,775 | 3.92× |
+| Twitter Small (minified) | 8,699 | 4,604 | 1.89× |
+| Twitter Small (prettified) | 8,851 | 3,048 | 2.90× |
 
 | Reformatting test | Jsonifier | Glaze | simdjson (ondemand) | Lead |
 | --- | --- | --- | --- | --- |
-| Minify | 11,203 | 2,609 | 9,168 | 1.22× |
-| Prettify | 4,364 | 3,903 | 2,316 | 1.12× |
+| Minify | 12,739 | 2,600 | 8,494 | 1.50× |
+| Prettify | 4,583 | 3,505 | 2,245 | 1.31× |
 
 ### Linux / GCC 16.2 (i9-14900KF, AVX2)
 
 | Test | Jsonifier | Glaze | simdjson (reflection) | Lead |
 | --- | --- | --- | --- | --- |
-| Bool | 1,799 | 199 | 259 | 6.93× |
-| Double | 382 | 272 | 366 | 1.04× |
-| Int64 | 367 | 316 | 366 | 1.00× |
-| String | 1,577 | 929 | 1,451 | 1.09× |
-| Uint64 | 339 | 297 | 343 | 0.99× |
-| Apache Builds (minified) | 15,979 | 7,890 | 13,784 | 1.16× |
-| Canada (minified) | 2,098 | 1,464 | 1,592 | 1.32× |
-| Apache Builds (prettified) | 18,401 | 7,236 | 642 | 2.54× |
-| Canada (prettified) | 6,100 | 3,306 | 445 | 1.85× |
-| CitmCatalog (minified) | 11,752 | 6,292 | 12,476 | 0.94× |
-| CitmCatalog (prettified) | 18,512 | 5,776 | 576 | 3.21× |
-| Discord (minified) | 13,643 | 6,446 | 13,342 | 1.02× |
-| Discord (prettified) | 18,498 | 5,769 | 564 | 3.21× |
-| Github Events (minified) | 13,994 | 7,299 | 11,536 | 1.21× |
-| Google Maps Response (minified) | 12,906 | 4,570 | 9,557 | 1.35× |
-| Github Events (prettified) | 16,462 | 4,857 | 641 | 3.39× |
-| Google Maps Response (prettified) | 19,888 | 6,626 | 550 | 3.00× |
-| Instruments (minified) | 19,659 | 5,755 | 16,984 | 1.16× |
-| Instruments (prettified) | 26,232 | 5,477 | 483 | 4.79× |
-| Marine IK Reverse (minified) | 1,364 | 994 | 1,353 | 1.01× |
-| Marine IK Reverse (prettified) | 6,345 | 3,707 | 290 | 1.71× |
-| Marine IK (minified) | 1,348 | 952 | 1,342 | 1.00× |
-| Marine IK (prettified) | 6,397 | 3,098 | 438 | 2.07× |
-| Random (minified) | 14,441 | 4,557 | 11,516 | 1.25× |
-| Random (prettified) | 17,974 | 4,845 | 538 | 3.71× |
-| Twitter (minified) | 15,593 | 7,452 | 12,505 | 1.25× |
-| Twitter (prettified) | 18,632 | 5,109 | 537 | 3.65× |
-| Apache Builds Small (minified) | 9,930 | 4,511 | 7,425 | 1.34× |
-| Canada Small (minified) | 2,031 | 1,543 | 1,740 | 1.17× |
-| Apache Builds Small (prettified) | 11,925 | 4,215 | 537 | 2.83× |
-| Canada Small (prettified) | 6,295 | 3,586 | 474 | 1.76× |
-| CitmCatalog Small (minified) | 8,223 | 3,468 | 7,196 | 1.14× |
-| CitmCatalog Small (prettified) | 16,604 | 2,771 | 518 | 5.99× |
-| Discord Small (minified) | 11,160 | 4,136 | 7,854 | 1.42× |
-| Discord Small (prettified) | 15,158 | 3,118 | 537 | 4.86× |
-| Github Events Small (minified) | 8,505 | 5,278 | 6,708 | 1.27× |
-| Google Maps Response Small (minified) | 11,206 | 3,855 | 8,666 | 1.29× |
-| Github Events Small (prettified) | 11,425 | 3,749 | 523 | 3.05× |
-| Google Maps Response Small (prettified) | 22,751 | 5,543 | 525 | 4.10× |
-| Instruments Small (minified) | 13,953 | 3,952 | 10,677 | 1.31× |
-| Instruments Small (prettified) | 24,218 | 2,999 | 524 | 8.08× |
-| Marine IK Reverse Small (minified) | 1,496 | 1,215 | 1,947 | 0.77× |
-| Marine IK Reverse Small (prettified) | 6,975 | 3,433 | 547 | 2.03× |
-| Marine IK Small (minified) | 1,436 | 1,227 | 1,920 | 0.75× |
-| Marine IK Small (prettified) | 6,490 | 3,691 | 560 | 1.76× |
-| Random Small (minified) | 12,636 | 4,277 | 8,379 | 1.51× |
-| Random Small (prettified) | 20,939 | 4,592 | 531 | 4.56× |
-| Twitter Small (minified) | 8,557 | 5,655 | 7,208 | 1.19× |
-| Twitter Small (prettified) | 12,107 | 3,567 | 557 | 3.39× |
+| Bool | 2,155 | 198 | 256 | 8.41× |
+| Double | 407 | 289 | 399 | 1.02× |
+| Int64 | 1,334 | 302 | 356 | 3.75× |
+| String | 1,641 | 924 | 1,430 | 1.15× |
+| Uint64 | 1,391 | 268 | 313 | 4.44× |
+| Apache Builds (minified) | 16,000 | 7,787 | 13,623 | 1.17× |
+| Canada (minified) | 1,672 | 1,437 | 1,573 | 1.06× |
+| Apache Builds (prettified) | 18,369 | 7,143 | 605 | 2.57× |
+| Canada (prettified) | 4,917 | 3,257 | 436 | 1.51× |
+| CitmCatalog (minified) | 11,926 | 5,881 | 11,761 | 1.01× |
+| CitmCatalog (prettified) | 19,595 | 5,696 | 563 | 3.44× |
+| Discord (minified) | 13,458 | 6,219 | 13,059 | 1.03× |
+| Discord (prettified) | 18,250 | 6,001 | 523 | 3.04× |
+| Github Events (minified) | 13,435 | 6,904 | 11,403 | 1.18× |
+| Google Maps Response (minified) | 13,105 | 4,667 | 9,728 | 1.35× |
+| Github Events (prettified) | 16,372 | 5,075 | 629 | 3.23× |
+| Google Maps Response (prettified) | 20,243 | 6,615 | 533 | 3.06× |
+| Instruments (minified) | 18,720 | 5,460 | 16,201 | 1.16× |
+| Instruments (prettified) | 25,552 | 5,438 | 458 | 4.70× |
+| Marine IK Reverse (minified) | 1,802 | 975 | 1,346 | 1.34× |
+| Marine IK Reverse (prettified) | 8,506 | 3,611 | 288 | 2.36× |
+| Marine IK (minified) | 1,796 | 963 | 1,332 | 1.35× |
+| Marine IK (prettified) | 8,452 | 3,082 | 435 | 2.74× |
+| Random (minified) | 14,482 | 4,540 | 11,743 | 1.23× |
+| Random (prettified) | 17,520 | 4,846 | 527 | 3.62× |
+| Twitter (minified) | 15,883 | 7,378 | 12,815 | 1.24× |
+| Twitter (prettified) | 18,951 | 5,208 | 520 | 3.64× |
+| Apache Builds Small (minified) | 10,448 | 4,527 | 7,468 | 1.40× |
+| Canada Small (minified) | 1,761 | 1,491 | 1,720 | 1.02× |
+| Apache Builds Small (prettified) | 13,339 | 4,248 | 516 | 3.14× |
+| Canada Small (prettified) | 5,318 | 3,667 | 469 | 1.45× |
+| CitmCatalog Small (minified) | 7,465 | 3,462 | 7,302 | 1.02× |
+| CitmCatalog Small (prettified) | 15,017 | 3,188 | 491 | 4.71× |
+| Discord Small (minified) | 10,528 | 4,153 | 8,131 | 1.29× |
+| Discord Small (prettified) | 14,774 | 3,218 | 480 | 4.59× |
+| Github Events Small (minified) | 8,500 | 4,925 | 6,636 | 1.28× |
+| Google Maps Response Small (minified) | 11,237 | 3,884 | 8,412 | 1.34× |
+| Github Events Small (prettified) | 11,331 | 3,604 | 520 | 3.14× |
+| Google Maps Response Small (prettified) | 23,198 | 5,914 | 520 | 3.92× |
+| Instruments Small (minified) | 13,370 | 3,879 | 10,682 | 1.25× |
+| Instruments Small (prettified) | 24,848 | 3,358 | 500 | 7.40× |
+| Marine IK Reverse Small (minified) | 2,279 | 1,230 | 1,770 | 1.29× |
+| Marine IK Reverse Small (prettified) | 10,136 | 3,538 | 540 | 2.86× |
+| Marine IK Small (minified) | 2,435 | 1,225 | 1,845 | 1.32× |
+| Marine IK Small (prettified) | 10,192 | 3,539 | 553 | 2.88× |
+| Random Small (minified) | 12,719 | 4,356 | 8,490 | 1.50× |
+| Random Small (prettified) | 21,959 | 4,391 | 526 | 5.00× |
+| Twitter Small (minified) | 8,458 | 5,695 | 7,110 | 1.19× |
+| Twitter Small (prettified) | 11,919 | 3,445 | 525 | 3.46× |
 
 | Reformatting test | Jsonifier | Glaze | simdjson (ondemand) | Lead |
 | --- | --- | --- | --- | --- |
-| Minify | 10,349 | 2,533 | 9,320 | 1.11× |
-| Prettify | 4,223 | 3,204 | 2,461 | 1.32× |
+| Minify | 12,894 | 2,450 | 9,496 | 1.36× |
+| Prettify | 4,401 | 3,158 | 2,454 | 1.39× |
 
 ### macOS / GCC 16.2 (Apple M2 Pro, NEON)
 
 | Test | Jsonifier | Glaze | simdjson (reflection) | Lead |
 | --- | --- | --- | --- | --- |
-| Bool | 1,600 | 118 | 199 | 8.06× |
-| Double | 290 | 161 | 304 | 0.95× |
-| Int64 | 247 | 161 | 233 | 1.06× |
-| String | 860 | 555 | 831 | 1.03× |
-| Uint64 | 285 | 181 | 282 | 1.01× |
-| Apache Builds (minified) | 12,790 | 5,173 | 10,258 | 1.25× |
-| Canada (minified) | 2,398 | 1,789 | 2,140 | 1.12× |
-| Apache Builds (prettified) | 14,108 | 4,397 | 392 | 3.21× |
-| Canada (prettified) | 7,391 | 3,617 | 344 (n/c) | 2.04× |
-| CitmCatalog (minified) | 8,774 | 2,079 | 7,811 | 1.12× |
-| CitmCatalog (prettified) | 17,201 | 3,573 | 318 | 4.81× |
-| Discord (minified) | 11,321 | 2,662 | 9,879 | 1.15× |
-| Discord (prettified) | 14,090 | 2,352 | 303 | 5.99× |
-| Github Events (minified) | 14,417 | 3,308 | 9,198 | 1.57× |
-| Google Maps Response (minified) | 9,966 | 1,886 | 9,089 | 1.10× |
-| Github Events (prettified) | 15,569 | 2,775 | 394 | 5.61× |
-| Google Maps Response (prettified) | 19,041 | 2,961 | 342 | 6.43× |
-| Instruments (minified) | 13,495 | 2,079 | 9,440 | 1.43× |
-| Instruments (prettified) | 20,556 | 2,424 | 355 | 8.48× |
-| Marine IK Reverse (minified) | 1,264 | 944 | 1,202 | 1.05× |
-| Marine IK Reverse (prettified) | 6,184 | 3,301 | 290 (n/c) | 1.87× |
-| Marine IK (minified) | 1,236 | 748 | 1,057 | 1.17× |
-| Marine IK (prettified) | 6,755 | 2,710 | 324 | 2.49× |
-| Random (minified) | 12,246 | 2,391 | 8,987 | 1.36× |
-| Random (prettified) | 18,604 | 2,737 | 357 | 6.80× |
-| Twitter (minified) | 13,319 | 3,923 | 11,357 | 1.17× |
-| Twitter (prettified) | 16,748 | 4,019 | 433 | 4.17× |
-| Apache Builds Small (minified) | 8,527 | 2,808 | 6,728 (n/c) | 1.27× |
-| Canada Small (minified) | 2,357 | 1,493 | 2,115 | 1.11× |
-| Apache Builds Small (prettified) | 10,349 | 3,901 | 369 | 2.65× |
-| Canada Small (prettified) | 7,374 | 3,101 | 337 | 2.38× |
-| CitmCatalog Small (minified) | 8,943 | 1,957 | 6,773 | 1.32× |
-| CitmCatalog Small (prettified) | 16,135 | 2,669 | 347 | 6.05× |
-| Discord Small (minified) | 11,497 | 2,736 | 9,258 | 1.24× |
-| Discord Small (prettified) | 13,441 | 2,175 | 358 | 6.18× |
-| Github Events Small (minified) | 11,419 | 2,662 | 10,401 | 1.10× |
-| Google Maps Response Small (minified) | 9,502 | 1,766 | 8,699 | 1.09× |
-| Github Events Small (prettified) | 13,201 | 2,883 | 396 | 4.58× |
-| Google Maps Response Small (prettified) | 16,862 | 2,834 | 335 | 5.95× |
-| Instruments Small (minified) | 13,308 | 1,680 | 9,142 | 1.46× |
-| Instruments Small (prettified) | 20,832 | 2,392 | 345 | 8.71× |
-| Marine IK Reverse Small (minified) | 2,111 | 1,094 | 2,076 | 1.02× |
-| Marine IK Reverse Small (prettified) | 8,859 | 3,315 | 325 | 2.67× |
-| Marine IK Small (minified) | 1,830 | 1,067 | 2,080 | 0.88× |
-| Marine IK Small (prettified) | 9,085 | 3,130 | 324 | 2.90× |
-| Random Small (minified) | 12,197 | 1,879 | 8,533 | 1.43× |
-| Random Small (prettified) | 16,180 | 2,000 | 298 | 8.09× |
-| Twitter Small (minified) | 11,866 | 3,049 | 9,259 | 1.28× |
-| Twitter Small (prettified) | 13,601 | 3,272 | 416 | 4.16× |
+| Bool | 1,467 | 129 | 221 | 6.63× |
+| Double | 324 | 201 | 315 | 1.03× |
+| Int64 | 838 | 164 | 258 | 3.24× |
+| String | 731 | 524 | 764 | 0.96× |
+| Uint64 | 789 | 167 | 237 | 3.33× |
+| Apache Builds (minified) | 11,161 | 4,505 | 9,369 | 1.19× |
+| Canada (minified) | 1,601 | 1,441 | 1,801 (n/c) | 0.89× |
+| Apache Builds (prettified) | 12,148 | 4,251 | 355 | 2.86× |
+| Canada (prettified) | 4,889 | 3,361 | 320 (n/c) | 1.45× |
+| CitmCatalog (minified) | 8,387 | 1,893 | 8,697 | 0.96× |
+| CitmCatalog (prettified) | 16,241 | 3,421 | 315 | 4.75× |
+| Discord (minified) | 10,751 | 2,519 | 9,631 | 1.12× |
+| Discord (prettified) | 13,862 | 2,186 | 329 | 6.34× |
+| Github Events (minified) | 15,153 | 3,685 | 11,227 | 1.35× |
+| Google Maps Response (minified) | 8,816 (n/c) | 1,718 | 8,689 | 1.01× |
+| Github Events (prettified) | 15,518 | 3,125 | 406 | 4.97× |
+| Google Maps Response (prettified) | 14,525 | 2,543 | 290 | 5.71× |
+| Instruments (minified) | 10,224 | 1,493 | 7,618 | 1.34× |
+| Instruments (prettified) | 16,639 | 2,403 | 301 | 6.93× |
+| Marine IK Reverse (minified) | 1,821 | 925 | 1,287 | 1.41× |
+| Marine IK Reverse (prettified) | 7,514 | 3,306 | 290 | 2.27× |
+| Marine IK (minified) | 1,814 | 912 | 1,308 | 1.39× |
+| Marine IK (prettified) | 7,432 | 2,887 | 308 (n/c) | 2.57× |
+| Random (minified) | 12,083 | 2,392 | 7,210 | 1.68× |
+| Random (prettified) | 15,506 | 2,739 | 356 (n/c) | 5.66× |
+| Twitter (minified) | 15,079 | 4,103 | 12,153 | 1.24× |
+| Twitter (prettified) | 17,189 | 3,668 | 382 | 4.69× |
+| Apache Builds Small (minified) | 8,181 | 2,640 | 6,765 | 1.21× |
+| Canada Small (minified) | 1,773 | 1,646 | 2,143 | 0.83× |
+| Apache Builds Small (prettified) | 9,245 | 3,610 | 324 | 2.56× |
+| Canada Small (prettified) | 5,386 | 2,978 | 280 | 1.81× |
+| CitmCatalog Small (minified) | 8,066 | 1,669 | 7,836 | 1.03× |
+| CitmCatalog Small (prettified) | 15,182 | 2,439 | 314 | 6.22× |
+| Discord Small (minified) | 10,614 (n/c) | 2,498 | 8,575 | 1.24× |
+| Discord Small (prettified) | 12,385 | 2,159 | 291 | 5.74× |
+| Github Events Small (minified) | 9,798 | 2,912 | 9,314 | 1.05× |
+| Google Maps Response Small (minified) | 9,271 | 1,754 | 8,604 | 1.08× |
+| Github Events Small (prettified) | 11,675 (n/c) | 2,416 | 396 | 4.83× |
+| Google Maps Response Small (prettified) | 17,321 | 2,571 | 307 | 6.74× |
+| Instruments Small (minified) | 12,737 | 1,889 | 8,080 | 1.58× |
+| Instruments Small (prettified) | 15,723 | 2,401 | 311 | 6.55× |
+| Marine IK Reverse Small (minified) | 3,081 | 1,079 | 2,084 | 1.48× |
+| Marine IK Reverse Small (prettified) | 10,699 | 2,976 | 293 | 3.60× |
+| Marine IK Small (minified) | 2,221 | 1,098 | 1,965 | 1.13× |
+| Marine IK Small (prettified) | 11,108 | 2,698 | 326 | 4.12× |
+| Random Small (minified) | 12,001 | 1,882 | 7,731 | 1.55× |
+| Random Small (prettified) | 15,228 | 2,016 | 305 | 7.55× |
+| Twitter Small (minified) | 9,798 | 3,162 | 8,640 | 1.13× |
+| Twitter Small (prettified) | 11,935 | 2,935 | 382 | 4.07× |
 
 | Reformatting test | Jsonifier | Glaze | simdjson (ondemand) | Lead |
 | --- | --- | --- | --- | --- |
-| Minify | 6,636 | 1,712 | 6,734 | 0.99× |
-| Prettify | 2,942 | 2,465 | 1,645 | 1.19× |
+| Minify | 6,938 | 1,708 | 6,839 | 1.01× |
+| Prettify | 3,152 | 2,193 | 1,405 | 1.44× |
 
 ### macOS / Clang 23.1 (Apple M2 Pro, NEON)
 
 | Test | Jsonifier | Glaze | Lead |
 | --- | --- | --- | --- |
-| Bool | 1,024 | 131 | 7.79× |
-| Double | 325 | 214 | 1.52× |
-| Int64 | 953 | 183 | 5.21× |
-| String | 601 | 530 | 1.13× |
-| Uint64 | 1,159 | 175 | 6.63× |
-| Apache Builds (minified) | 11,326 | 3,556 | 3.18× |
-| Canada (minified) | 2,952 | 1,879 | 1.57× |
-| Apache Builds (prettified) | 12,076 | 3,593 | 3.36× |
-| Canada (prettified) | 7,411 | 3,568 | 2.08× |
-| CitmCatalog (minified) | 9,583 | 2,222 | 4.31× |
-| CitmCatalog (prettified) | 14,542 | 4,217 | 3.45× |
-| Discord (minified) | 11,777 | 3,395 | 3.47× |
-| Discord (prettified) | 12,671 | 3,009 | 4.21× |
-| Github Events (minified) | 14,193 | 4,776 | 2.97× |
-| Google Maps Response (minified) | 9,047 | 2,366 | 3.82× |
-| Github Events (prettified) | 13,553 | 4,023 | 3.37× |
-| Google Maps Response (prettified) | 12,358 | 3,831 | 3.23× |
-| Instruments (minified) | 11,841 | 2,342 | 5.06× |
-| Instruments (prettified) | 15,166 | 3,234 | 4.69× |
-| Marine IK Reverse (minified) | 1,335 | 823 | 1.62× |
-| Marine IK Reverse (prettified) | 5,725 | 3,135 | 1.83× |
-| Marine IK (minified) | 1,485 | 820 | 1.81× |
-| Marine IK (prettified) | 5,115 | 2,793 | 1.83× |
-| Random (minified) | 8,757 | 2,747 | 3.19× |
-| Random (prettified) | 9,333 | 2,736 | 3.41× |
-| Twitter (minified) | 14,090 | 4,516 | 3.12× |
-| Twitter (prettified) | 14,898 | 4,145 | 3.59× |
-| Apache Builds Small (minified) | 7,010 | 2,541 | 2.76× |
-| Canada Small (minified) | 2,552 | 1,294 | 1.97× |
-| Apache Builds Small (prettified) | 8,213 | 2,804 | 2.93× |
-| Canada Small (prettified) | 7,060 | 3,367 | 2.10× |
-| CitmCatalog Small (minified) | 8,139 | 1,959 | 4.15× |
-| CitmCatalog Small (prettified) | 10,283 | 2,898 | 3.55× |
-| Discord Small (minified) | 10,934 | 3,152 | 3.47× |
-| Discord Small (prettified) | 11,302 | 3,032 | 3.73× |
-| Github Events Small (minified) | 9,114 | 3,568 | 2.55× |
-| Google Maps Response Small (minified) | 8,358 | 2,129 | 3.93× |
-| Github Events Small (prettified) | 10,332 | 3,176 | 3.25× |
-| Google Maps Response Small (prettified) | 13,649 | 3,197 | 4.27× |
-| Instruments Small (minified) | 10,592 | 2,058 | 5.15× |
-| Instruments Small (prettified) | 14,581 | 3,180 | 4.59× |
-| Marine IK Reverse Small (minified) | 2,207 | 1,077 | 2.05× |
-| Marine IK Reverse Small (prettified) | 5,707 | 3,248 | 1.76× |
-| Marine IK Small (minified) | 2,130 | 1,047 | 2.03× |
-| Marine IK Small (prettified) | 5,545 | 3,324 | 1.67× |
-| Random Small (minified) | 10,165 | 2,786 | 3.65× |
-| Random Small (prettified) | 11,165 | 3,125 | 3.57× |
-| Twitter Small (minified) | 9,429 | 3,634 | 2.59× |
-| Twitter Small (prettified) | 10,438 | 3,276 | 3.19× |
+| Bool | 1,841 | 118 | 15.65× |
+| Double | 299 | 206 | 1.45× |
+| Int64 | 1,166 | 173 | 6.75× |
+| String | 664 | 479 | 1.38× |
+| Uint64 | 1,057 | 162 | 6.51× |
+| Apache Builds (minified) | 9,823 | 3,370 | 2.91× |
+| Canada (minified) | 1,416 | 1,541 | 0.92× |
+| Apache Builds (prettified) | 10,359 | 3,042 | 3.41× |
+| Canada (prettified) | 3,981 | 2,855 | 1.39× |
+| CitmCatalog (minified) | 5,691 | 1,758 | 3.24× |
+| CitmCatalog (prettified) | 9,890 | 3,531 | 2.80× |
+| Discord (minified) | 9,398 | 2,895 | 3.25× |
+| Discord (prettified) | 11,056 | 2,436 | 4.54× |
+| Github Events (minified) | 13,947 | 3,943 | 3.54× |
+| Google Maps Response (minified) | 9,027 | 2,294 | 3.94× |
+| Github Events (prettified) | 10,550 | 3,414 | 3.09× |
+| Google Maps Response (prettified) | 10,258 | 2,890 | 3.55× |
+| Instruments (minified) | 10,125 | 2,026 | 5.00× |
+| Instruments (prettified) | 13,711 | 2,796 | 4.90× |
+| Marine IK Reverse (minified) | 1,608 | 775 | 2.07× |
+| Marine IK Reverse (prettified) | 4,706 | 2,676 | 1.76× |
+| Marine IK (minified) | 1,432 | 695 | 2.06× |
+| Marine IK (prettified) | 4,573 | 2,383 | 1.92× |
+| Random (minified) | 10,865 | 2,576 | 4.22× |
+| Random (prettified) | 11,638 | 3,282 | 3.55× |
+| Twitter (minified) | 11,455 | 4,525 | 2.53× |
+| Twitter (prettified) | 14,146 | 4,192 | 3.37× |
+| Apache Builds Small (minified) | 8,154 | 3,086 | 2.64× |
+| Canada Small (minified) | 1,841 | 1,541 | 1.19× |
+| Apache Builds Small (prettified) | 8,951 | 3,246 | 2.76× |
+| Canada Small (prettified) | 5,428 | 2,881 | 1.88× |
+| CitmCatalog Small (minified) | 6,543 | 1,968 | 3.33× |
+| CitmCatalog Small (prettified) | 10,028 | 2,886 | 3.47× |
+| Discord Small (minified) | 10,374 | 2,841 | 3.65× |
+| Discord Small (prettified) | 12,346 | 3,050 | 4.05× |
+| Github Events Small (minified) | 9,011 | 3,433 | 2.62× |
+| Google Maps Response Small (minified) | 8,570 | 2,302 | 3.72× |
+| Github Events Small (prettified) | 10,984 | 3,184 | 3.45× |
+| Google Maps Response Small (prettified) | 13,094 | 2,898 | 4.52× |
+| Instruments Small (minified) | 10,632 | 2,078 | 5.12× |
+| Instruments Small (prettified) | 15,174 | 3,202 | 4.74× |
+| Marine IK Reverse Small (minified) | 2,810 | 865 | 3.25× |
+| Marine IK Reverse Small (prettified) | 6,066 | 3,284 | 1.85× |
+| Marine IK Small (minified) | 2,773 | 1,054 | 2.63× |
+| Marine IK Small (prettified) | 6,258 | 3,279 | 1.91× |
+| Random Small (minified) | 10,161 | 2,754 | 3.69× |
+| Random Small (prettified) | 10,585 | 3,152 | 3.36× |
+| Twitter Small (minified) | 9,950 | 3,644 | 2.73× |
+| Twitter Small (prettified) | 9,930 | 2,760 | 3.60× |
 
 | Reformatting test | Jsonifier | Glaze | simdjson (ondemand) | Lead |
 | --- | --- | --- | --- | --- |
-| Minify | 7,336 | 1,745 | 7,599 | 0.97× |
-| Prettify | 3,392 | 2,533 | 1,629 | 1.34× |
+| Minify | 6,981 | 1,734 | 7,566 | 0.92× |
+| Prettify | 3,387 | 2,505 | 1,627 | 1.35× |
 
 ### Reused output strings
 
-With the string's capacity kept across iterations, Jsonifier is fastest in 244 of the 255 write tests, ties 1 and loses 10. Two losses are Minify on macOS, to simdjson On Demand: 7,624 vs 6,475 MB/s on macOS / GCC (0.85×) and 7,597 vs 7,373 MB/s on macOS / Clang (0.97×). The other eight are to the reflection writer. On Linux / GCC it wins minified CitmCatalog (12,537 vs 11,834 MB/s, 0.94×), minified Marine IK Reverse Small (1,985 vs 1,585 MB/s, 0.80×) and minified Marine IK Small (1,951 vs 1,456 MB/s, 0.75×); on macOS / GCC it wins Double (1,004 vs 849 MB/s, 0.85×), Int64 (2,507 vs 2,142 MB/s, 0.85×), minified CitmCatalog (8,950 vs 8,840 MB/s, 0.99×), minified Marine IK Reverse (1,306 vs 1,220 MB/s, 0.93×) and minified CitmCatalog Small (9,475 vs 8,581 MB/s, 0.91×). The tie is Uint64 on macOS / GCC (2,808 vs 2,797 MB/s).
+With the string's capacity kept across iterations, Jsonifier is fastest in 248 of the 255 write tests, ties 3 and loses 4. One loss is minified Canada on macOS / Clang, to Glaze (1,619 vs 1,424 MB/s, 0.88×). The other three are to the reflection writer on macOS / GCC: minified Canada (2,150 vs 1,640 MB/s, 0.76×), minified CitmCatalog (8,505 vs 8,460 MB/s, 0.99×) and minified Canada Small (2,137 vs 1,909 MB/s, 0.89×). The ties are String (5,595 vs 5,581 MB/s), Uint64 (2,749 vs 2,568 MB/s) and minified CitmCatalog Small (8,822 vs 8,576 MB/s), all on macOS / GCC against the reflection writer.
 
 | Platform / compiler | Write tests | Jsonifier fastest | Tied | Jsonifier lost |
 | --- | --- | --- | --- | --- |
 | Windows / MSVC 19.52 (i9-14900KF, AVX2) | 51 | 51 | 0 | 0 |
 | Linux / Clang 24.0 (i9-14900KF, AVX2) | 51 | 51 | 0 | 0 |
-| Linux / GCC 16.2 (i9-14900KF, AVX2) | 51 | 48 | 0 | 3 |
-| macOS / GCC 16.2 (Apple M2 Pro, NEON) | 51 | 44 | 1 | 6 |
+| Linux / GCC 16.2 (i9-14900KF, AVX2) | 51 | 51 | 0 | 0 |
+| macOS / GCC 16.2 (Apple M2 Pro, NEON) | 51 | 45 | 3 | 3 |
 | macOS / Clang 23.1 (Apple M2 Pro, NEON) | 51 | 50 | 0 | 1 |
-| **Total** | **255** | **244** | **1** | **10** |
+| **Total** | **255** | **248** | **3** | **4** |
 
 #### Windows / MSVC 19.52 (i9-14900KF, AVX2)
 
 | Test | Jsonifier | Glaze | Lead |
 | --- | --- | --- | --- |
-| Bool | 1,627 | 529 | 3.07× |
-| Double | 812 | 441 | 1.84× |
-| Int64 | 1,521 | 727 | 2.09× |
-| String | 5,135 | 1,708 | 3.01× |
-| Uint64 | 1,574 | 648 | 2.43× |
-| Apache Builds (minified) | 11,988 | 4,514 | 2.66× |
-| Canada (minified) | 1,674 | 1,094 | 1.53× |
-| Apache Builds (prettified) | 12,983 | 4,559 | 2.85× |
-| Canada (prettified) | 4,901 | 3,095 | 1.58× |
-| CitmCatalog (minified) | 9,543 | 4,204 | 2.27× |
-| CitmCatalog (prettified) | 12,372 | 6,518 | 1.90× |
-| Discord (minified) | 10,973 | 4,321 | 2.54× |
-| Discord (prettified) | 12,253 | 3,993 | 3.07× |
-| Github Events (minified) | 12,576 | 5,760 | 2.18× |
-| Google Maps Response (minified) | 10,258 | 3,701 | 2.77× |
-| Github Events (prettified) | 11,862 | 3,475 | 3.41× |
-| Google Maps Response (prettified) | 15,642 (n/c) | 5,626 | 2.78× |
-| Instruments (minified) | 15,280 | 4,549 | 3.36× |
-| Instruments (prettified) | 14,584 | 4,757 | 3.07× |
-| Marine IK Reverse (minified) | 1,155 | 678 | 1.70× |
-| Marine IK Reverse (prettified) | 4,788 | 3,277 | 1.46× |
-| Marine IK (minified) | 1,206 | 731 | 1.65× |
-| Marine IK (prettified) | 4,492 | 3,205 | 1.40× |
-| Random (minified) | 10,478 | 3,270 | 3.20× |
-| Random (prettified) | 12,978 | 4,377 | 2.96× |
-| Twitter (minified) | 15,185 | 5,902 | 2.57× |
-| Twitter (prettified) | 13,027 | 3,389 | 3.84× |
-| Apache Builds Small (minified) | 8,993 | 4,152 | 2.17× |
-| Canada Small (minified) | 1,863 | 1,235 | 1.51× |
-| Apache Builds Small (prettified) | 11,310 | 4,582 | 2.47× |
-| Canada Small (prettified) | 5,037 | 3,135 | 1.61× |
-| CitmCatalog Small (minified) | 10,161 | 4,159 | 2.44× |
-| CitmCatalog Small (prettified) | 10,006 | 5,122 | 1.95× |
-| Discord Small (minified) | 10,832 | 4,200 | 2.58× |
-| Discord Small (prettified) | 8,876 | 3,722 | 2.38× |
-| Github Events Small (minified) | 14,366 | 5,059 | 2.84× |
-| Google Maps Response Small (minified) | 9,304 | 3,992 | 2.33× |
-| Github Events Small (prettified) | 12,548 | 4,925 | 2.55× |
-| Google Maps Response Small (prettified) | 15,084 | 6,288 | 2.40× |
-| Instruments Small (minified) | 16,942 | 3,365 (n/c) | 5.03× |
-| Instruments Small (prettified) | 12,380 | 3,034 | 4.08× |
-| Marine IK Reverse Small (minified) | 1,525 | 939 | 1.62× |
-| Marine IK Reverse Small (prettified) | 5,639 | 3,300 | 1.71× |
-| Marine IK Small (minified) | 1,634 | 952 | 1.72× |
-| Marine IK Small (prettified) | 5,628 | 3,079 (n/c) | 1.83× |
-| Random Small (minified) | 13,047 | 3,860 | 3.38× |
-| Random Small (prettified) | 13,716 | 5,299 | 2.59× |
-| Twitter Small (minified) | 12,148 | 5,811 | 2.09× |
-| Twitter Small (prettified) | 10,263 | 4,554 | 2.25× |
+| Bool | 1,840 | 561 | 3.28× |
+| Double | 796 | 424 | 1.88× |
+| Int64 | 1,454 | 674 | 2.16× |
+| String | 5,010 | 1,647 | 3.04× |
+| Uint64 | 1,554 | 640 | 2.43× |
+| Apache Builds (minified) | 11,780 | 4,617 | 2.55× |
+| Canada (minified) | 1,530 | 1,149 | 1.33× |
+| Apache Builds (prettified) | 13,439 | 5,115 | 2.63× |
+| Canada (prettified) | 4,173 | 3,145 | 1.33× |
+| CitmCatalog (minified) | 6,466 | 4,652 | 1.39× |
+| CitmCatalog (prettified) | 10,088 | 7,205 | 1.40× |
+| Discord (minified) | 10,998 | 4,644 | 2.37× |
+| Discord (prettified) | 12,357 | 4,407 | 2.80× |
+| Github Events (minified) | 12,365 | 6,254 | 1.98× |
+| Google Maps Response (minified) | 10,537 | 3,930 | 2.68× |
+| Github Events (prettified) | 11,519 | 3,662 | 3.15× |
+| Google Maps Response (prettified) | 16,134 | 6,277 | 2.57× |
+| Instruments (minified) | 13,675 | 4,462 | 3.06× |
+| Instruments (prettified) | 14,258 | 5,142 | 2.77× |
+| Marine IK Reverse (minified) | 1,753 | 734 | 2.39× |
+| Marine IK Reverse (prettified) | 6,188 | 3,335 | 1.86× |
+| Marine IK (minified) | 1,765 | 736 | 2.40× |
+| Marine IK (prettified) | 6,164 | 3,296 | 1.87× |
+| Random (minified) | 10,684 | 3,249 | 3.29× |
+| Random (prettified) | 12,761 | 4,444 | 2.87× |
+| Twitter (minified) | 14,241 | 5,929 | 2.40× |
+| Twitter (prettified) | 13,582 | 3,272 | 4.15× |
+| Apache Builds Small (minified) | 11,057 | 4,215 | 2.62× |
+| Canada Small (minified) | 1,664 | 1,251 | 1.33× |
+| Apache Builds Small (prettified) | 11,590 | 4,436 | 2.61× |
+| Canada Small (prettified) | 3,959 | 3,226 | 1.23× |
+| CitmCatalog Small (minified) | 6,973 | 4,000 | 1.74× |
+| CitmCatalog Small (prettified) | 8,707 | 4,858 | 1.79× |
+| Discord Small (minified) | 10,612 | 4,376 | 2.43× |
+| Discord Small (prettified) | 9,443 | 3,731 | 2.53× |
+| Github Events Small (minified) | 13,612 | 5,576 | 2.44× |
+| Google Maps Response Small (minified) | 10,032 | 3,945 | 2.54× |
+| Github Events Small (prettified) | 12,573 | 5,037 | 2.50× |
+| Google Maps Response Small (prettified) | 15,982 | 6,058 | 2.64× |
+| Instruments Small (minified) | 13,392 | 4,532 | 2.95× |
+| Instruments Small (prettified) | 12,028 | 4,193 | 2.87× |
+| Marine IK Reverse Small (minified) | 2,467 | 955 | 2.58× |
+| Marine IK Reverse Small (prettified) | 6,644 | 3,462 | 1.92× |
+| Marine IK Small (minified) | 2,461 | 1,009 | 2.44× |
+| Marine IK Small (prettified) | 6,749 | 3,635 | 1.86× |
+| Random Small (minified) | 12,211 | 3,972 | 3.07× |
+| Random Small (prettified) | 13,869 | 5,344 | 2.60× |
+| Twitter Small (minified) | 11,484 | 5,748 (n/c) | 2.00× |
+| Twitter Small (prettified) | 9,458 | 5,094 | 1.86× |
 
 | Reformatting test | Jsonifier | Glaze | simdjson (ondemand) | Lead |
 | --- | --- | --- | --- | --- |
-| Minify | 10,197 | 1,907 | 8,927 | 1.14× |
-| Prettify | 3,484 | 2,519 | 1,291 | 1.38× |
+| Minify | 12,584 | 1,905 | 9,014 | 1.40× |
+| Prettify | 3,728 | 2,783 | 1,468 | 1.34× |
 
 #### Linux / Clang 24.0 (i9-14900KF, AVX2)
 
 | Test | Jsonifier | Glaze | Lead |
 | --- | --- | --- | --- |
-| Bool | 4,588 | 973 | 4.71× |
-| Double | 938 | 674 | 1.39× |
-| Int64 | 2,403 | 1,077 | 2.23× |
-| String | 5,392 | 2,180 | 2.47× |
-| Uint64 | 2,372 | 955 | 2.48× |
-| Apache Builds (minified) | 15,514 | 5,981 | 2.59× |
-| Canada (minified) | 1,908 | 995 | 1.92× |
-| Apache Builds (prettified) | 17,310 | 5,860 | 2.95× |
-| Canada (prettified) | 5,201 | 3,948 | 1.32× |
-| CitmCatalog (minified) | 10,054 | 5,827 | 1.73× |
-| CitmCatalog (prettified) | 14,021 | 7,064 | 1.98× |
-| Discord (minified) | 12,698 | 5,554 | 2.29× |
-| Discord (prettified) | 15,461 | 4,564 | 3.39× |
-| Github Events (minified) | 15,173 | 5,635 | 2.69× |
-| Google Maps Response (minified) | 12,996 | 4,393 | 2.96× |
-| Github Events (prettified) | 15,462 | 4,979 | 3.11× |
-| Google Maps Response (prettified) | 16,398 | 5,783 | 2.84× |
-| Instruments (minified) | 16,639 | 5,184 | 3.21× |
-| Instruments (prettified) | 18,816 | 5,542 | 3.40× |
-| Marine IK Reverse (minified) | 1,342 | 656 | 2.05× |
-| Marine IK Reverse (prettified) | 5,085 | 4,085 | 1.24× |
-| Marine IK (minified) | 1,330 | 664 | 2.00× |
-| Marine IK (prettified) | 4,833 | 4,091 | 1.18× |
-| Random (minified) | 13,924 | 3,953 | 3.52× |
-| Random (prettified) | 14,511 | 4,441 | 3.27× |
-| Twitter (minified) | 16,928 | 6,748 | 2.51× |
-| Twitter (prettified) | 16,633 | 4,777 | 3.48× |
-| Apache Builds Small (minified) | 10,667 | 3,622 | 2.95× |
-| Canada Small (minified) | 1,995 | 1,008 | 1.98× |
-| Apache Builds Small (prettified) | 12,483 | 3,695 | 3.38× |
-| Canada Small (prettified) | 4,410 | 3,735 | 1.18× |
-| CitmCatalog Small (minified) | 8,752 | 3,130 | 2.80× |
-| CitmCatalog Small (prettified) | 11,653 | 3,556 | 3.28× |
-| Discord Small (minified) | 11,366 | 3,609 | 3.15× |
-| Discord Small (prettified) | 12,290 | 2,828 | 4.35× |
-| Github Events Small (minified) | 12,873 | 4,196 | 3.07× |
-| Google Maps Response Small (minified) | 11,970 | 3,911 | 3.06× |
-| Github Events Small (prettified) | 12,606 | 3,891 | 3.24× |
-| Google Maps Response Small (prettified) | 17,871 | 5,470 | 3.27× |
-| Instruments Small (minified) | 12,930 | 2,777 | 4.66× |
-| Instruments Small (prettified) | 14,981 | 2,956 | 5.07× |
-| Marine IK Reverse Small (minified) | 1,693 | 877 | 1.93× |
-| Marine IK Reverse Small (prettified) | 5,626 | 3,715 | 1.51× |
-| Marine IK Small (minified) | 1,704 | 862 | 1.98× |
-| Marine IK Small (prettified) | 4,666 | 3,660 | 1.27× |
-| Random Small (minified) | 14,394 | 4,241 | 3.39× |
-| Random Small (prettified) | 16,467 | 3,844 | 4.28× |
-| Twitter Small (minified) | 9,521 | 4,243 | 2.24× |
-| Twitter Small (prettified) | 10,354 | 3,584 | 2.89× |
+| Bool | 4,450 | 951 | 4.68× |
+| Double | 953 | 702 | 1.36× |
+| Int64 | 2,166 | 1,044 | 2.08× |
+| String | 5,238 | 2,105 | 2.49× |
+| Uint64 | 2,129 | 965 | 2.21× |
+| Apache Builds (minified) | 15,723 | 6,005 | 2.62× |
+| Canada (minified) | 1,450 | 991 | 1.46× |
+| Apache Builds (prettified) | 16,412 | 5,840 | 2.81× |
+| Canada (prettified) | 4,080 | 3,918 | 1.04× |
+| CitmCatalog (minified) | 7,144 | 5,618 | 1.27× |
+| CitmCatalog (prettified) | 11,703 | 6,885 | 1.70× |
+| Discord (minified) | 13,307 | 5,361 | 2.48× |
+| Discord (prettified) | 15,048 | 4,746 | 3.17× |
+| Github Events (minified) | 15,351 | 5,610 | 2.74× |
+| Google Maps Response (minified) | 12,887 | 4,318 | 2.98× |
+| Github Events (prettified) | 15,414 | 4,989 | 3.09× |
+| Google Maps Response (prettified) | 16,689 | 5,574 | 2.99× |
+| Instruments (minified) | 17,301 | 4,736 | 3.65× |
+| Instruments (prettified) | 18,911 | 5,564 | 3.40× |
+| Marine IK Reverse (minified) | 1,697 | 646 | 2.63× |
+| Marine IK Reverse (prettified) | 6,317 | 4,063 | 1.55× |
+| Marine IK (minified) | 1,728 | 657 | 2.63× |
+| Marine IK (prettified) | 6,396 | 4,046 | 1.58× |
+| Random (minified) | 13,340 | 3,873 | 3.44× |
+| Random (prettified) | 14,115 | 4,445 | 3.18× |
+| Twitter (minified) | 16,411 | 7,022 | 2.34× |
+| Twitter (prettified) | 16,208 | 5,370 | 3.02× |
+| Apache Builds Small (minified) | 11,336 | 3,634 | 3.12× |
+| Canada Small (minified) | 1,579 | 982 | 1.61× |
+| Apache Builds Small (prettified) | 11,975 | 3,752 | 3.19× |
+| Canada Small (prettified) | 4,382 | 3,829 | 1.14× |
+| CitmCatalog Small (minified) | 6,906 | 3,292 | 2.10× |
+| CitmCatalog Small (prettified) | 10,036 | 3,482 | 2.88× |
+| Discord Small (minified) | 11,205 | 3,706 | 3.02× |
+| Discord Small (prettified) | 12,070 | 2,857 | 4.22× |
+| Github Events Small (minified) | 13,186 | 4,111 | 3.21× |
+| Google Maps Response Small (minified) | 11,725 | 3,757 | 3.12× |
+| Github Events Small (prettified) | 13,286 | 3,681 | 3.61× |
+| Google Maps Response Small (prettified) | 17,630 | 5,248 | 3.36× |
+| Instruments Small (minified) | 13,199 | 2,674 | 4.94× |
+| Instruments Small (prettified) | 15,069 | 2,929 | 5.15× |
+| Marine IK Reverse Small (minified) | 2,511 | 843 | 2.98× |
+| Marine IK Reverse Small (prettified) | 6,889 | 4,168 | 1.65× |
+| Marine IK Small (minified) | 2,556 | 851 | 3.00× |
+| Marine IK Small (prettified) | 6,806 | 3,882 | 1.75× |
+| Random Small (minified) | 14,073 | 3,898 | 3.61× |
+| Random Small (prettified) | 16,642 | 4,528 | 3.68× |
+| Twitter Small (minified) | 10,166 | 4,931 | 2.06× |
+| Twitter Small (prettified) | 10,166 | 3,626 | 2.80× |
 
 | Reformatting test | Jsonifier | Glaze | simdjson (ondemand) | Lead |
 | --- | --- | --- | --- | --- |
-| Minify | 11,115 | 2,624 | 9,102 | 1.22× |
-| Prettify | 4,416 | 3,852 | 2,295 | 1.15× |
+| Minify | 12,748 | 2,639 | 8,943 | 1.43× |
+| Prettify | 4,577 | 3,497 | 2,229 | 1.31× |
 
 #### Linux / GCC 16.2 (i9-14900KF, AVX2)
 
 | Test | Jsonifier | Glaze | simdjson (reflection) | Lead |
 | --- | --- | --- | --- | --- |
-| Bool | 3,305 | 685 | 3,190 | 1.04× |
-| Double | 961 | 722 | 845 | 1.14× |
-| Int64 | 3,121 | 1,046 | 2,842 | 1.10× |
-| String | 4,752 | 2,798 | 4,445 | 1.07× |
-| Uint64 | 3,158 | 954 | 3,035 | 1.04× |
-| Apache Builds (minified) | 16,150 | 9,377 | 13,912 | 1.16× |
-| Canada (minified) | 2,086 | 1,548 | 1,617 | 1.29× |
-| Apache Builds (prettified) | 18,577 | 8,249 | 628 | 2.25× |
-| Canada (prettified) | 6,108 | 3,954 | 444 | 1.54× |
-| CitmCatalog (minified) | 11,834 | 7,262 | 12,537 | 0.94× |
-| CitmCatalog (prettified) | 18,557 | 7,923 | 580 | 2.34× |
-| Discord (minified) | 13,941 | 7,434 | 13,721 | 1.02× |
-| Discord (prettified) | 18,757 | 7,086 | 562 | 2.65× |
-| Github Events (minified) | 14,179 | 8,626 | 11,655 | 1.22× |
-| Google Maps Response (minified) | 13,888 | 5,068 | 10,297 | 1.35× |
-| Github Events (prettified) | 16,840 | 5,400 | 645 | 3.12× |
-| Google Maps Response (prettified) | 20,665 | 7,441 | 544 | 2.78× |
-| Instruments (minified) | 19,628 | 6,838 | 16,840 | 1.17× |
-| Instruments (prettified) | 25,871 | 6,298 | 487 | 4.11× |
-| Marine IK Reverse (minified) | 1,364 | 990 | 1,356 | 1.01× |
-| Marine IK Reverse (prettified) | 6,358 | 4,075 | 326 | 1.56× |
-| Marine IK (minified) | 1,343 | 1,003 | 1,331 | 1.01× |
-| Marine IK (prettified) | 6,387 | 4,123 | 373 | 1.55× |
-| Random (minified) | 14,455 | 5,233 | 11,614 | 1.24× |
-| Random (prettified) | 17,642 | 5,746 | 547 | 3.07× |
-| Twitter (minified) | 15,660 | 8,472 | 12,524 | 1.25× |
-| Twitter (prettified) | 18,630 | 6,471 | 536 | 2.88× |
-| Apache Builds Small (minified) | 11,722 | 5,411 | 8,442 | 1.39× |
-| Canada Small (minified) | 2,103 | 1,716 | 1,784 | 1.18× |
-| Apache Builds Small (prettified) | 15,524 | 4,897 | 532 | 3.17× |
-| Canada Small (prettified) | 6,514 | 3,906 | 470 | 1.67× |
-| CitmCatalog Small (minified) | 9,071 | 4,087 | 7,821 | 1.16× |
-| CitmCatalog Small (prettified) | 17,641 | 3,378 | 514 | 5.22× |
-| Discord Small (minified) | 11,771 | 4,932 | 9,260 | 1.27× |
-| Discord Small (prettified) | 16,952 | 3,637 | 528 | 4.66× |
-| Github Events Small (minified) | 10,402 | 5,376 | 7,614 | 1.37× |
-| Google Maps Response Small (minified) | 12,123 | 4,227 | 9,029 | 1.34× |
-| Github Events Small (prettified) | 13,817 | 4,497 | 524 | 3.07× |
-| Google Maps Response Small (prettified) | 26,139 | 6,749 | 522 | 3.87× |
-| Instruments Small (minified) | 16,020 | 4,587 | 11,760 | 1.36× |
-| Instruments Small (prettified) | 28,498 | 3,867 | 523 | 7.37× |
-| Marine IK Reverse Small (minified) | 1,585 | 1,281 | 1,985 | 0.80× |
-| Marine IK Reverse Small (prettified) | 7,056 | 3,700 | 546 | 1.91× |
-| Marine IK Small (minified) | 1,456 | 1,313 | 1,951 | 0.75× |
-| Marine IK Small (prettified) | 6,538 | 3,904 | 558 | 1.67× |
-| Random Small (minified) | 14,938 | 5,153 | 9,354 | 1.60× |
-| Random Small (prettified) | 23,755 | 5,488 | 529 | 4.33× |
-| Twitter Small (minified) | 9,904 | 6,620 | 8,007 | 1.24× |
-| Twitter Small (prettified) | 14,085 | 4,437 | 562 | 3.17× |
+| Bool | 4,048 | 673 | 3,271 | 1.24× |
+| Double | 966 | 703 | 933 | 1.04× |
+| Int64 | 2,958 | 1,034 | 2,854 | 1.04× |
+| String | 5,393 | 2,778 | 4,384 | 1.23× |
+| Uint64 | 3,050 | 956 | 2,964 | 1.03× |
+| Apache Builds (minified) | 16,216 | 9,292 | 13,776 | 1.18× |
+| Canada (minified) | 1,689 | 1,516 | 1,578 | 1.07× |
+| Apache Builds (prettified) | 18,512 | 8,078 | 600 | 2.29× |
+| Canada (prettified) | 4,926 | 3,923 | 433 | 1.26× |
+| CitmCatalog (minified) | 12,002 | 7,098 | 11,928 | 1.01× |
+| CitmCatalog (prettified) | 19,744 | 7,902 | 553 | 2.50× |
+| Discord (minified) | 13,986 | 7,184 | 13,398 | 1.04× |
+| Discord (prettified) | 18,470 | 7,099 | 515 | 2.60× |
+| Github Events (minified) | 13,899 | 8,624 | 11,587 | 1.20× |
+| Google Maps Response (minified) | 13,686 | 4,930 | 10,383 | 1.32× |
+| Github Events (prettified) | 16,589 | 5,875 | 622 | 2.82× |
+| Google Maps Response (prettified) | 21,062 | 7,565 | 533 | 2.78× |
+| Instruments (minified) | 18,836 | 6,502 | 15,791 | 1.19× |
+| Instruments (prettified) | 25,544 | 6,292 | 455 | 4.06× |
+| Marine IK Reverse (minified) | 1,804 | 976 | 1,343 | 1.34× |
+| Marine IK Reverse (prettified) | 8,456 | 4,018 | 327 | 2.10× |
+| Marine IK (minified) | 1,801 | 1,004 | 1,328 | 1.36× |
+| Marine IK (prettified) | 8,370 | 4,088 | 369 | 2.05× |
+| Random (minified) | 14,592 | 5,184 | 11,929 | 1.22× |
+| Random (prettified) | 17,487 | 5,722 | 527 | 3.06× |
+| Twitter (minified) | 15,910 | 9,039 | 12,706 | 1.25× |
+| Twitter (prettified) | 19,013 | 6,547 | 519 | 2.90× |
+| Apache Builds Small (minified) | 11,591 | 5,259 | 8,252 | 1.40× |
+| Canada Small (minified) | 1,800 | 1,678 | 1,769 | 1.02× |
+| Apache Builds Small (prettified) | 16,115 | 4,636 | 520 | 3.48× |
+| Canada Small (prettified) | 5,471 | 4,045 | 470 | 1.35× |
+| CitmCatalog Small (minified) | 8,284 | 4,068 | 7,945 | 1.04× |
+| CitmCatalog Small (prettified) | 16,965 | 3,368 | 491 | 5.04× |
+| Discord Small (minified) | 11,576 | 4,931 | 8,855 | 1.31× |
+| Discord Small (prettified) | 16,589 | 3,960 | 488 | 4.19× |
+| Github Events Small (minified) | 10,092 | 5,835 | 7,443 | 1.36× |
+| Google Maps Response Small (minified) | 12,166 | 4,187 | 9,113 | 1.33× |
+| Github Events Small (prettified) | 13,981 | 4,446 | 514 | 3.14× |
+| Google Maps Response Small (prettified) | 27,524 | 7,197 | 513 | 3.82× |
+| Instruments Small (minified) | 15,001 | 4,710 | 11,901 | 1.26× |
+| Instruments Small (prettified) | 27,091 | 3,798 | 503 | 7.13× |
+| Marine IK Reverse Small (minified) | 2,306 | 1,285 | 1,946 | 1.18× |
+| Marine IK Reverse Small (prettified) | 10,222 | 3,767 | 536 | 2.71× |
+| Marine IK Small (minified) | 2,533 | 1,318 | 1,916 | 1.32× |
+| Marine IK Small (prettified) | 10,322 | 3,858 | 546 | 2.68× |
+| Random Small (minified) | 14,232 | 4,846 | 9,294 | 1.53× |
+| Random Small (prettified) | 25,454 | 5,391 | 525 | 4.72× |
+| Twitter Small (minified) | 9,921 | 5,987 | 8,134 | 1.22× |
+| Twitter Small (prettified) | 13,460 | 4,048 | 522 | 3.32× |
 
 | Reformatting test | Jsonifier | Glaze | simdjson (ondemand) | Lead |
 | --- | --- | --- | --- | --- |
-| Minify | 10,329 | 2,535 | 9,371 | 1.10× |
-| Prettify | 4,245 | 3,225 | 2,490 | 1.32× |
+| Minify | 12,949 | 2,452 | 9,500 | 1.36× |
+| Prettify | 4,382 | 3,171 | 2,460 | 1.38× |
 
 #### macOS / GCC 16.2 (Apple M2 Pro, NEON)
 
 | Test | Jsonifier | Glaze | simdjson (reflection) | Lead |
 | --- | --- | --- | --- | --- |
-| Bool | 2,745 (n/c) | 706 | 2,441 | 1.12× |
-| Double | 849 | 582 | 1,004 | 0.85× |
-| Int64 | 2,142 | 1,141 | 2,507 | 0.85× |
-| String | 6,520 | 2,576 | 5,613 | 1.16× |
-| Uint64 | 2,808 | 1,093 | 2,797 | 1.00× |
-| Apache Builds (minified) | 13,258 | 5,842 | 10,556 | 1.26× |
-| Canada (minified) | 2,394 | 1,884 | 2,150 | 1.11× |
-| Apache Builds (prettified) | 14,473 | 5,324 | 392 | 2.72× |
-| Canada (prettified) | 5,791 | 4,121 | 304 | 1.41× |
-| CitmCatalog (minified) | 8,840 | 2,357 | 8,950 | 0.99× |
-| CitmCatalog (prettified) | 18,502 | 3,484 (n/c) | 276 | 5.31× |
-| Discord (minified) | 12,218 | 3,072 | 10,509 | 1.16× |
-| Discord (prettified) | 14,006 | 2,797 | 344 | 5.01× |
-| Github Events (minified) | 13,192 | 4,028 | 11,715 | 1.13× |
-| Google Maps Response (minified) | 10,308 | 2,012 | 9,323 | 1.11× |
-| Github Events (prettified) | 15,378 | 3,979 | 397 (n/c) | 3.86× |
-| Google Maps Response (prettified) | 21,108 | 3,317 | 340 | 6.36× |
-| Instruments (minified) | 13,982 | 2,260 | 9,678 | 1.44× |
-| Instruments (prettified) | 20,990 | 2,677 | 321 | 7.84× |
-| Marine IK Reverse (minified) | 1,220 | 818 | 1,306 | 0.93× |
-| Marine IK Reverse (prettified) | 6,339 | 2,970 | 289 | 2.13× |
-| Marine IK (minified) | 1,202 (n/c) | 756 | 1,083 | 1.11× |
-| Marine IK (prettified) | 6,637 | 3,065 | 326 | 2.17× |
-| Random (minified) | 12,379 | 2,287 | 8,776 | 1.41× |
-| Random (prettified) | 18,581 | 2,967 | 357 | 6.26× |
-| Twitter (minified) | 14,978 | 4,528 | 12,237 | 1.22× |
-| Twitter (prettified) | 16,878 | 4,642 | 437 | 3.64× |
-| Apache Builds Small (minified) | 9,451 | 3,126 | 7,759 | 1.22× |
-| Canada Small (minified) | 2,386 | 1,987 | 2,143 | 1.11× |
-| Apache Builds Small (prettified) | 11,594 | 4,611 | 374 | 2.51× |
-| Canada Small (prettified) | 6,730 | 3,682 | 337 | 1.83× |
-| CitmCatalog Small (minified) | 8,581 | 2,177 | 9,475 | 0.91× |
-| CitmCatalog Small (prettified) | 17,988 | 2,879 | 344 | 6.25× |
-| Discord Small (minified) | 12,814 | 2,956 | 10,285 | 1.25× |
-| Discord Small (prettified) | 14,122 | 2,369 | 359 | 5.96× |
-| Github Events Small (minified) | 14,170 | 3,734 | 12,072 | 1.17× |
-| Google Maps Response Small (minified) | 10,177 | 1,978 | 9,073 | 1.12× |
-| Github Events Small (prettified) | 14,584 (n/c) | 3,403 | 401 | 4.29× |
-| Google Maps Response Small (prettified) | 21,089 | 3,176 | 334 | 6.64× |
-| Instruments Small (minified) | 14,378 | 2,258 | 9,629 | 1.49× |
-| Instruments Small (prettified) | 22,510 | 2,607 | 345 | 8.63× |
-| Marine IK Reverse Small (minified) | 2,134 | 1,154 | 2,113 | 1.01× |
-| Marine IK Reverse Small (prettified) | 9,524 | 3,775 | 324 | 2.52× |
-| Marine IK Small (minified) | 2,155 | 1,165 | 2,120 | 1.02× |
-| Marine IK Small (prettified) | 9,848 | 3,802 | 290 | 2.59× |
-| Random Small (minified) | 11,021 | 2,152 | 7,641 | 1.44× |
-| Random Small (prettified) | 14,809 | 2,723 | 282 | 5.44× |
-| Twitter Small (minified) | 13,278 | 3,335 | 10,408 | 1.28× |
-| Twitter Small (prettified) | 14,328 | 4,046 | 424 | 3.54× |
+| Bool | 3,715 | 821 | 2,416 | 1.54× |
+| Double | 1,051 | 654 | 1,020 | 1.03× |
+| Int64 | 2,128 | 882 | 1,944 | 1.09× |
+| String | 5,581 | 2,484 | 5,595 | 1.00× |
+| Uint64 | 2,568 | 980 | 2,749 | 0.93× |
+| Apache Builds (minified) | 10,819 | 5,695 | 9,735 | 1.11× |
+| Canada (minified) | 1,640 | 1,813 | 2,150 | 0.76× |
+| Apache Builds (prettified) | 12,966 | 4,835 | 316 | 2.68× |
+| Canada (prettified) | 4,862 | 3,780 | 306 | 1.29× |
+| CitmCatalog (minified) | 8,460 | 2,158 | 8,505 | 0.99× |
+| CitmCatalog (prettified) | 17,876 | 3,822 | 284 (n/c) | 4.68× |
+| Discord (minified) | 10,895 | 2,909 | 10,413 | 1.05× |
+| Discord (prettified) | 14,606 | 2,663 | 282 | 5.49× |
+| Github Events (minified) | 15,075 | 4,345 | 12,254 | 1.23× |
+| Google Maps Response (minified) | 9,566 | 1,860 | 8,575 | 1.12× |
+| Github Events (prettified) | 15,853 | 3,855 | 401 | 4.11× |
+| Google Maps Response (prettified) | 18,718 | 2,790 | 273 | 6.71× |
+| Instruments (minified) | 10,777 | 2,051 | 9,715 | 1.11× |
+| Instruments (prettified) | 17,318 | 2,349 | 316 | 7.37× |
+| Marine IK Reverse (minified) | 1,711 | 876 | 1,216 | 1.41× |
+| Marine IK Reverse (prettified) | 7,544 | 3,045 | 287 | 2.48× |
+| Marine IK (minified) | 1,792 | 934 | 1,322 | 1.36× |
+| Marine IK (prettified) | 8,302 | 3,251 | 298 (n/c) | 2.55× |
+| Random (minified) | 9,921 | 2,374 | 8,009 | 1.24× |
+| Random (prettified) | 17,771 | 2,825 | 353 | 6.29× |
+| Twitter (minified) | 15,287 | 4,516 | 10,876 | 1.41× |
+| Twitter (prettified) | 16,170 | 3,769 | 381 | 4.29× |
+| Apache Builds Small (minified) | 9,369 | 2,659 | 6,387 | 1.47× |
+| Canada Small (minified) | 1,909 | 1,986 | 2,137 | 0.89× |
+| Apache Builds Small (prettified) | 11,643 | 3,992 | 299 | 2.92× |
+| Canada Small (prettified) | 4,721 | 3,523 | 284 | 1.34× |
+| CitmCatalog Small (minified) | 8,822 | 2,000 | 8,576 | 1.03× |
+| CitmCatalog Small (prettified) | 16,144 | 2,610 | 301 | 6.18× |
+| Discord Small (minified) | 11,290 | 2,739 | 8,819 | 1.28× |
+| Discord Small (prettified) | 13,763 | 2,458 | 301 | 5.60× |
+| Github Events Small (minified) | 13,764 | 3,756 | 11,344 | 1.21× |
+| Google Maps Response Small (minified) | 9,950 | 1,997 | 9,072 | 1.10× |
+| Github Events Small (prettified) | 11,884 | 2,650 | 363 | 4.48× |
+| Google Maps Response Small (prettified) | 18,609 | 2,924 | 280 | 6.36× |
+| Instruments Small (minified) | 13,985 | 2,181 | 9,087 | 1.54× |
+| Instruments Small (prettified) | 15,643 | 2,085 | 325 | 7.50× |
+| Marine IK Reverse Small (minified) | 2,890 | 1,159 | 2,110 | 1.37× |
+| Marine IK Reverse Small (prettified) | 11,884 | 3,437 | 266 | 3.46× |
+| Marine IK Small (minified) | 2,311 | 1,105 | 1,965 | 1.18× |
+| Marine IK Small (prettified) | 12,812 | 3,052 | 254 | 4.20× |
+| Random Small (minified) | 11,288 | 2,068 | 8,560 | 1.32× |
+| Random Small (prettified) | 14,928 | 2,390 | 303 | 6.25× |
+| Twitter Small (minified) | 11,910 | 3,947 | 9,547 | 1.25× |
+| Twitter Small (prettified) | 15,313 | 3,639 | 423 | 4.21× |
 
 | Reformatting test | Jsonifier | Glaze | simdjson (ondemand) | Lead |
 | --- | --- | --- | --- | --- |
-| Minify | 6,475 | 1,287 | 7,624 | 0.85× |
-| Prettify | 3,221 | 2,469 | 1,659 | 1.30× |
+| Minify | 7,342 | 1,715 | 6,717 | 1.09× |
+| Prettify | 3,055 | 2,385 | 1,640 | 1.28× |
 
 #### macOS / Clang 23.1 (Apple M2 Pro, NEON)
 
 | Test | Jsonifier | Glaze | Lead |
 | --- | --- | --- | --- |
-| Bool | 1,267 | 754 | 1.68× |
-| Double | 953 | 702 | 1.36× |
-| Int64 | 1,546 | 797 | 1.94× |
-| String | 3,524 | 2,050 | 1.72× |
-| Uint64 | 1,419 | 829 | 1.71× |
-| Apache Builds (minified) | 11,820 | 4,057 | 2.91× |
-| Canada (minified) | 2,957 | 1,981 | 1.49× |
-| Apache Builds (prettified) | 12,247 | 3,975 | 3.08× |
-| Canada (prettified) | 7,390 | 4,036 | 1.83× |
-| CitmCatalog (minified) | 9,526 | 2,353 | 4.05× |
-| CitmCatalog (prettified) | 14,695 | 4,935 | 2.98× |
-| Discord (minified) | 12,362 | 3,922 | 3.15× |
-| Discord (prettified) | 12,967 | 3,450 | 3.76× |
-| Github Events (minified) | 15,145 | 6,016 | 2.52× |
-| Google Maps Response (minified) | 9,354 | 2,631 | 3.56× |
-| Github Events (prettified) | 14,779 | 5,244 | 2.82× |
-| Google Maps Response (prettified) | 13,476 | 4,394 | 3.07× |
-| Instruments (minified) | 12,127 | 2,547 | 4.76× |
-| Instruments (prettified) | 15,325 | 3,672 | 4.17× |
-| Marine IK Reverse (minified) | 1,422 | 840 | 1.69× |
-| Marine IK Reverse (prettified) | 5,735 | 3,279 | 1.75× |
-| Marine IK (minified) | 1,482 | 824 | 1.80× |
-| Marine IK (prettified) | 5,287 (n/c) | 3,203 | 1.65× |
-| Random (minified) | 8,374 | 2,970 | 2.82× |
-| Random (prettified) | 10,236 | 2,803 | 3.65× |
-| Twitter (minified) | 14,192 | 5,029 | 2.82× |
-| Twitter (prettified) | 15,122 | 4,803 | 3.15× |
-| Apache Builds Small (minified) | 7,484 (n/c) | 3,523 | 2.12× |
-| Canada Small (minified) | 2,295 | 1,451 | 1.58× |
-| Apache Builds Small (prettified) | 8,918 | 3,638 | 2.45× |
-| Canada Small (prettified) | 7,193 | 3,906 | 1.84× |
-| CitmCatalog Small (minified) | 9,308 | 2,182 | 4.27× |
-| CitmCatalog Small (prettified) | 12,970 | 3,254 | 3.99× |
-| Discord Small (minified) | 11,923 | 4,010 | 2.97× |
-| Discord Small (prettified) | 12,472 | 3,596 | 3.47× |
-| Github Events Small (minified) | 12,367 | 4,874 | 2.54× |
-| Google Maps Response Small (minified) | 9,135 | 2,517 | 3.63× |
-| Github Events Small (prettified) | 14,128 | 4,401 | 3.21× |
-| Google Maps Response Small (prettified) | 14,449 | 4,333 | 3.33× |
-| Instruments Small (minified) | 12,052 | 2,349 | 5.13× |
-| Instruments Small (prettified) | 12,600 | 3,730 | 3.38× |
-| Marine IK Reverse Small (minified) | 2,280 | 1,169 | 1.95× |
-| Marine IK Reverse Small (prettified) | 6,040 | 3,940 | 1.53× |
-| Marine IK Small (minified) | 2,245 | 1,166 | 1.92× |
-| Marine IK Small (prettified) | 6,100 | 3,941 | 1.55× |
-| Random Small (minified) | 11,106 | 3,404 | 3.26× |
-| Random Small (prettified) | 13,482 | 3,906 | 3.45× |
-| Twitter Small (minified) | 12,274 | 4,480 | 2.74× |
-| Twitter Small (prettified) | 12,467 | 4,423 | 2.82× |
+| Bool | 2,904 | 704 | 4.13× |
+| Double | 902 | 655 | 1.38× |
+| Int64 | 1,167 | 789 | 1.48× |
+| String | 3,216 | 1,924 | 1.67× |
+| Uint64 | 1,339 | 746 | 1.79× |
+| Apache Builds (minified) | 10,461 | 3,646 | 2.87× |
+| Canada (minified) | 1,424 | 1,619 | 0.88× |
+| Apache Builds (prettified) | 9,857 | 3,378 | 2.92× |
+| Canada (prettified) | 3,816 | 3,264 | 1.17× |
+| CitmCatalog (minified) | 5,374 | 1,829 | 2.94× |
+| CitmCatalog (prettified) | 10,027 | 3,788 | 2.65× |
+| Discord (minified) | 10,625 | 3,001 | 3.54× |
+| Discord (prettified) | 11,062 | 2,764 | 4.00× |
+| Github Events (minified) | 10,993 | 5,223 | 2.10× |
+| Google Maps Response (minified) | 8,630 | 2,129 | 4.05× |
+| Github Events (prettified) | 13,173 | 4,588 | 2.87× |
+| Google Maps Response (prettified) | 11,174 | 3,681 | 3.04× |
+| Instruments (minified) | 10,874 | 2,286 | 4.76× |
+| Instruments (prettified) | 14,177 | 3,195 | 4.44× |
+| Marine IK Reverse (minified) | 1,491 | 780 | 1.91× |
+| Marine IK Reverse (prettified) | 4,508 | 2,625 | 1.72× |
+| Marine IK (minified) | 1,353 | 705 | 1.92× |
+| Marine IK (prettified) | 4,446 (n/c) | 2,662 | 1.67× |
+| Random (minified) | 10,395 | 2,808 | 3.70× |
+| Random (prettified) | 13,190 | 3,614 | 3.65× |
+| Twitter (minified) | 13,588 | 5,044 | 2.69× |
+| Twitter (prettified) | 14,271 | 4,798 | 2.97× |
+| Apache Builds Small (minified) | 8,808 | 3,918 | 2.25× |
+| Canada Small (minified) | 1,962 | 1,725 | 1.14× |
+| Apache Builds Small (prettified) | 10,093 | 3,723 | 2.71× |
+| Canada Small (prettified) | 5,381 | 3,904 | 1.38× |
+| CitmCatalog Small (minified) | 7,388 | 2,190 | 3.37× |
+| CitmCatalog Small (prettified) | 10,521 | 3,267 | 3.22× |
+| Discord Small (minified) | 11,456 | 3,825 | 2.99× |
+| Discord Small (prettified) | 12,874 | 3,589 | 3.59× |
+| Github Events Small (minified) | 12,060 | 4,894 | 2.46× |
+| Google Maps Response Small (minified) | 9,047 | 2,613 | 3.46× |
+| Github Events Small (prettified) | 13,824 | 4,404 | 3.14× |
+| Google Maps Response Small (prettified) | 13,339 | 4,325 | 3.08× |
+| Instruments Small (minified) | 12,094 | 2,354 | 5.14× |
+| Instruments Small (prettified) | 16,399 | 3,725 | 4.40× |
+| Marine IK Reverse Small (minified) | 2,927 | 1,031 | 2.84× |
+| Marine IK Reverse Small (prettified) | 6,489 | 3,896 | 1.67× |
+| Marine IK Small (minified) | 2,786 | 953 | 2.92× |
+| Marine IK Small (prettified) | 6,609 | 3,931 | 1.68× |
+| Random Small (minified) | 9,688 | 3,393 | 2.86× |
+| Random Small (prettified) | 13,450 | 3,886 | 3.46× |
+| Twitter Small (minified) | 11,988 | 4,584 | 2.61× |
+| Twitter Small (prettified) | 11,751 | 4,037 | 2.91× |
 
 | Reformatting test | Jsonifier | Glaze | simdjson (ondemand) | Lead |
 | --- | --- | --- | --- | --- |
-| Minify | 7,373 | 1,745 | 7,597 | 0.97× |
-| Prettify | 3,411 | 2,517 | 1,642 | 1.36× |
+| Minify | 7,865 | 1,740 | 7,617 | 1.03× |
+| Prettify | 3,348 | 2,520 | 1,636 | 1.33× |
 
 ### Losses and ties
 
-The ten freshly allocated losses:
+The eight freshly allocated losses:
 
-- **Twitter (minified), Windows / MSVC.** Glaze runs 5,330 vs Jsonifier's 4,212 MB/s (0.79×). Reused, Jsonifier wins by 2.57× (15,185 vs 5,902).
-- **Prettify, Windows / MSVC.** Glaze runs 2,692 vs 2,592 MB/s (0.96×), with simdjson On Demand at 1,480. All three converged. Reused, Jsonifier wins by 1.38× (3,484 vs 2,519).
-- **Minify, macOS / GCC.** simdjson On Demand runs 6,734 vs 6,636 MB/s (0.99×), with Glaze at 1,712. It also wins reused, 7,624 vs 6,475 MB/s (0.85×).
-- **Minify, macOS / Clang.** simdjson On Demand runs 7,599 vs 7,336 MB/s (0.97×), with Glaze at 1,745. It also wins reused, 7,597 vs 7,373 MB/s (0.97×).
-- **Uint64, Linux / GCC.** The reflection writer runs 343 vs 339 MB/s (0.99×), with Glaze at 297. Reused, Jsonifier wins by 1.04× (3,158 vs 3,035).
-- **CitmCatalog (minified), Linux / GCC.** The reflection writer runs 12,476 vs 11,752 MB/s (0.94×), with Glaze at 6,292. It also wins reused, 12,537 vs 11,834 MB/s (0.94×).
-- **Marine IK Reverse Small (minified), Linux / GCC.** The reflection writer runs 1,947 vs 1,496 MB/s (0.77×), with Glaze at 1,215. It also wins reused, 1,985 vs 1,585 MB/s (0.80×).
-- **Marine IK Small (minified), Linux / GCC.** The reflection writer runs 1,920 vs 1,436 MB/s (0.75×), with Glaze at 1,227. It also wins reused, 1,951 vs 1,456 MB/s (0.75×).
-- **Double, macOS / GCC.** The reflection writer runs 304 vs 290 MB/s (0.95×), with Glaze at 161, and with the same 1,997 bytes it is faster per call as well (6,267 vs 6,571 ns). It also wins reused, 1,004 vs 849 MB/s (0.85×).
-- **Marine IK Small (minified), macOS / GCC.** The reflection writer runs 2,080 vs 1,830 MB/s (0.88×), with Glaze at 1,067. Reused, Jsonifier wins, 2,155 vs 2,120 MB/s.
+- **Twitter (minified), Windows / MSVC.** Glaze runs 4,798 vs Jsonifier's 3,878 MB/s (0.81×). Reused, Jsonifier wins by 2.40× (14,241 vs 5,929).
+- **Prettify, Windows / MSVC.** Glaze runs 2,805 vs 2,319 MB/s (0.83×), with simdjson On Demand at 1,473. All three converged. Reused, Jsonifier wins by 1.34× (3,728 vs 2,783).
+- **Canada (minified), macOS / Clang.** Glaze runs 1,541 vs 1,416 MB/s (0.92×). It also wins reused, 1,619 vs 1,424 MB/s (0.88×).
+- **Minify, macOS / Clang.** simdjson On Demand runs 7,566 vs 6,981 MB/s (0.92×), with Glaze at 1,734. Reused, Jsonifier wins by 1.03× (7,865 vs 7,617).
+- **String, macOS / GCC.** The reflection writer runs 764 vs 731 MB/s (0.96×), with Glaze at 524. Reused, the two tie (5,595 vs 5,581 MB/s).
+- **Canada (minified), macOS / GCC.** The reflection writer runs 1,801 (n/c) vs 1,601 MB/s (0.89×), with Glaze at 1,441. It also wins reused, 2,150 vs 1,640 MB/s (0.76×), where Glaze's 1,813 is ahead of Jsonifier as well.
+- **CitmCatalog (minified), macOS / GCC.** The reflection writer runs 8,697 vs 8,387 MB/s (0.96×), with Glaze at 1,893. It also wins reused, 8,505 vs 8,460 MB/s (0.99×).
+- **Canada Small (minified), macOS / GCC.** The reflection writer runs 2,143 vs 1,773 MB/s (0.83×), with Glaze at 1,646. It also wins reused, 2,137 vs 1,909 MB/s (0.89×), with Glaze's 1,986 ahead of Jsonifier as well.
 
-The one freshly allocated tie is minified Github Events Small on macOS / GCC, against the reflection writer: 11,419 vs 10,401 MB/s, with RSEs of 4.4% and 3.0%. Reused, it becomes a win (14,170 vs 12,072 MB/s).
+The three freshly allocated ties are all on macOS / GCC against the reflection writer: minified Google Maps Response (8,816 n/c vs 8,689 MB/s, RSEs 1.0% and 1.0%), minified CitmCatalog Small (8,066 vs 7,836 MB/s, RSEs 2.4% and 1.8%) and minified Github Events Small (9,798 vs 9,314 MB/s, RSEs 2.9% and 2.8%). Reused, Google Maps Response and Github Events Small become wins and CitmCatalog Small stays tied (8,822 vs 8,576 MB/s).
 
-Five reused non-wins have no freshly allocated counterpart, all on macOS / GCC against the reflection writer. Int64 wins freshly allocated by 1.06× (247 vs 233 MB/s) and loses reused (2,507 vs 2,142 MB/s). Minified CitmCatalog (8,774 vs 7,811), Marine IK Reverse (1,264 vs 1,202) and CitmCatalog Small (8,943 vs 6,773) win freshly allocated and lose reused. Uint64 wins freshly allocated (285 vs 282 MB/s) and ties reused (2,808 vs 2,797 MB/s).
+One reused non-win has no freshly allocated counterpart: Uint64 on macOS / GCC wins freshly allocated by 3.33× (789 vs 237 MB/s) and ties the reflection writer reused (2,568 vs 2,749 MB/s, RSEs 2.2% and 4.7%).
 
-Freshly allocated, the reflection writer takes one full-size document, minified CitmCatalog on Linux / GCC; reused it takes that one plus minified CitmCatalog and Marine IK Reverse on macOS / GCC. Every other full-size document is ahead of it. Freshly allocated, minified documents lead it by up to 1.57× and prettified documents by 14–58×; reused, by up to 1.44× and 14–67×. On the Small documents Jsonifier beats the reflection writer on 40 of the 44 tests freshly allocated, with 1 tie and 3 losses, and on 41 reused, with no ties and 3 losses. Minified Marine IK Small and Marine IK Reverse Small on Linux / GCC lose in both runs. Why the reflection writer edges ahead on these has not been profiled.
+Freshly allocated, the reflection writer takes two full-size documents, minified Canada and CitmCatalog on macOS / GCC, and ties a third there, minified Google Maps Response; reused it takes the same two. Every other full-size document is ahead of it. Freshly allocated, minified documents lead it by up to 1.68× and prettified documents by 11–56×; reused, by up to 1.41× and 11–69×. On the Small documents Jsonifier beats the reflection writer on 41 of the 44 tests freshly allocated, with 2 ties and 1 loss, and on 42 reused, with 1 tie and 1 loss. Minified Canada Small on macOS / GCC loses in both runs, and Linux / GCC wins all 22 Small tests in both runs. Why the reflection writer edges ahead on these has not been profiled.
 
-**Reformatting.** Jsonifier wins Minify on the three x86 builds in both runs, by 1.11–1.22× freshly allocated and 1.10–1.22× reused over simdjson On Demand, the next-fastest library on Minify everywhere; on macOS On Demand wins it (0.99× and 0.97× freshly allocated, 0.85× and 0.97× reused). It wins Prettify on all five reused, by 1.15–1.38×, and on four of five freshly allocated, by 1.12–1.34×; the exception is Windows / MSVC, where Glaze runs 2,692 vs 2,592 MB/s (0.96×). Glaze is the next-fastest library on Prettify in every case.
+**Reformatting.** Jsonifier wins Minify on the three x86 builds in both runs, by 1.36–1.50× freshly allocated and 1.36–1.43× reused over simdjson On Demand, the next-fastest library on Minify everywhere. On macOS it wins three of the four: macOS / GCC by 1.01× freshly allocated and 1.09× reused, and macOS / Clang by 1.03× reused, while freshly allocated on macOS / Clang On Demand runs 7,566 vs 6,981 MB/s (0.92×). It wins Prettify on all five reused, by 1.28–1.38×, and on four of five freshly allocated, by 1.31–1.44×; the exception is Windows / MSVC, where Glaze runs 2,805 vs 2,319 MB/s (0.83×). Glaze is the next-fastest library on Prettify in every case.
 
 ## AVX-512 builds
 
 The results above come from AVX2 and NEON builds. The same 51 write tests also ran on three AVX-512 builds, Linux / Clang, Linux / GCC and Windows / MSVC, on cloud-hosted CI runners with an AMD EPYC 9V45 (Zen 5) processor. As on AVX2, simdjson's reflection writer runs only on the Linux / GCC build.
 
-Freshly allocated, Jsonifier was fastest in 149 of the 153 write tests, tied 2 and lost 2. The two losses are the same two that it loses on the AVX2 Windows / MSVC build: minified Twitter (Glaze 4,792 vs 3,571 MB/s, 0.75×) and Prettify (Glaze 2,926 vs 2,429 MB/s, 0.83×, with simdjson On Demand at 1,373). The two ties are against the reflection writer on Linux / GCC: Int64 (333 vs 333 MB/s) and minified CitmCatalog (9,513 vs 9,490 MB/s). Reused, it was fastest in 150 and lost 3: Minify on Linux / Clang to simdjson On Demand (24,702 vs 22,840 MB/s, 0.92×), and Int64 (2,433 vs 2,176 MB/s, 0.89×) and Uint64 (2,222 vs 2,139 MB/s, 0.96×) on Linux / GCC to the reflection writer. Both Glaze losses become wins reused: minified Twitter by 2.53× (13,602 vs 5,367 MB/s) and Prettify by 1.56× (4,523 vs 2,908). Windows / MSVC wins all 51 tests reused. Freshly allocated, prettified full-size documents lead Glaze by 1.44–8.95× and prettified Small documents by 1.44–6.31×; reused, by 1.34–8.49× and 1.38–6.32×. On Linux / GCC, freshly allocated prettified documents lead the reflection writer by 12.91–63.13× full-size and 11.70–48.70× Small. Minify leads Glaze by 8.00× on Linux / Clang, 8.36× on Linux / GCC and 13.24× on Windows / MSVC freshly allocated, and simdjson On Demand, the next-fastest library on Minify, by 1.05×, 1.21× and 1.09×.
+Freshly allocated, Jsonifier was fastest in 149 of the 153 write tests, tied 1 and lost 3. Two losses are the same two that it loses on the AVX2 Windows / MSVC build: minified Twitter (Glaze 5,046 vs 3,578 MB/s, 0.71×) and Prettify (Glaze 2,918 vs 2,242 MB/s, 0.77×, with simdjson On Demand at 1,290). The third is minified CitmCatalog Small on Linux / GCC, to the reflection writer (7,239 vs 6,584 MB/s, 0.91×), and the tie is minified CitmCatalog on the same build (9,196 vs 9,158 MB/s). Reused, it was fastest in 151, tied 1 and lost 1, the same two tests on Linux / GCC: CitmCatalog Small lost (8,847 vs 7,364 MB/s, 0.83×) and CitmCatalog tied (9,239 vs 9,204 MB/s). Both Glaze losses become wins reused: minified Twitter by 2.39× (12,752 vs 5,331 MB/s) and Prettify by 1.49× (4,283 vs 2,883). Linux / Clang wins all 51 tests in both runs, and Windows / MSVC all 51 reused. Freshly allocated, prettified full-size documents lead Glaze by 1.40–8.84× and prettified Small documents by 1.46–5.83×; reused, by 1.32–8.27× and 1.34–6.44×. On Linux / GCC, freshly allocated prettified documents lead the reflection writer by 10.78–67.12× full-size and 10.09–49.30× Small. Minify leads Glaze by 10.05× on Linux / Clang, 10.34× on Linux / GCC and 12.80× on Windows / MSVC freshly allocated, and simdjson On Demand, the next-fastest library on Minify, by 1.12×, 1.68× and 1.13×.
 
 ### AVX-512 method
 
-These results come from the Json-Performance branch `benchmarking-avx512-main`, with the same commits as above (Jsonifier [a1328b5](https://github.com/nihilai-collective/jsonifier/commit/a1328b5) [5], Glaze [283c9664](https://github.com/stephenberry/glaze/commit/283c9664) [6], simdjson [4ba1cb3ae](https://github.com/simdjson/simdjson/commit/4ba1cb3ae) [7], BenchmarkSuite [ff0f871](https://github.com/nihilai-collective/benchmarksuite/commit/ff0f871) [8]), run November 27, 2026. The tests, sampling, ranking and convergence limits (RSE under 5%, mean shift under 2.5%) are the same as for the x86 builds above.
+These results come from the Json-Performance branch `benchmarking-avx512-main`, with the same commits as above (Jsonifier [b2e57bf](https://github.com/nihilai-collective/jsonifier/commit/b2e57bf) [5], Glaze [283c9664](https://github.com/stephenberry/glaze/commit/283c9664) [6], simdjson [6584ccc9c](https://github.com/simdjson/simdjson/commit/6584ccc9c) [7], BenchmarkSuite [23af44c](https://github.com/nihilai-collective/benchmarksuite/commit/23af44c) [8]), run November 30, 2026. The tests, sampling, ranking and convergence limits (RSE under 5%, mean shift under 2.5%) are the same as for the x86 builds above.
 
 | Build | CPU | OS | Jsonifier | Glaze (string escape / float write) | simdjson |
 | --- | --- | --- | --- | --- | --- |
@@ -890,371 +899,371 @@ Glaze uses AVX512BW for UTF-8 validation and structural skipping on these builds
 | --- | --- | --- | --- | --- |
 | Windows / MSVC 19.52 (EPYC 9V45, AVX-512) | 51 | 49 | 0 | 2 |
 | Linux / Clang 24.0 (EPYC 9V45, AVX-512) | 51 | 51 | 0 | 0 |
-| Linux / GCC 16.2 (EPYC 9V45, AVX-512) | 51 | 49 | 2 | 0 |
-| **Total** | **153** | **149** | **2** | **2** |
+| Linux / GCC 16.2 (EPYC 9V45, AVX-512) | 51 | 49 | 1 | 1 |
+| **Total** | **153** | **149** | **1** | **3** |
 
 ### Windows / MSVC 19.52 (EPYC 9V45, AVX-512)
 
 | Test | Jsonifier | Glaze | Lead |
 | --- | --- | --- | --- |
-| Bool | 847 | 85 | 10.01× |
-| Double | 465 | 135 | 3.44× |
-| Int64 | 584 | 122 | 4.79× |
-| String | 490 | 402 | 1.22× |
-| Uint64 | 608 | 121 | 5.02× |
-| Apache Builds (minified) | 11,465 | 4,502 | 2.55× |
-| Canada (minified) | 1,285 | 688 | 1.87× |
-| Apache Builds (prettified) | 10,346 | 3,855 | 2.68× |
-| Canada (prettified) | 2,768 | 1,041 | 2.66× |
-| CitmCatalog (minified) | 8,763 | 3,185 | 2.75× |
-| CitmCatalog (prettified) | 3,712 | 1,971 | 1.88× |
-| Discord (minified) | 10,721 | 2,937 | 3.65× |
-| Discord (prettified) | 10,980 | 3,115 | 3.52× |
-| Github Events (minified) | 10,778 | 4,482 | 2.40× |
-| Google Maps Response (minified) | 7,144 | 2,769 | 2.58× |
-| Github Events (prettified) | 10,296 | 4,264 | 2.41× |
-| Google Maps Response (prettified) | 11,144 | 3,904 | 2.85× |
-| Instruments (minified) | 14,629 | 2,948 | 4.96× |
-| Instruments (prettified) | 13,628 | 3,579 | 3.81× |
-| Marine IK Reverse (minified) | 979 | 484 | 2.02× |
-| Marine IK Reverse (prettified) | 2,854 | 1,463 | 1.95× |
-| Marine IK (minified) | 969 | 483 | 2.01× |
-| Marine IK (prettified) | 2,823 | 1,020 | 2.77× |
-| Random (minified) | 3,144 | 2,568 | 1.22× |
-| Random (prettified) | 3,421 | 1,994 | 1.72× |
-| Twitter (minified) | 3,571 | 4,792 | 0.75× |
-| Twitter (prettified) | 3,478 | 2,408 | 1.44× |
-| Apache Builds Small (minified) | 8,411 | 3,326 | 2.53× |
-| Canada Small (minified) | 1,677 | 886 | 1.89× |
-| Apache Builds Small (prettified) | 9,270 | 3,326 | 2.79× |
-| Canada Small (prettified) | 4,384 | 2,377 | 1.84× |
-| CitmCatalog Small (minified) | 7,963 | 2,315 | 3.44× |
-| CitmCatalog Small (prettified) | 7,720 | 3,671 | 2.10× |
-| Discord Small (minified) | 8,935 | 2,881 | 3.10× |
-| Discord Small (prettified) | 7,087 | 2,977 | 2.38× |
-| Github Events Small (minified) | 9,874 | 3,402 | 2.90× |
-| Google Maps Response Small (minified) | 7,191 | 2,670 | 2.69× |
-| Github Events Small (prettified) | 8,318 | 3,308 | 2.51× |
-| Google Maps Response Small (prettified) | 10,495 | 3,559 | 2.95× |
-| Instruments Small (minified) | 12,257 | 2,688 | 4.56× |
-| Instruments Small (prettified) | 10,571 | 3,418 | 3.09× |
-| Marine IK Reverse Small (minified) | 1,470 | 721 | 2.04× |
-| Marine IK Reverse Small (prettified) | 5,405 | 2,767 | 1.95× |
-| Marine IK Small (minified) | 1,436 | 723 | 1.99× |
-| Marine IK Small (prettified) | 5,159 | 2,834 | 1.82× |
-| Random Small (minified) | 8,817 | 2,761 | 3.19× |
-| Random Small (prettified) | 10,634 | 3,057 | 3.48× |
-| Twitter Small (minified) | 8,579 | 4,110 | 2.09× |
-| Twitter Small (prettified) | 7,189 | 3,335 | 2.16× |
+| Bool | 959 | 91 | 10.50× |
+| Double | 478 | 133 | 3.58× |
+| Int64 | 605 | 138 | 4.37× |
+| String | 525 | 424 | 1.24× |
+| Uint64 | 592 | 123 | 4.82× |
+| Apache Builds (minified) | 12,226 | 5,224 | 2.34× |
+| Canada (minified) | 1,094 | 679 | 1.61× |
+| Apache Builds (prettified) | 11,424 | 4,004 | 2.85× |
+| Canada (prettified) | 2,274 | 1,105 | 2.06× |
+| CitmCatalog (minified) | 5,380 | 2,874 | 1.87× |
+| CitmCatalog (prettified) | 3,254 | 1,977 | 1.65× |
+| Discord (minified) | 9,828 | 2,747 | 3.58× |
+| Discord (prettified) | 10,246 | 2,842 | 3.61× |
+| Github Events (minified) | 10,407 | 4,510 | 2.31× |
+| Google Maps Response (minified) | 6,504 | 2,417 | 2.69× |
+| Github Events (prettified) | 9,126 | 3,982 | 2.29× |
+| Google Maps Response (prettified) | 10,715 | 3,722 | 2.88× |
+| Instruments (minified) | 12,587 | 2,731 | 4.61× |
+| Instruments (prettified) | 12,025 | 3,196 | 3.76× |
+| Marine IK Reverse (minified) | 1,083 | 456 | 2.37× |
+| Marine IK Reverse (prettified) | 2,894 | 1,287 | 2.25× |
+| Marine IK (minified) | 1,141 | 455 (n/c) | 2.51× |
+| Marine IK (prettified) | 2,593 | 1,021 | 2.54× |
+| Random (minified) | 3,062 | 2,419 | 1.27× |
+| Random (prettified) | 3,422 | 1,837 | 1.86× |
+| Twitter (minified) | 3,578 | 5,046 | 0.71× |
+| Twitter (prettified) | 3,506 | 2,277 | 1.54× |
+| Apache Builds Small (minified) | 7,996 | 3,186 | 2.51× |
+| Canada Small (minified) | 785 | 779 | 1.01× |
+| Apache Builds Small (prettified) | 9,061 | 3,199 | 2.83× |
+| Canada Small (prettified) | 3,612 | 2,161 | 1.67× |
+| CitmCatalog Small (minified) | 4,729 | 2,096 | 2.26× |
+| CitmCatalog Small (prettified) | 5,288 | 3,345 | 1.58× |
+| Discord Small (minified) | 7,307 | 2,646 | 2.76× |
+| Discord Small (prettified) | 6,817 | 2,519 | 2.71× |
+| Github Events Small (minified) | 6,275 | 3,032 | 2.07× |
+| Google Maps Response Small (minified) | 6,315 | 2,282 | 2.77× |
+| Github Events Small (prettified) | 8,609 | 3,028 | 2.84× |
+| Google Maps Response Small (prettified) | 9,788 | 3,162 | 3.10× |
+| Instruments Small (minified) | 10,910 | 2,418 | 4.51× |
+| Instruments Small (prettified) | 9,402 | 2,927 | 3.21× |
+| Marine IK Reverse Small (minified) | 1,913 | 694 | 2.76× |
+| Marine IK Reverse Small (prettified) | 5,762 | 2,675 | 2.15× |
+| Marine IK Small (minified) | 1,850 | 651 | 2.84× |
+| Marine IK Small (prettified) | 5,975 | 2,592 | 2.31× |
+| Random Small (minified) | 7,883 | 2,644 | 2.98× |
+| Random Small (prettified) | 9,917 | 2,983 | 3.32× |
+| Twitter Small (minified) | 6,781 | 3,743 | 1.81× |
+| Twitter Small (prettified) | 6,654 | 3,382 | 1.97× |
 
 | Reformatting test | Jsonifier | Glaze | simdjson (ondemand) | Lead |
 | --- | --- | --- | --- | --- |
-| Minify | 22,082 | 1,668 | 20,311 | 1.09× |
-| Prettify | 2,429 | 2,926 | 1,373 | 0.83× |
+| Minify | 21,583 | 1,686 | 19,142 | 1.13× |
+| Prettify | 2,242 | 2,918 | 1,290 | 0.77× |
 
 ### Linux / Clang 24.0 (EPYC 9V45, AVX-512)
 
 | Test | Jsonifier | Glaze | Lead |
 | --- | --- | --- | --- |
-| Bool | 2,225 | 208 | 10.71× |
-| Double | 368 | 288 | 1.28× |
-| Int64 | 338 | 293 | 1.15× |
-| String | 1,653 | 926 | 1.79× |
-| Uint64 | 323 | 260 | 1.24× |
-| Apache Builds (minified) | 19,087 | 5,586 | 3.42× |
-| Canada (minified) | 2,039 | 1,032 | 1.98× |
-| Apache Builds (prettified) | 19,485 | 6,252 | 3.12× |
-| Canada (prettified) | 5,750 | 3,343 | 1.72× |
-| CitmCatalog (minified) | 10,411 | 3,743 | 2.78× |
-| CitmCatalog (prettified) | 17,255 | 5,385 | 3.20× |
-| Discord (minified) | 15,234 | 3,923 | 3.88× |
-| Discord (prettified) | 17,120 | 3,459 | 4.95× |
-| Github Events (minified) | 16,066 | 5,981 | 2.69× |
-| Google Maps Response (minified) | 12,199 | 3,136 | 3.89× |
-| Github Events (prettified) | 16,542 | 5,169 | 3.20× |
-| Google Maps Response (prettified) | 17,813 | 5,326 | 3.34× |
-| Instruments (minified) | 16,656 | 3,880 | 4.29× |
-| Instruments (prettified) | 21,538 | 4,119 | 5.23× |
-| Marine IK Reverse (minified) | 1,359 | 671 | 2.02× |
-| Marine IK Reverse (prettified) | 4,928 | 3,173 | 1.55× |
-| Marine IK (minified) | 1,430 | 628 | 2.28× |
-| Marine IK (prettified) | 5,034 | 3,361 | 1.50× |
-| Random (minified) | 13,260 | 2,971 | 4.46× |
-| Random (prettified) | 16,985 | 3,579 | 4.75× |
-| Twitter (minified) | 17,622 | 5,869 | 3.00× |
-| Twitter (prettified) | 16,004 | 4,734 | 3.38× |
-| Apache Builds Small (minified) | 11,594 | 4,007 | 2.89× |
-| Canada Small (minified) | 2,114 | 1,051 | 2.01× |
-| Apache Builds Small (prettified) | 13,150 | 4,425 | 2.97× |
-| Canada Small (prettified) | 5,791 | 3,428 | 1.69× |
-| CitmCatalog Small (minified) | 10,748 | 2,744 | 3.92× |
-| CitmCatalog Small (prettified) | 12,528 | 4,385 | 2.86× |
-| Discord Small (minified) | 12,190 | 3,893 | 3.13× |
-| Discord Small (prettified) | 14,154 | 3,528 | 4.01× |
-| Github Events Small (minified) | 14,934 | 4,622 | 3.23× |
-| Google Maps Response Small (minified) | 11,699 | 3,031 | 3.86× |
-| Github Events Small (prettified) | 15,624 | 4,456 | 3.51× |
-| Google Maps Response Small (prettified) | 17,753 | 5,339 | 3.32× |
-| Instruments Small (minified) | 15,052 | 3,963 | 3.80× |
-| Instruments Small (prettified) | 17,207 | 4,035 | 4.26× |
-| Marine IK Reverse Small (minified) | 1,887 | 855 | 2.21× |
-| Marine IK Reverse Small (prettified) | 6,038 | 3,834 | 1.57× |
-| Marine IK Small (minified) | 1,901 | 864 | 2.20× |
-| Marine IK Small (prettified) | 5,711 | 3,973 | 1.44× |
-| Random Small (minified) | 14,649 | 3,356 | 4.36× |
-| Random Small (prettified) | 19,059 | 4,138 | 4.61× |
-| Twitter Small (minified) | 13,212 | 5,311 | 2.49× |
-| Twitter Small (prettified) | 11,136 | 4,107 | 2.71× |
+| Bool | 2,075 | 197 | 10.53× |
+| Double | 362 | 269 | 1.34× |
+| Int64 | 307 | 282 | 1.09× |
+| String | 1,658 | 849 | 1.95× |
+| Uint64 | 295 | 242 | 1.22× |
+| Apache Builds (minified) | 17,542 | 5,150 | 3.41× |
+| Canada (minified) | 1,504 | 929 | 1.62× |
+| Apache Builds (prettified) | 17,549 | 5,809 | 3.02× |
+| Canada (prettified) | 4,431 | 3,172 | 1.40× |
+| CitmCatalog (minified) | 6,582 | 3,644 | 1.81× |
+| CitmCatalog (prettified) | 12,065 | 4,826 | 2.50× |
+| Discord (minified) | 14,327 | 3,620 | 3.96× |
+| Discord (prettified) | 16,888 | 3,201 | 5.28× |
+| Github Events (minified) | 13,937 | 5,462 | 2.55× |
+| Google Maps Response (minified) | 10,763 | 2,959 | 3.64× |
+| Github Events (prettified) | 14,524 | 4,811 | 3.02× |
+| Google Maps Response (prettified) | 16,897 | 4,956 | 3.41× |
+| Instruments (minified) | 15,538 | 3,537 | 4.39× |
+| Instruments (prettified) | 19,903 | 3,520 | 5.65× |
+| Marine IK Reverse (minified) | 1,676 | 585 | 2.86× |
+| Marine IK Reverse (prettified) | 5,649 | 2,916 | 1.94× |
+| Marine IK (minified) | 1,680 | 599 | 2.81× |
+| Marine IK (prettified) | 5,823 | 2,566 | 2.27× |
+| Random (minified) | 12,717 | 2,859 | 4.45× |
+| Random (prettified) | 16,604 | 3,481 | 4.77× |
+| Twitter (minified) | 15,271 | 5,394 | 2.83× |
+| Twitter (prettified) | 15,519 | 4,391 | 3.53× |
+| Apache Builds Small (minified) | 9,502 | 3,832 | 2.48× |
+| Canada Small (minified) | 1,605 | 979 | 1.64× |
+| Apache Builds Small (prettified) | 12,491 | 4,162 | 3.00× |
+| Canada Small (prettified) | 4,667 | 3,200 | 1.46× |
+| CitmCatalog Small (minified) | 7,146 | 2,801 | 2.55× |
+| CitmCatalog Small (prettified) | 9,120 | 3,817 | 2.39× |
+| Discord Small (minified) | 11,838 | 3,466 | 3.41× |
+| Discord Small (prettified) | 11,685 | 3,163 | 3.69× |
+| Github Events Small (minified) | 12,423 | 4,463 | 2.78× |
+| Google Maps Response Small (minified) | 10,630 | 2,652 | 4.01× |
+| Github Events Small (prettified) | 13,706 | 4,216 | 3.25× |
+| Google Maps Response Small (prettified) | 15,539 | 4,899 | 3.17× |
+| Instruments Small (minified) | 13,550 | 3,644 | 3.72× |
+| Instruments Small (prettified) | 16,355 | 3,510 | 4.66× |
+| Marine IK Reverse Small (minified) | 2,446 | 810 | 3.02× |
+| Marine IK Reverse Small (prettified) | 7,053 | 3,715 | 1.90× |
+| Marine IK Small (minified) | 2,442 | 818 | 2.98× |
+| Marine IK Small (prettified) | 6,744 | 3,713 | 1.82× |
+| Random Small (minified) | 13,064 | 3,171 | 4.12× |
+| Random Small (prettified) | 16,344 | 3,689 | 4.43× |
+| Twitter Small (minified) | 10,918 | 4,732 | 2.31× |
+| Twitter Small (prettified) | 9,500 | 3,887 | 2.44× |
 
 | Reformatting test | Jsonifier | Glaze | simdjson (ondemand) | Lead |
 | --- | --- | --- | --- | --- |
-| Minify | 22,473 | 2,810 | 21,415 | 1.05× |
-| Prettify | 5,910 | 3,861 | 2,510 | 1.53× |
+| Minify | 25,587 | 2,545 | 22,754 | 1.12× |
+| Prettify | 5,384 | 3,702 | 2,417 | 1.45× |
 
 ### Linux / GCC 16.2 (EPYC 9V45, AVX-512)
 
 | Test | Jsonifier | Glaze | simdjson (reflection) | Lead |
 | --- | --- | --- | --- | --- |
-| Bool | 1,984 | 194 | 254 | 7.82× |
-| Double | 364 | 272 | 305 | 1.19× |
-| Int64 | 333 | 309 | 333 | 1.00× |
-| String | 1,645 | 961 | 1,530 | 1.08× |
-| Uint64 | 318 | 285 | 313 | 1.02× |
-| Apache Builds (minified) | 20,824 | 5,869 | 14,580 | 1.43× |
-| Canada (minified) | 1,812 | 1,296 | 1,161 | 1.40× |
-| Apache Builds (prettified) | 26,629 | 6,257 | 603 | 4.26× |
-| Canada (prettified) | 5,618 | 3,009 | 435 | 1.87× |
-| CitmCatalog (minified) | 9,513 | 3,716 | 9,490 | 1.00× |
-| CitmCatalog (prettified) | 24,759 | 5,083 | 565 | 4.87× |
-| Discord (minified) | 15,198 | 5,382 | 13,216 | 1.15× |
-| Discord (prettified) | 24,647 | 4,974 | 529 | 4.95× |
-| Github Events (minified) | 12,716 | 6,637 | 10,336 | 1.23× |
-| Google Maps Response (minified) | 13,497 | 3,827 | 11,663 | 1.16× |
-| Github Events (prettified) | 16,670 | 5,151 | 680 | 3.24× |
-| Google Maps Response (prettified) | 30,902 | 5,547 | 583 | 5.57× |
-| Instruments (minified) | 17,283 | 2,323 | 14,118 | 1.22× |
-| Instruments (prettified) | 32,291 | 3,608 | 512 | 8.95× |
-| Marine IK Reverse (minified) | 1,221 | 915 | 1,029 | 1.19× |
-| Marine IK Reverse (prettified) | 6,182 | 3,458 | 222 | 1.79× |
-| Marine IK (minified) | 1,236 | 896 | 1,079 (n/c) | 1.14× |
-| Marine IK (prettified) | 5,993 | 2,760 | 369 | 2.17× |
-| Random (minified) | 14,658 | 3,183 | 10,413 | 1.41× |
-| Random (prettified) | 22,540 | 3,741 | 569 | 6.02× |
-| Twitter (minified) | 13,113 | 5,641 | 10,338 | 1.27× |
-| Twitter (prettified) | 16,618 | 4,261 | 572 | 3.90× |
-| Apache Builds Small (minified) | 10,956 | 4,250 | 8,875 | 1.23× |
-| Canada Small (minified) | 1,791 | 1,413 | 1,304 | 1.27× |
-| Apache Builds Small (prettified) | 13,076 (n/c) | 4,376 | 557 | 2.99× |
-| Canada Small (prettified) | 5,692 | 3,429 | 487 | 1.66× |
-| CitmCatalog Small (minified) | 7,731 | 2,397 | 7,655 | 1.01× |
-| CitmCatalog Small (prettified) | 14,662 | 3,966 | 566 | 3.70× |
-| Discord Small (minified) | 11,206 | 3,791 | 8,259 | 1.36× |
-| Discord Small (prettified) | 15,901 | 3,983 | 539 | 3.99× |
-| Github Events Small (minified) | 14,138 | 5,599 | 10,982 | 1.29× |
-| Google Maps Response Small (minified) | 13,516 | 3,646 | 11,216 | 1.21× |
-| Github Events Small (prettified) | 15,299 | 4,433 | 611 | 3.45× |
-| Google Maps Response Small (prettified) | 29,056 | 5,556 | 597 | 5.23× |
-| Instruments Small (minified) | 12,712 | 2,051 | 8,679 | 1.46× |
-| Instruments Small (prettified) | 20,433 | 3,237 | 547 | 6.31× |
-| Marine IK Reverse Small (minified) | 1,615 | 1,065 | 1,431 | 1.13× |
-| Marine IK Reverse Small (prettified) | 8,133 | 3,773 | 568 | 2.16× |
-| Marine IK Small (minified) | 1,584 | 1,016 | 1,457 | 1.09× |
-| Marine IK Small (prettified) | 7,390 | 3,644 | 555 | 2.03× |
-| Random Small (minified) | 14,775 | 3,729 | 10,918 | 1.35× |
-| Random Small (prettified) | 22,958 | 4,312 | 587 | 5.32× |
-| Twitter Small (minified) | 10,910 | 5,167 | 9,964 | 1.09× |
-| Twitter Small (prettified) | 14,366 | 4,077 | 581 | 3.52× |
+| Bool | 2,421 | 199 | 260 | 9.30× |
+| Double | 373 | 290 | 327 | 1.14× |
+| Int64 | 1,677 | 316 | 376 | 4.47× |
+| String | 1,737 | 951 | 1,570 | 1.11× |
+| Uint64 | 1,659 | 287 | 345 | 4.81× |
+| Apache Builds (minified) | 20,429 | 5,786 | 14,095 | 1.45× |
+| Canada (minified) | 1,419 | 1,302 | 1,189 | 1.09× |
+| Apache Builds (prettified) | 27,750 | 5,921 | 616 | 4.69× |
+| Canada (prettified) | 4,303 | 2,933 | 399 | 1.47× |
+| CitmCatalog (minified) | 9,196 | 3,505 | 9,158 | 1.00× |
+| CitmCatalog (prettified) | 24,205 | 5,075 | 576 | 4.77× |
+| Discord (minified) | 15,941 | 5,258 | 13,802 | 1.15× |
+| Discord (prettified) | 24,865 | 5,086 | 529 | 4.89× |
+| Github Events (minified) | 12,197 | 6,390 | 10,725 | 1.14× |
+| Google Maps Response (minified) | 13,750 | 3,858 | 11,178 | 1.23× |
+| Github Events (prettified) | 16,978 | 5,207 | 659 | 3.26× |
+| Google Maps Response (prettified) | 27,836 | 5,456 | 552 | 5.10× |
+| Instruments (minified) | 17,096 | 2,662 | 14,236 | 1.20× |
+| Instruments (prettified) | 33,123 | 3,749 | 494 | 8.84× |
+| Marine IK Reverse (minified) | 1,705 | 888 | 1,000 | 1.71× |
+| Marine IK Reverse (prettified) | 8,402 | 3,121 | 223 | 2.69× |
+| Marine IK (minified) | 1,655 | 865 | 1,010 | 1.64× |
+| Marine IK (prettified) | 7,945 | 2,769 | 332 (n/c) | 2.87× |
+| Random (minified) | 13,360 | 3,255 | 9,197 | 1.45× |
+| Random (prettified) | 21,533 | 3,589 | 527 | 6.00× |
+| Twitter (minified) | 13,237 | 5,669 | 9,909 | 1.34× |
+| Twitter (prettified) | 18,054 | 4,106 | 560 | 4.40× |
+| Apache Builds Small (minified) | 11,176 | 4,061 | 9,134 | 1.22× |
+| Canada Small (minified) | 1,502 | 1,357 | 1,291 | 1.11× |
+| Apache Builds Small (prettified) | 15,225 | 4,404 | 562 | 3.46× |
+| Canada Small (prettified) | 4,653 | 3,197 | 461 | 1.46× |
+| CitmCatalog Small (minified) | 6,584 | 2,433 | 7,239 | 0.91× |
+| CitmCatalog Small (prettified) | 13,315 | 3,902 | 524 | 3.41× |
+| Discord Small (minified) | 11,987 | 3,900 | 8,590 | 1.40× |
+| Discord Small (prettified) | 15,813 | 4,003 | 512 | 3.95× |
+| Github Events Small (minified) | 11,623 | 5,476 | 10,336 | 1.12× |
+| Google Maps Response Small (minified) | 12,390 | 3,627 | 10,377 | 1.19× |
+| Github Events Small (prettified) | 17,015 | 4,467 | 580 | 3.81× |
+| Google Maps Response Small (prettified) | 27,046 | 5,149 | 549 | 5.25× |
+| Instruments Small (minified) | 11,526 | 1,968 | 8,435 | 1.37× |
+| Instruments Small (prettified) | 18,439 | 3,163 | 487 | 5.83× |
+| Marine IK Reverse Small (minified) | 2,454 | 1,036 | 1,417 | 1.73× |
+| Marine IK Reverse Small (prettified) | 10,635 | 3,455 | 520 | 3.08× |
+| Marine IK Small (minified) | 2,463 | 1,041 | 1,430 | 1.72× |
+| Marine IK Small (prettified) | 11,068 | 3,504 | 534 | 3.16× |
+| Random Small (minified) | 14,181 | 3,580 | 10,724 | 1.32× |
+| Random Small (prettified) | 22,205 | 4,056 | 536 | 5.48× |
+| Twitter Small (minified) | 11,389 | 5,090 | 8,708 | 1.31× |
+| Twitter Small (prettified) | 16,353 | 3,719 | 588 | 4.40× |
 
 | Reformatting test | Jsonifier | Glaze | simdjson (ondemand) | Lead |
 | --- | --- | --- | --- | --- |
-| Minify | 21,412 | 2,562 | 17,682 | 1.21× |
-| Prettify | 5,366 | 3,287 | 2,700 | 1.63× |
+| Minify | 25,621 | 2,478 | 15,258 | 1.68× |
+| Prettify | 5,344 | 3,422 | 2,602 | 1.56× |
 
 ### Reused output strings
 
 | Platform / compiler | Write tests | Jsonifier fastest | Tied | Jsonifier lost |
 | --- | --- | --- | --- | --- |
 | Windows / MSVC 19.52 (EPYC 9V45, AVX-512) | 51 | 51 | 0 | 0 |
-| Linux / Clang 24.0 (EPYC 9V45, AVX-512) | 51 | 50 | 0 | 1 |
-| Linux / GCC 16.2 (EPYC 9V45, AVX-512) | 51 | 49 | 0 | 2 |
-| **Total** | **153** | **150** | **0** | **3** |
+| Linux / Clang 24.0 (EPYC 9V45, AVX-512) | 51 | 51 | 0 | 0 |
+| Linux / GCC 16.2 (EPYC 9V45, AVX-512) | 51 | 49 | 1 | 1 |
+| **Total** | **153** | **151** | **1** | **1** |
 
 #### Windows / MSVC 19.52 (EPYC 9V45, AVX-512)
 
 | Test | Jsonifier | Glaze | Lead |
 | --- | --- | --- | --- |
-| Bool | 1,408 | 431 | 3.27× |
-| Double | 695 | 216 | 3.21× |
-| Int64 | 1,274 | 666 | 1.91× |
-| String | 3,432 | 1,762 | 1.95× |
-| Uint64 | 1,482 | 654 | 2.26× |
-| Apache Builds (minified) | 11,759 | 4,966 | 2.37× |
-| Canada (minified) | 1,646 | 887 | 1.86× |
-| Apache Builds (prettified) | 10,729 | 4,206 | 2.55× |
-| Canada (prettified) | 4,567 | 2,524 | 1.81× |
-| CitmCatalog (minified) | 8,695 | 3,312 | 2.63× |
-| CitmCatalog (prettified) | 12,218 | 5,920 | 2.06× |
-| Discord (minified) | 12,104 | 3,180 | 3.81× |
-| Discord (prettified) | 11,330 | 3,270 | 3.46× |
-| Github Events (minified) | 11,858 | 5,308 | 2.23× |
-| Google Maps Response (minified) | 7,845 | 3,175 | 2.47× |
-| Github Events (prettified) | 10,313 | 4,814 | 2.14× |
-| Google Maps Response (prettified) | 11,939 | 4,260 | 2.80× |
-| Instruments (minified) | 15,433 | 3,130 | 4.93× |
-| Instruments (prettified) | 13,759 | 3,694 | 3.72× |
-| Marine IK Reverse (minified) | 1,177 | 573 | 2.05× |
-| Marine IK Reverse (prettified) | 4,952 | 2,729 | 1.81× |
-| Marine IK (minified) | 1,176 | 575 | 2.04× |
-| Marine IK (prettified) | 4,762 | 2,695 | 1.77× |
-| Random (minified) | 10,223 | 2,718 | 3.76× |
-| Random (prettified) | 11,966 | 3,363 | 3.56× |
-| Twitter (minified) | 13,602 | 5,367 | 2.53× |
-| Twitter (prettified) | 10,564 | 4,925 | 2.15× |
-| Apache Builds Small (minified) | 8,927 | 3,858 | 2.31× |
-| Canada Small (minified) | 1,771 | 937 | 1.89× |
-| Apache Builds Small (prettified) | 9,872 | 3,737 | 2.64× |
-| Canada Small (prettified) | 4,719 | 2,586 | 1.82× |
-| CitmCatalog Small (minified) | 9,430 | 2,917 | 3.23× |
-| CitmCatalog Small (prettified) | 8,402 | 4,291 | 1.96× |
-| Discord Small (minified) | 10,125 | 3,475 | 2.91× |
-| Discord Small (prettified) | 8,728 | 3,344 | 2.61× |
-| Github Events Small (minified) | 12,274 | 4,302 | 2.85× |
-| Google Maps Response Small (minified) | 7,669 | 3,007 | 2.55× |
-| Github Events Small (prettified) | 10,988 | 4,044 | 2.72× |
-| Google Maps Response Small (prettified) | 12,450 | 4,361 | 2.85× |
-| Instruments Small (minified) | 14,842 | 3,164 | 4.69× |
-| Instruments Small (prettified) | 11,268 | 3,831 | 2.94× |
-| Marine IK Reverse Small (minified) | 1,568 | 763 | 2.06× |
-| Marine IK Reverse Small (prettified) | 5,514 | 3,145 | 1.75× |
-| Marine IK Small (minified) | 1,523 | 766 | 1.99× |
-| Marine IK Small (prettified) | 5,568 | 3,121 | 1.78× |
-| Random Small (minified) | 10,802 | 3,080 | 3.51× |
-| Random Small (prettified) | 11,699 | 3,597 | 3.25× |
-| Twitter Small (minified) | 10,378 | 4,762 | 2.18× |
-| Twitter Small (prettified) | 7,801 | 4,339 | 1.80× |
+| Bool | 1,630 | 526 | 3.10× |
+| Double | 713 | 389 | 1.83× |
+| Int64 | 1,303 | 734 | 1.78× |
+| String | 3,684 | 1,920 | 1.92× |
+| Uint64 | 1,406 | 664 | 2.12× |
+| Apache Builds (minified) | 12,361 | 5,873 | 2.10× |
+| Canada (minified) | 1,357 | 886 | 1.53× |
+| Apache Builds (prettified) | 11,542 | 4,258 | 2.71× |
+| Canada (prettified) | 3,410 | 2,259 | 1.51× |
+| CitmCatalog (minified) | 5,377 | 3,058 | 1.76× |
+| CitmCatalog (prettified) | 9,384 | 5,362 | 1.75× |
+| Discord (minified) | 10,419 | 2,967 | 3.51× |
+| Discord (prettified) | 10,409 | 3,108 | 3.35× |
+| Github Events (minified) | 11,026 | 5,248 | 2.10× |
+| Google Maps Response (minified) | 6,996 | 2,855 | 2.45× |
+| Github Events (prettified) | 9,563 | 4,524 | 2.11× |
+| Google Maps Response (prettified) | 11,209 | 3,993 | 2.81× |
+| Instruments (minified) | 13,125 | 2,956 | 4.44× |
+| Instruments (prettified) | 12,593 | 3,441 | 3.66× |
+| Marine IK Reverse (minified) | 1,409 | 497 (n/c) | 2.83× |
+| Marine IK Reverse (prettified) | 5,447 | 2,465 | 2.21× |
+| Marine IK (minified) | 1,450 | 539 | 2.69× |
+| Marine IK (prettified) | 5,230 | 2,406 | 2.17× |
+| Random (minified) | 9,452 | 2,603 | 3.63× |
+| Random (prettified) | 11,270 | 3,188 | 3.54× |
+| Twitter (minified) | 12,752 | 5,331 | 2.39× |
+| Twitter (prettified) | 9,682 | 4,764 | 2.03× |
+| Apache Builds Small (minified) | 8,540 | 2,249 | 3.80× |
+| Canada Small (minified) | 1,410 | 834 | 1.69× |
+| Apache Builds Small (prettified) | 9,663 | 3,601 | 2.68× |
+| Canada Small (prettified) | 3,834 | 2,360 | 1.62× |
+| CitmCatalog Small (minified) | 5,532 | 2,599 | 2.13× |
+| CitmCatalog Small (prettified) | 6,300 | 3,717 | 1.69× |
+| Discord Small (minified) | 8,388 | 3,121 | 2.69× |
+| Discord Small (prettified) | 7,314 | 2,910 | 2.51× |
+| Github Events Small (minified) | 10,307 | 3,824 | 2.70× |
+| Google Maps Response Small (minified) | 6,874 | 2,697 | 2.55× |
+| Github Events Small (prettified) | 10,582 | 3,804 | 2.78× |
+| Google Maps Response Small (prettified) | 10,987 | 3,892 | 2.82× |
+| Instruments Small (minified) | 11,769 | 2,830 | 4.16× |
+| Instruments Small (prettified) | 10,408 | 3,429 | 3.04× |
+| Marine IK Reverse Small (minified) | 2,072 | 740 | 2.80× |
+| Marine IK Reverse Small (prettified) | 6,172 | 2,972 | 2.08× |
+| Marine IK Small (minified) | 2,016 | 708 | 2.85× |
+| Marine IK Small (prettified) | 6,166 | 3,000 | 2.06× |
+| Random Small (minified) | 10,207 | 2,955 | 3.45× |
+| Random Small (prettified) | 11,993 | 3,584 | 3.35× |
+| Twitter Small (minified) | 8,975 | 4,310 | 2.08× |
+| Twitter Small (prettified) | 7,071 | 4,267 | 1.66× |
 
 | Reformatting test | Jsonifier | Glaze | simdjson (ondemand) | Lead |
 | --- | --- | --- | --- | --- |
-| Minify | 22,878 | 1,715 | 21,331 | 1.07× |
-| Prettify | 4,523 | 2,908 | 1,376 | 1.56× |
+| Minify | 21,902 | 1,657 | 17,636 | 1.24× |
+| Prettify | 4,283 | 2,883 | 1,344 | 1.49× |
 
 #### Linux / Clang 24.0 (EPYC 9V45, AVX-512)
 
 | Test | Jsonifier | Glaze | Lead |
 | --- | --- | --- | --- |
-| Bool | 4,133 | 965 | 4.28× |
-| Double | 946 | 601 | 1.57× |
-| Int64 | 2,336 | 1,164 | 2.01× |
-| String | 6,102 | 2,241 | 2.72× |
-| Uint64 | 2,263 | 1,107 | 2.04× |
-| Apache Builds (minified) | 19,195 | 6,158 | 3.12× |
-| Canada (minified) | 2,042 | 1,057 | 1.93× |
-| Apache Builds (prettified) | 19,701 | 6,656 | 2.96× |
-| Canada (prettified) | 5,730 | 3,611 | 1.59× |
-| CitmCatalog (minified) | 10,240 | 4,256 | 2.41× |
-| CitmCatalog (prettified) | 16,091 | 6,501 | 2.48× |
-| Discord (minified) | 15,497 | 4,158 | 3.73× |
-| Discord (prettified) | 18,546 | 3,682 | 5.04× |
-| Github Events (minified) | 16,683 | 6,793 | 2.46× |
-| Google Maps Response (minified) | 12,733 | 3,371 | 3.78× |
-| Github Events (prettified) | 16,650 | 6,021 | 2.77× |
-| Google Maps Response (prettified) | 18,531 | 5,731 | 3.23× |
-| Instruments (minified) | 16,849 | 4,130 | 4.08× |
-| Instruments (prettified) | 21,656 | 4,460 | 4.86× |
-| Marine IK Reverse (minified) | 1,420 | 675 | 2.10× |
-| Marine IK Reverse (prettified) | 4,962 | 3,638 | 1.36× |
-| Marine IK (minified) | 1,429 | 657 (n/c) | 2.18× |
-| Marine IK (prettified) | 5,302 | 3,961 | 1.34× |
-| Random (minified) | 13,220 | 3,172 | 4.17× |
-| Random (prettified) | 17,133 | 3,958 | 4.33× |
-| Twitter (minified) | 17,824 | 6,546 | 2.72× |
-| Twitter (prettified) | 15,985 | 5,485 | 2.91× |
-| Apache Builds Small (minified) | 12,215 | 4,351 | 2.81× |
-| Canada Small (minified) | 2,114 | 1,085 | 1.95× |
-| Apache Builds Small (prettified) | 14,622 | 4,832 | 3.03× |
-| Canada Small (prettified) | 5,944 | 3,752 | 1.58× |
-| CitmCatalog Small (minified) | 11,140 | 3,028 | 3.68× |
-| CitmCatalog Small (prettified) | 14,135 | 4,940 | 2.86× |
-| Discord Small (minified) | 13,560 | 4,280 | 3.17× |
-| Discord Small (prettified) | 15,977 | 3,813 | 4.19× |
-| Github Events Small (minified) | 16,120 | 5,282 | 3.05× |
-| Google Maps Response Small (minified) | 12,238 | 3,196 | 3.83× |
-| Github Events Small (prettified) | 17,722 | 5,220 | 3.40× |
-| Google Maps Response Small (prettified) | 18,631 | 5,836 | 3.19× |
-| Instruments Small (minified) | 16,322 | 4,260 | 3.83× |
-| Instruments Small (prettified) | 18,884 | 4,344 | 4.35× |
-| Marine IK Reverse Small (minified) | 1,908 | 880 | 2.17× |
-| Marine IK Reverse Small (prettified) | 5,823 | 4,210 | 1.38× |
-| Marine IK Small (minified) | 1,930 | 889 | 2.17× |
-| Marine IK Small (prettified) | 6,006 | 4,361 | 1.38× |
-| Random Small (minified) | 15,842 | 3,709 | 4.27× |
-| Random Small (prettified) | 19,944 | 4,562 | 4.37× |
-| Twitter Small (minified) | 15,261 | 5,591 | 2.73× |
-| Twitter Small (prettified) | 12,492 | 4,675 | 2.67× |
+| Bool | 3,251 | 940 | 3.46× |
+| Double | 851 | 563 | 1.51× |
+| Int64 | 1,770 | 1,099 | 1.61× |
+| String | 5,623 | 2,061 | 2.73× |
+| Uint64 | 1,806 | 1,014 | 1.78× |
+| Apache Builds (minified) | 18,261 | 5,849 | 3.12× |
+| Canada (minified) | 1,506 | 973 | 1.55× |
+| Apache Builds (prettified) | 17,790 | 6,433 | 2.77× |
+| Canada (prettified) | 4,460 | 3,384 | 1.32× |
+| CitmCatalog (minified) | 6,538 | 3,995 | 1.64× |
+| CitmCatalog (prettified) | 12,124 | 5,747 | 2.11× |
+| Discord (minified) | 14,431 | 3,918 | 3.68× |
+| Discord (prettified) | 16,839 | 3,414 | 4.93× |
+| Github Events (minified) | 14,228 | 6,064 | 2.35× |
+| Google Maps Response (minified) | 11,336 | 3,052 | 3.71× |
+| Github Events (prettified) | 14,784 | 5,474 | 2.70× |
+| Google Maps Response (prettified) | 17,500 | 5,294 | 3.31× |
+| Instruments (minified) | 15,784 | 3,774 | 4.18× |
+| Instruments (prettified) | 19,851 | 3,800 | 5.22× |
+| Marine IK Reverse (minified) | 1,640 | 587 | 2.79× |
+| Marine IK Reverse (prettified) | 5,730 | 3,376 | 1.70× |
+| Marine IK (minified) | 1,678 | 613 | 2.74× |
+| Marine IK (prettified) | 5,601 | 3,450 | 1.62× |
+| Random (minified) | 12,700 | 3,119 | 4.07× |
+| Random (prettified) | 17,224 | 3,973 | 4.34× |
+| Twitter (minified) | 15,254 | 6,019 | 2.53× |
+| Twitter (prettified) | 15,341 | 5,069 | 3.03× |
+| Apache Builds Small (minified) | 10,660 | 4,009 | 2.66× |
+| Canada Small (minified) | 1,640 | 1,005 | 1.63× |
+| Apache Builds Small (prettified) | 12,785 | 4,488 | 2.85× |
+| Canada Small (prettified) | 4,724 | 3,397 | 1.39× |
+| CitmCatalog Small (minified) | 7,654 | 3,084 | 2.48× |
+| CitmCatalog Small (prettified) | 10,182 | 4,403 | 2.31× |
+| Discord Small (minified) | 13,068 | 3,900 | 3.35× |
+| Discord Small (prettified) | 14,154 | 3,363 | 4.21× |
+| Github Events Small (minified) | 13,898 | 4,969 | 2.80× |
+| Google Maps Response Small (minified) | 11,515 | 2,805 | 4.11× |
+| Github Events Small (prettified) | 16,354 | 4,896 | 3.34× |
+| Google Maps Response Small (prettified) | 16,769 | 5,463 | 3.07× |
+| Instruments Small (minified) | 15,835 | 3,923 | 4.04× |
+| Instruments Small (prettified) | 18,335 | 4,104 | 4.47× |
+| Marine IK Reverse Small (minified) | 2,520 | 837 | 3.01× |
+| Marine IK Reverse Small (prettified) | 6,784 | 4,062 | 1.67× |
+| Marine IK Small (minified) | 2,526 | 845 | 2.99× |
+| Marine IK Small (prettified) | 6,954 | 3,948 | 1.76× |
+| Random Small (minified) | 14,676 | 3,438 | 4.27× |
+| Random Small (prettified) | 18,237 | 4,248 | 4.29× |
+| Twitter Small (minified) | 13,483 | 5,388 | 2.50× |
+| Twitter Small (prettified) | 12,437 | 4,653 | 2.67× |
 
 | Reformatting test | Jsonifier | Glaze | simdjson (ondemand) | Lead |
 | --- | --- | --- | --- | --- |
-| Minify | 22,840 | 2,772 | 24,702 | 0.92× |
-| Prettify | 5,886 | 3,816 | 2,539 | 1.54× |
+| Minify | 25,379 | 2,594 | 22,821 | 1.11× |
+| Prettify | 5,632 | 3,599 | 2,377 | 1.56× |
 
 #### Linux / GCC 16.2 (EPYC 9V45, AVX-512)
 
 | Test | Jsonifier | Glaze | simdjson (reflection) | Lead |
 | --- | --- | --- | --- | --- |
-| Bool | 3,080 | 1,063 | 2,431 | 1.27× |
-| Double | 876 | 558 | 724 | 1.21× |
-| Int64 | 2,176 | 1,299 | 2,433 | 0.89× |
-| String | 4,449 | 2,743 | 3,984 | 1.12× |
-| Uint64 | 2,139 | 1,325 | 2,222 | 0.96× |
-| Apache Builds (minified) | 21,344 | 6,480 | 14,221 | 1.50× |
-| Canada (minified) | 1,826 | 1,374 | 1,185 | 1.33× |
-| Apache Builds (prettified) | 26,609 | 6,292 | 605 | 4.23× |
-| Canada (prettified) | 5,638 | 3,404 | 421 | 1.66× |
-| CitmCatalog (minified) | 9,652 | 4,070 | 9,354 | 1.03× |
-| CitmCatalog (prettified) | 24,060 | 6,043 | 562 | 3.98× |
-| Discord (minified) | 15,545 | 5,962 | 13,809 | 1.13× |
-| Discord (prettified) | 24,967 | 5,719 | 515 | 4.37× |
-| Github Events (minified) | 13,248 | 7,580 | 10,797 | 1.23× |
-| Google Maps Response (minified) | 14,839 | 4,274 | 11,745 | 1.26× |
-| Github Events (prettified) | 17,144 | 5,916 | 675 | 2.90× |
-| Google Maps Response (prettified) | 30,925 | 5,946 | 570 | 5.20× |
-| Instruments (minified) | 17,590 | 2,394 | 14,191 | 1.24× |
-| Instruments (prettified) | 32,906 | 3,877 | 508 | 8.49× |
-| Marine IK Reverse (minified) | 1,230 | 917 | 1,038 | 1.18× |
-| Marine IK Reverse (prettified) | 5,903 | 3,757 | 259 (n/c) | 1.57× |
-| Marine IK (minified) | 1,243 | 886 | 1,033 | 1.20× |
-| Marine IK (prettified) | 6,020 | 3,713 | 276 | 1.62× |
-| Random (minified) | 14,082 | 3,715 | 10,725 | 1.31× |
-| Random (prettified) | 22,110 | 4,021 | 545 | 5.50× |
-| Twitter (minified) | 12,997 | 6,518 | 10,219 | 1.27× |
-| Twitter (prettified) | 16,432 | 4,985 | 564 | 3.30× |
-| Apache Builds Small (minified) | 12,485 | 4,687 | 10,042 | 1.24× |
-| Canada Small (minified) | 1,817 | 1,502 | 1,315 | 1.21× |
-| Apache Builds Small (prettified) | 16,267 | 4,849 | 571 | 3.35× |
-| Canada Small (prettified) | 5,793 | 3,629 | 474 | 1.60× |
-| CitmCatalog Small (minified) | 9,043 | 2,649 | 8,840 | 1.02× |
-| CitmCatalog Small (prettified) | 16,799 | 4,583 | 554 | 3.67× |
-| Discord Small (minified) | 12,724 | 4,627 | 9,429 | 1.35× |
-| Discord Small (prettified) | 17,045 | 4,585 | 555 | 3.72× |
-| Github Events Small (minified) | 14,520 | 6,674 | 12,501 | 1.16× |
-| Google Maps Response Small (minified) | 13,890 | 3,588 | 11,191 | 1.24× |
-| Github Events Small (prettified) | 20,144 | 5,304 | 596 | 3.80× |
-| Google Maps Response Small (prettified) | 29,775 | 6,178 | 592 | 4.82× |
-| Instruments Small (minified) | 15,014 | 2,163 | 9,877 | 1.52× |
-| Instruments Small (prettified) | 23,566 | 3,731 | 556 | 6.32× |
-| Marine IK Reverse Small (minified) | 1,646 | 1,134 | 1,547 | 1.06× |
-| Marine IK Reverse Small (prettified) | 7,980 | 3,895 | 541 | 2.05× |
-| Marine IK Small (minified) | 1,641 | 1,093 | 1,477 | 1.11× |
-| Marine IK Small (prettified) | 7,816 | 4,038 | 573 | 1.94× |
-| Random Small (minified) | 16,461 | 4,167 | 12,764 | 1.29× |
-| Random Small (prettified) | 26,267 | 4,874 | 557 | 5.39× |
-| Twitter Small (minified) | 12,472 | 5,646 | 11,069 | 1.13× |
-| Twitter Small (prettified) | 17,277 | 4,543 | 597 | 3.80× |
+| Bool | 3,824 | 1,066 | 2,355 | 1.62× |
+| Double | 929 | 583 | 748 | 1.24× |
+| Int64 | 3,091 | 1,308 | 2,425 | 1.27× |
+| String | 5,572 | 2,817 | 4,039 | 1.38× |
+| Uint64 | 3,322 | 1,342 | 2,444 | 1.36× |
+| Apache Builds (minified) | 20,256 | 6,426 | 13,812 | 1.47× |
+| Canada (minified) | 1,395 | 1,352 | 1,184 | 1.03× |
+| Apache Builds (prettified) | 27,790 | 6,541 | 617 | 4.25× |
+| Canada (prettified) | 4,293 | 3,236 | 422 | 1.33× |
+| CitmCatalog (minified) | 9,204 | 3,805 | 9,239 | 1.00× |
+| CitmCatalog (prettified) | 25,579 | 5,192 | 580 | 4.93× |
+| Discord (minified) | 16,891 | 5,933 | 13,680 | 1.23× |
+| Discord (prettified) | 25,493 | 5,631 | 519 | 4.53× |
+| Github Events (minified) | 13,235 | 7,198 | 11,250 | 1.18× |
+| Google Maps Response (minified) | 14,283 | 4,284 | 11,397 | 1.25× |
+| Github Events (prettified) | 16,957 | 5,863 | 656 | 2.89× |
+| Google Maps Response (prettified) | 31,016 | 5,999 | 548 | 5.17× |
+| Instruments (minified) | 18,283 | 2,669 | 14,552 | 1.26× |
+| Instruments (prettified) | 33,328 | 4,030 | 498 | 8.27× |
+| Marine IK Reverse (minified) | 1,688 | 896 | 1,019 | 1.66× |
+| Marine IK Reverse (prettified) | 8,355 | 3,744 | 208 (n/c) | 2.23× |
+| Marine IK (minified) | 1,657 | 875 | 1,019 | 1.63× |
+| Marine IK (prettified) | 8,039 | 3,651 | 289 | 2.20× |
+| Random (minified) | 13,139 | 3,435 | 9,168 | 1.43× |
+| Random (prettified) | 21,769 | 4,117 | 524 | 5.29× |
+| Twitter (minified) | 13,272 | 6,596 | 10,204 | 1.30× |
+| Twitter (prettified) | 17,708 | 4,889 | 548 | 3.62× |
+| Apache Builds Small (minified) | 12,958 | 4,667 | 9,710 | 1.33× |
+| Canada Small (minified) | 1,592 | 1,479 | 1,287 | 1.08× |
+| Apache Builds Small (prettified) | 16,648 | 4,691 | 536 | 3.55× |
+| Canada Small (prettified) | 4,795 | 3,569 | 470 | 1.34× |
+| CitmCatalog Small (minified) | 7,364 | 2,577 | 8,847 | 0.83× |
+| CitmCatalog Small (prettified) | 15,585 | 3,828 | 534 | 4.07× |
+| Discord Small (minified) | 14,495 | 4,371 | 9,325 | 1.55× |
+| Discord Small (prettified) | 17,810 | 4,391 | 526 | 4.06× |
+| Github Events Small (minified) | 12,878 | 6,430 | 12,115 | 1.06× |
+| Google Maps Response Small (minified) | 13,321 | 4,013 | 11,051 | 1.21× |
+| Github Events Small (prettified) | 18,918 | 5,174 | 563 | 3.66× |
+| Google Maps Response Small (prettified) | 28,768 | 5,963 | 555 | 4.82× |
+| Instruments Small (minified) | 13,487 | 2,084 | 8,899 | 1.52× |
+| Instruments Small (prettified) | 22,914 | 3,558 | 506 | 6.44× |
+| Marine IK Reverse Small (minified) | 2,516 | 1,079 | 1,453 | 1.73× |
+| Marine IK Reverse Small (prettified) | 11,354 | 3,905 | 531 | 2.91× |
+| Marine IK Small (minified) | 2,503 | 1,057 | 1,451 | 1.73× |
+| Marine IK Small (prettified) | 11,210 | 3,845 | 523 | 2.92× |
+| Random Small (minified) | 16,280 | 4,062 | 11,539 | 1.41× |
+| Random Small (prettified) | 25,935 | 4,635 | 529 | 5.60× |
+| Twitter Small (minified) | 13,654 | 5,386 | 10,250 | 1.33× |
+| Twitter Small (prettified) | 17,267 | 4,517 | 581 | 3.82× |
 
 | Reformatting test | Jsonifier | Glaze | simdjson (ondemand) | Lead |
 | --- | --- | --- | --- | --- |
-| Minify | 21,674 | 2,604 | 17,840 | 1.21× |
-| Prettify | 5,503 | 3,409 | 2,703 | 1.61× |
+| Minify | 25,890 | 2,506 | 17,213 | 1.50× |
+| Prettify | 5,343 | 3,301 | 2,592 | 1.62× |
 
 ## Questions from external review
 
@@ -1301,9 +1310,9 @@ The code has big-endian paths, but none are tested. `packed_blitter`, the bool c
 
 ### Why does the String test vary so much across builds?
 
-Freshly allocated, Jsonifier runs String at 582 MB/s under Windows / MSVC (1.27× Glaze's 458), 1,616 and 1,577 MB/s on Linux / Clang and Linux / GCC (1.84× and 1.70×), and 860 and 601 MB/s on macOS / GCC and macOS / Clang (1.55× and 1.13×). With the string reused the spread changes shape: macOS / GCC is the fastest build at 6,520 MB/s (2.53× Glaze, and 1.16× the reflection writer's 5,613), the three x86 builds run 4,752 to 5,392 MB/s (1.70× to 3.01× Glaze), and macOS / Clang is the slowest at 3,524 MB/s (1.72×).
+Freshly allocated, Jsonifier runs String at 557 MB/s under Windows / MSVC (1.21× Glaze's 461), 1,585 and 1,641 MB/s on Linux / Clang and Linux / GCC (1.83× and 1.78×), and 731 and 664 MB/s on macOS / GCC and macOS / Clang (1.40× and 1.38×). With the string reused the spread changes shape: the three x86 builds run 5,010 to 5,393 MB/s (1.94× to 3.04× Glaze), macOS / GCC runs 5,581 MB/s (2.25× Glaze, statistically tied with the reflection writer's 5,595), and macOS / Clang is the slowest at 3,216 MB/s (1.67×).
 
-So much of the freshly allocated gap sits in the allocation and release of the output string, which the reused run removes, and what remains on macOS / Clang is a compiler effect rather than an instruction-set one, since macOS / GCC runs the same NEON code more than twice as fast. That is an inference from the two runs, not a profile. Two features of the general loop are candidates for what remains:
+So much of the freshly allocated gap sits in the allocation and release of the output string, which the reused run removes, and what remains on macOS / Clang is a compiler effect rather than an instruction-set one, since macOS / GCC runs the same NEON code about 1.7 times as fast. That is an inference from the two runs, not a profile. Two features of the general loop are candidates for what remains:
 
 - Each block stops at its first escapable byte, writes that one escape, and reloads from the next byte. A string dense in escapes therefore pays one vector load per escape.
 - Finding the first escapable byte needs a byte-mask extraction (`opBitMaskRaw`). x86 has a single instruction for this; NEON has to emulate it.
@@ -1312,7 +1321,7 @@ Neither has been isolated.
 
 ### Does simdjson's writer win doubles on GCC?
 
-On macOS / GCC, yes, in both runs, by the ranking and per call. Jsonifier and the reflection writer write the same 1,997 bytes, so MB/s and per-call time agree: freshly allocated it runs 304 vs 290 MB/s (0.95×, 6,267 vs 6,571 ns) and reused 1,004 vs 849 MB/s (0.85×). On Linux / GCC, no: Jsonifier leads it freshly allocated (382 vs 366 MB/s, 1.04×, 4,987 vs 5,199 ns) and reused (961 vs 845 MB/s, 1.14×). Jsonifier beats Glaze on Double on all five builds in both runs.
+No, not in this sweep. Jsonifier and the reflection writer write the same 1,997 bytes, so MB/s and per-call time agree. On macOS / GCC Jsonifier leads it freshly allocated (324 vs 315 MB/s, 1.03×, 5,879 vs 6,041 ns) and reused (1,051 vs 1,020 MB/s, 1.03×); on Linux / GCC it leads freshly allocated (407 vs 399 MB/s, 1.02×, 4,676 vs 4,778 ns) and reused (966 vs 933 MB/s, 1.04×). Jsonifier beats Glaze on Double on all five builds in both runs.
 
 ### What to check on MSVC
 

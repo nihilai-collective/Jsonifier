@@ -8,7 +8,17 @@
 
 #include <jsonifier-incl/utilities/string_utils.hpp>
 
+#if !defined(JSONIFIER_CASCADE_OPEN_DESCENDING)
+	#define JSONIFIER_CASCADE_OPEN_DESCENDING 0
+#endif
+
 namespace jsonifier::internal {
+
+	template<uint64_t index> inline constexpr uint64_t cascade_width_v{ type_list_element_t<index, simd::avx_integer_list>::bytesProcessed };
+
+	using cascade_range = make_ascending_range<startIndex, listSize>;
+
+	inline constexpr bool cascadeOpenDescending{ JSONIFIER_CASCADE_OPEN_DESCENDING != 0 };
 
 	template<uint64_t width> struct cascade_register_type {
 		using type = simd_register_t<width>;
@@ -119,6 +129,12 @@ namespace jsonifier::internal {
 		template<uint8_t target> JSONIFIER_INLINE static constexpr uint64_t hasByte(const uint64_t value) noexcept {
 			const uint64_t matched{ value ^ (cascadeSwarLows * target) };
 			return (matched - cascadeSwarLows) & ~matched & cascadeSwarHighs;
+		}
+
+		template<uint8_t target> JSONIFIER_INLINE static constexpr uint64_t matchesExact(const uint64_t value) noexcept {
+			constexpr uint64_t lowSevens{ cascadeSwarLows * 0x7F };
+			const uint64_t matched{ value ^ (cascadeSwarLows * target) };
+			return ~(((matched & lowSevens) + lowSevens) | matched | lowSevens);
 		}
 
 		template<uint8_t bound> JSONIFIER_INLINE static constexpr uint64_t hasLess(const uint64_t value) noexcept {
@@ -235,8 +251,33 @@ namespace jsonifier::internal {
 		}
 	};
 
-	template<uint64_t width> struct cascade_exact_loop {
-		JSONIFIER_INLINE static bool impl(read_buffer_ptr& src, read_buffer_ptr contentEnd, write_buffer_ptr& dst, utf8_validation_state& state) noexcept {
+	struct cascade_swar_window {
+		template<typename loader> JSONIFIER_INLINE static cascade_swar_window impl(read_buffer_ptr src, read_buffer_ptr docEnd, const uint64_t remaining) noexcept {
+			if (remaining < cascadeSwarBytes) {
+				const uint64_t word{ loader::swar(src, docEnd) };
+				return { word & cascadeSwarHighs & cascade_swar::below(remaining), cascade_swar::first(cascade_swar::stops(word) & cascade_swar::below(remaining)) };
+			}
+			uint64_t head;
+			uint64_t tail;
+			pow2_memcpy::impl<sizeof(head)>(&head, src);
+			pow2_memcpy::impl<sizeof(tail)>(&tail, src + remaining - cascadeSwarBytes);
+			const uint64_t highs{ (head | tail) & cascadeSwarHighs };
+			const uint64_t headStops{ cascade_swar::stops(head) };
+			if (headStops != 0) {
+				return { highs, cascade_swar::first(headStops) };
+			}
+			const uint64_t tailStops{ cascade_swar::stops(tail) };
+			return { highs, tailStops != 0 ? remaining - cascadeSwarBytes + cascade_swar::first(tailStops) : cascadeNoStop };
+		}
+
+		uint64_t highs{};
+		uint64_t stop{};
+	};
+
+	struct cascade_exact_step {
+		template<uint64_t index>
+		JSONIFIER_INLINE static read_buffer_ptr impl(read_buffer_ptr& src, read_buffer_ptr contentEnd, write_buffer_ptr& dst, utf8_validation_state& state) noexcept {
+			static constexpr uint64_t width{ cascade_width_v<index> };
 			using lane = cascade_lanes<width>;
 			const simd_register_t<width> slashes{ lane::template splat<uint_c_v<'\\'>>() };
 			const simd_register_t<width> quotes{ lane::template splat<uint_c_v<'"'>>() };
@@ -252,7 +293,7 @@ namespace jsonifier::internal {
 					src += offset;
 					dst += offset;
 					if (validator.hardErrors() || !cascade_unescaper::impl(src, contentEnd, dst)) [[unlikely]] {
-						return false;
+						return nullptr;
 					}
 					validator.reset();
 					continue;
@@ -261,7 +302,7 @@ namespace jsonifier::internal {
 				dst += width;
 			}
 			validator.flush();
-			return !state.error;
+			return state.error ? nullptr : src;
 		}
 	};
 
@@ -278,12 +319,10 @@ namespace jsonifier::internal {
 		}
 
 		JSONIFIER_INLINE static uint64_t offset(read_buffer_ptr src, read_buffer_ptr docEnd, utf8_validation_state& state, const uint64_t remaining, bool& valid) noexcept {
-			if (remaining < cascadeSwarBytes) {
-				const uint64_t word{ loader::swar(src, docEnd) };
-				if ((word & cascadeSwarHighs & cascade_swar::through(remaining)) == 0) {
-					valid = !state.prevIncomplete && !state.error;
-					return cascade_swar::first(cascade_swar::stops(word) & cascade_swar::below(remaining));
-				}
+			const cascade_swar_window window{ cascade_swar_window::impl<loader>(src, docEnd, remaining) };
+			if (window.highs == 0) {
+				valid = !state.prevIncomplete && !state.error;
+				return window.stop;
 			}
 			return vectorOffset(src, docEnd, state, remaining, valid);
 		}
@@ -311,41 +350,78 @@ namespace jsonifier::internal {
 		}
 	};
 
+	template<uint64_t width> struct cascade_open_lanes {
+		using lane		= cascade_lanes<width>;
+		using simd_type = simd_register_t<width>;
+
+		JSONIFIER_INLINE cascade_open_lanes() noexcept
+			: laneIndicesLocal{ lane::indices() }, slashes{ lane::template splat<uint_c_v<'\\'>>() }, quotes{ lane::template splat<uint_c_v<'"'>>() },
+			  spaces{ lane::template splat<0x20>() } {
+		}
+
+		JSONIFIER_INLINE cascade_status block(const simd_type values, read_buffer_ptr& src, read_buffer_ptr docEnd, write_buffer_ptr& dst,
+			cascade_validator<width>& validator) const noexcept {
+			simd::storeU(values, dst);
+			const uint64_t stopMask{ lane::stops(values, quotes, slashes, spaces) };
+			if (stopMask != 0) {
+				const uint64_t offset{ static_cast<uint64_t>(std::countr_zero(stopMask)) };
+				validator.checkRegister(lane::keepThrough(values, offset, laneIndicesLocal, spaces));
+				src += offset;
+				dst += offset;
+				if (validator.hardErrors() || src >= docEnd) [[unlikely]] {
+					return cascade_status::failed;
+				}
+				if (*src == uint_c_v<'"'>) {
+					return cascade_status::done;
+				}
+				if (!cascade_unescaper::impl(src, docEnd, dst)) [[unlikely]] {
+					return cascade_status::failed;
+				}
+				validator.reset();
+				return cascade_status::proceed;
+			}
+			validator.checkRegister(values);
+			src += width;
+			dst += width;
+			return cascade_status::proceed;
+		}
+
+		simd_type laneIndicesLocal;
+		simd_type slashes;
+		simd_type quotes;
+		simd_type spaces;
+	};
+
 	template<uint64_t width, bool repeat> struct cascade_open_scan {
 		JSONIFIER_INLINE static cascade_status impl(read_buffer_ptr& src, read_buffer_ptr docEnd, write_buffer_ptr& dst, utf8_validation_state& state) noexcept {
-			using lane = cascade_lanes<width>;
-			const simd_register_t<width> laneIndicesLocal{ lane::indices() };
-			const simd_register_t<width> slashes{ lane::template splat<uint_c_v<'\\'>>() };
-			const simd_register_t<width> quotes{ lane::template splat<uint_c_v<'"'>>() };
-			const simd_register_t<width> spaces{ lane::template splat<0x20>() };
+			const cascade_open_lanes<width> lanes{};
 			cascade_validator<width> validator{ state };
 			do {
-				const simd_register_t<width> values{ cascade_guarded_load<width>::impl(src, docEnd) };
-				simd::storeU(values, dst);
-				const uint64_t stopMask{ lane::stops(values, quotes, slashes, spaces) };
-				if (stopMask != 0) {
-					const uint64_t offset{ static_cast<uint64_t>(std::countr_zero(stopMask)) };
-					validator.checkRegister(lane::keepThrough(values, offset, laneIndicesLocal, spaces));
-					src += offset;
-					dst += offset;
-					if (validator.hardErrors() || src >= docEnd) [[unlikely]] {
-						return cascade_status::failed;
-					}
-					if (*src == uint_c_v<'"'>) {
-						return cascade_status::done;
-					}
-					if (!cascade_unescaper::impl(src, docEnd, dst)) [[unlikely]] {
-						return cascade_status::failed;
-					}
-					validator.reset();
-					continue;
+				const cascade_status status{ lanes.block(cascade_guarded_load<width>::impl(src, docEnd), src, docEnd, dst, validator) };
+				if (status != cascade_status::proceed) {
+					return status;
 				}
-				validator.checkRegister(values);
-				src += width;
-				dst += width;
 			} while (cascade_repeat<repeat>::impl(src, docEnd));
 			validator.flush();
 			return state.error ? cascade_status::failed : cascade_status::proceed;
+		}
+	};
+
+	struct cascade_open_step {
+		template<uint64_t index> JSONIFIER_INLINE static read_buffer_ptr impl(read_buffer_ptr& src, read_buffer_ptr docEnd, write_buffer_ptr& dst, utf8_validation_state& state,
+			cascade_status& status) noexcept {
+			static constexpr uint64_t width{ cascade_width_v<index> };
+			const cascade_open_lanes<width> lanes{};
+			cascade_validator<width> validator{ state };
+			while (static_cast<uint64_t>(docEnd - src) >= width) {
+				status = lanes.block(cascade_lanes<width>::load(src), src, docEnd, dst, validator);
+				if (status != cascade_status::proceed) {
+					return nullptr;
+				}
+			}
+			validator.flush();
+			status = state.error ? cascade_status::failed : cascade_status::proceed;
+			return status == cascade_status::proceed ? src : nullptr;
 		}
 	};
 
@@ -376,27 +452,82 @@ namespace jsonifier::internal {
 		}
 	};
 
+	struct cascade_closing_quote_step {
+		template<uint64_t index> JSONIFIER_INLINE static read_buffer_ptr impl(read_buffer_ptr openQuote, read_buffer_ptr& bound, read_buffer_ptr& close) noexcept {
+			static constexpr uint64_t width{ cascade_width_v<index> };
+			using lane = cascade_lanes<width>;
+			const simd_register_t<width> quoteLanes{ lane::template splat<uint_c_v<'"'>>() };
+			while (static_cast<uint64_t>(bound - openQuote) > width) {
+				const uint64_t quotes{ lane::bits(simd::opCmpEqRaw(lane::load(bound - width), quoteLanes)) };
+				if (quotes != 0) {
+					close = bound - width + (std::bit_width(quotes) - 1);
+					return nullptr;
+				}
+				bound -= width;
+			}
+			return bound;
+		}
+	};
+
+	struct cascade_closing_quote_swar {
+		JSONIFIER_INLINE static read_buffer_ptr impl(read_buffer_ptr openQuote, read_buffer_ptr bound) noexcept {
+			while (static_cast<uint64_t>(bound - openQuote) > cascadeSwarBytes) {
+				uint64_t word;
+				pow2_memcpy::impl<sizeof(word)>(&word, bound - cascadeSwarBytes);
+				const uint64_t quotes{ cascade_swar::matchesExact<uint_c_v<'"'>>(word) };
+				if (quotes != 0) {
+					return bound - cascadeSwarBytes + ((std::bit_width(quotes) - 1) >> 3);
+				}
+				bound -= cascadeSwarBytes;
+			}
+			while (*--bound != uint_c_v<'"'>) {
+			}
+			return bound;
+		}
+	};
+
 	struct string_cascade {
 		template<typename loader = cascade_bounded_loader>
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> exactImpl(read_buffer_ptr src, read_buffer_ptr contentEnd, read_buffer_ptr docEnd, write_buffer_ptr dst) noexcept {
 			utf8_validation_state state{};
-			if (!cascade_exact_loop<cascadeWidestBytes>::impl(src, contentEnd, dst, state)) [[unlikely]] {
+			if (!string_parse_executor<cascade_exact_step, cascade_range>::impl(src, contentEnd, dst, state)) [[unlikely]] {
 				return nullptr;
-			}
-			if constexpr (cascadeMidBytes < cascadeWidestBytes) {
-				if (!cascade_exact_loop<cascadeMidBytes>::impl(src, contentEnd, dst, state)) [[unlikely]] {
-					return nullptr;
-				}
-			}
-			if constexpr (16 < cascadeMidBytes) {
-				if (!cascade_exact_loop<16>::impl(src, contentEnd, dst, state)) [[unlikely]] {
-					return nullptr;
-				}
 			}
 			return cascade_exact_tail<loader>::impl(src, contentEnd, docEnd, dst, state);
 		}
 
+		JSONIFIER_INLINE static cascade_status openTail(read_buffer_ptr& src, read_buffer_ptr docEnd, write_buffer_ptr& dst, utf8_validation_state& state) noexcept {
+			while (src < docEnd) {
+				cascade_status status{ state.prevIncomplete ? cascade_status::proceed : cascade_open_swar::impl(src, docEnd, dst) };
+				if (status == cascade_status::proceed) {
+					status = cascade_open_scan<16, false>::impl(src, docEnd, dst, state);
+				}
+				if (status != cascade_status::proceed) {
+					return status;
+				}
+				state.reset();
+			}
+			return cascade_status::failed;
+		}
+
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> openDescendingImpl(read_buffer_ptr& src, read_buffer_ptr docEnd, write_buffer_ptr dst) noexcept {
+			utf8_validation_state state{};
+			cascade_status status{ cascade_status::proceed };
+			if (string_parse_executor<cascade_open_step, cascade_range>::impl(src, docEnd, dst, state, status)) {
+				status = openTail(src, docEnd, dst, state);
+			}
+			return status == cascade_status::done ? dst : nullptr;
+		}
+
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> openImpl(read_buffer_ptr& src, read_buffer_ptr docEnd, write_buffer_ptr dst) noexcept {
+			if constexpr (cascadeOpenDescending) {
+				return openDescendingImpl(src, docEnd, dst);
+			} else {
+				return openAscendingImpl(src, docEnd, dst);
+			}
+		}
+
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> openAscendingImpl(read_buffer_ptr& src, read_buffer_ptr docEnd, write_buffer_ptr dst) noexcept {
 			utf8_validation_state state{};
 			while (src < docEnd) {
 				cascade_status status{ cascade_open_swar::impl(src, docEnd, dst) };
@@ -440,17 +571,11 @@ namespace jsonifier::internal {
 		}
 
 		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> findClosingQuote(read_buffer_ptr openQuote, read_buffer_ptr bound) noexcept {
-			const simd_register_t<16> quoteLanes{ cascade_lanes<16>::splat<uint_c_v<'"'>>() };
-			while (static_cast<uint64_t>(bound - openQuote) > 16) {
-				const uint64_t quotes{ cascade_lanes<16>::bits(simd::opCmpEqRaw(cascade_lanes<16>::load(bound - 16), quoteLanes)) };
-				if (quotes != 0) {
-					return bound - 16 + (std::bit_width(quotes) - 1);
-				}
-				bound -= 16;
+			read_buffer_ptr close{};
+			if (!string_parse_executor<cascade_closing_quote_step, cascade_range>::impl(openQuote, bound, close)) {
+				return close;
 			}
-			while (*--bound != uint_c_v<'"'>) {
-			}
-			return bound;
+			return cascade_closing_quote_swar::impl(openQuote, bound);
 		}
 	};
 
@@ -515,59 +640,119 @@ namespace jsonifier::internal {
 		return assignExactString(value, src, close, docEnd);
 	}
 
-	template<uint64_t width> struct cascade_quote_scan {
-		JSONIFIER_INLINE static bool impl(read_buffer_ptr src, read_buffer_ptr docEnd, uint64_t& rawLength, bool& nonAscii, bool& hasEscapes) noexcept {
-			using lane = cascade_lanes<width>;
+	struct cascade_quote_result {
+		uint64_t rawLength{};
+		uint64_t carry{};
+		cascade_status status{};
+		bool hasEscapes{};
+		bool nonAscii{};
+	};
+
+	template<uint64_t width, bool bounded> struct cascade_quote_scan {
+		using lane = cascade_lanes<width>;
+
+		JSONIFIER_INLINE static bool more(read_buffer_ptr src, read_buffer_ptr docEnd) noexcept {
+			if constexpr (bounded) {
+				return static_cast<uint64_t>(docEnd - src) >= width;
+			} else {
+				return src < docEnd;
+			}
+		}
+
+		JSONIFIER_INLINE static simd_register_t<width> load(read_buffer_ptr src, read_buffer_ptr docEnd) noexcept {
+			if constexpr (bounded) {
+				return lane::load(src);
+			} else {
+				return cascade_guarded_load<width>::impl(src, docEnd);
+			}
+		}
+
+		JSONIFIER_INLINE static cascade_status impl(read_buffer_ptr& src, read_buffer_ptr start, read_buffer_ptr docEnd, cascade_quote_result& result) noexcept {
 			const simd_register_t<width> laneIndicesLocal{ lane::indices() };
 			const simd_register_t<width> slashLanes{ lane::template splat<uint_c_v<'\\'>>() };
 			const simd_register_t<width> quoteLanes{ lane::template splat<uint_c_v<'"'>>() };
 			const simd_register_t<width> spaces{ lane::template splat<0x20>() };
-			read_buffer_ptr const start{ src };
 			simd_register_t<width> highs{};
-			uint64_t carryLocal{};
-			while (src < docEnd) {
-				const simd_register_t<width> values{ cascade_guarded_load<width>::impl(src, docEnd) };
+			while (more(src, docEnd)) {
+				const simd_register_t<width> values{ load(src, docEnd) };
 				const uint64_t quotes{ lane::bits(simd::opCmpEqRaw(values, quoteLanes)) };
 				const uint64_t slashes{ lane::bits(simd::opCmpEqRaw(values, slashLanes)) };
-				uint64_t stopMask{ (quotes | slashes | lane::bits(simd::opCmpLtRaw(values, spaces))) & ~carryLocal };
-				carryLocal = 0;
-				if (stopMask != 0) {
-					do {
-						const uint64_t offset{ static_cast<uint64_t>(std::countr_zero(stopMask)) };
-						const uint64_t bit{ uint64_t{ 1 } << offset };
-						if ((quotes & bit) != 0) {
-							nonAscii  = lane::bits(simd::opOr(highs, lane::keepThrough(values, offset, laneIndicesLocal, spaces))) != 0;
-							rawLength = static_cast<uint64_t>(src - start) + offset;
-							return src + offset < docEnd;
-						}
-						if ((slashes & bit) == 0) [[unlikely]] {
-							return false;
-						}
-						hasEscapes = true;
-						carryLocal = static_cast<uint64_t>(offset + 1 == width);
-						stopMask &= ~(bit | (bit << 1));
-					} while (stopMask != 0);
+				uint64_t stopMask{ (quotes | slashes | lane::bits(simd::opCmpLtRaw(values, spaces))) & ~result.carry };
+				result.carry = 0;
+				while (stopMask != 0) {
+					const uint64_t offset{ static_cast<uint64_t>(std::countr_zero(stopMask)) };
+					const uint64_t bit{ uint64_t{ 1 } << offset };
+					if ((quotes & bit) != 0) {
+						result.nonAscii	 = result.nonAscii || lane::bits(simd::opOr(highs, lane::keepThrough(values, offset, laneIndicesLocal, spaces))) != 0;
+						result.rawLength = static_cast<uint64_t>(src - start) + offset;
+						return src + offset < docEnd ? cascade_status::done : cascade_status::failed;
+					}
+					if ((slashes & bit) == 0) [[unlikely]] {
+						return cascade_status::failed;
+					}
+					result.hasEscapes = true;
+					result.carry	  = static_cast<uint64_t>(offset + 1 == width);
+					stopMask &= ~(bit | (bit << 1));
 				}
 				highs = simd::opOr(highs, values);
 				src += width;
 			}
-			return false;
+			result.nonAscii = result.nonAscii || lane::bits(highs) != 0;
+			return bounded ? cascade_status::proceed : cascade_status::failed;
 		}
 	};
 
-	template<uint64_t width> struct cascade_span_validator {
-		JSONIFIER_INLINE static bool impl(read_buffer_ptr src, read_buffer_ptr srcEnd, read_buffer_ptr docEnd) noexcept {
-			using lane = cascade_lanes<width>;
-			utf8_validation_state state{};
+	struct cascade_quote_step {
+		template<uint64_t index>
+		JSONIFIER_INLINE static read_buffer_ptr impl(read_buffer_ptr& src, read_buffer_ptr start, read_buffer_ptr docEnd, cascade_quote_result& result) noexcept {
+			result.status = cascade_quote_scan<cascade_width_v<index>, true>::impl(src, start, docEnd, result);
+			return result.status == cascade_status::proceed ? src : nullptr;
+		}
+	};
+
+	struct cascade_quote_finder {
+		JSONIFIER_INLINE static bool impl(read_buffer_ptr src, read_buffer_ptr docEnd, cascade_quote_result& result) noexcept {
+			read_buffer_ptr current{ src };
+			if constexpr (cascadeOpenDescending) {
+				if (string_parse_executor<cascade_quote_step, cascade_range>::impl(current, src, docEnd, result)) {
+					result.status = cascade_quote_scan<16, false>::impl(current, src, docEnd, result);
+				}
+			} else {
+				result.status = cascade_quote_scan<cascadeWidestBytes, false>::impl(current, src, docEnd, result);
+			}
+			return result.status == cascade_status::done;
+		}
+	};
+
+	struct cascade_span_step {
+		template<uint64_t index> JSONIFIER_INLINE static read_buffer_ptr impl(read_buffer_ptr& src, read_buffer_ptr srcEnd, utf8_validation_state& state) noexcept {
+			static constexpr uint64_t width{ cascade_width_v<index> };
 			cascade_validator<width> validator{ state };
 			while (static_cast<uint64_t>(srcEnd - src) >= width) {
-				validator.checkRegister(lane::load(src));
+				validator.checkRegister(cascade_lanes<width>::load(src));
 				src += width;
 			}
-			const uint64_t remaining{ static_cast<uint64_t>(srcEnd - src) };
-			if (remaining != 0) {
-				validator.checkRegister(lane::keepThrough(cascade_guarded_load<width>::impl(src, docEnd), remaining - 1, lane::indices(), lane::template splat<0x20>()));
+			validator.flush();
+			return state.error ? nullptr : src;
+		}
+	};
+
+	struct cascade_span_validator {
+		JSONIFIER_INLINE static bool impl(read_buffer_ptr src, read_buffer_ptr srcEnd, read_buffer_ptr docEnd) noexcept {
+			using lane = cascade_lanes<16>;
+			utf8_validation_state state{};
+			if (!string_parse_executor<cascade_span_step, cascade_range>::impl(src, srcEnd, state)) [[unlikely]] {
+				return false;
 			}
+			const uint64_t remaining{ static_cast<uint64_t>(srcEnd - src) };
+			if (remaining == 0) {
+				return !state.prevIncomplete;
+			}
+			if (!state.prevIncomplete && cascade_swar_window::impl<cascade_bounded_loader>(src, docEnd, remaining).highs == 0) {
+				return true;
+			}
+			cascade_validator<16> validator{ state };
+			validator.checkRegister(lane::keepThrough(cascade_guarded_load<16>::impl(src, docEnd), remaining - 1, lane::indices(), lane::template splat<0x20>()));
 			validator.flush();
 			return !state.error && !state.prevIncomplete;
 		}
@@ -584,15 +769,15 @@ namespace jsonifier::internal {
 	};
 
 	template<typename string_type> JSONIFIER_INLINE bool assignOpenString(string_type& value, read_buffer_ptr src, read_buffer_ptr docEnd, uint64_t& rawLength) {
-		bool hasEscapes{};
-		bool nonAscii{};
-		if (!cascade_quote_scan<cascadeWidestBytes>::impl(src, docEnd, rawLength, nonAscii, hasEscapes)) [[unlikely]] {
+		cascade_quote_result result{};
+		if (!cascade_quote_finder::impl(src, docEnd, result)) [[unlikely]] {
 			return false;
 		}
-		if (hasEscapes) [[unlikely]] {
+		rawLength = result.rawLength;
+		if (result.hasEscapes) [[unlikely]] {
 			return assignExactString(value, src, src + rawLength, docEnd);
 		}
-		if (nonAscii && !cascade_span_validator<cascadeWidestBytes>::impl(src, src + rawLength, docEnd)) [[unlikely]] {
+		if (result.nonAscii && !cascade_span_validator::impl(src, src + rawLength, docEnd)) [[unlikely]] {
 			return false;
 		}
 		if constexpr (resize_and_overwriteable_types<string_type>) {

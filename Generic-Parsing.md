@@ -17,11 +17,11 @@ Jsonifier's two earlier papers were about parsing JSON into known types. If the 
 - zero-copy string extraction;
 - a SIMD field index that is only built for objects that are actually being read out of order.
 
-The benchmark suite reads every document four ways: every field in order, every field with each object's keys in reverse, a sparse subset of fields in order, and that subset in reverse. Each document is read both at full size and as a small (≤5 KiB) copy, and every single-document test runs twice: once filling freshly allocated output objects on every iteration, and once reusing the same cleared output objects, whose buffers keep their capacity. Across five platform/compiler builds, Jsonifier won 1,600 of 1,650 single-document results against simdjson On Demand, tied 12 and lost 38. On reverse-order reads it won 395 of 400. On Windows/MSVC it won 325 of 330 single-document results, tied 4 and lost 1.
+The benchmark suite reads every document four ways: every field in order, every field with each object's keys in reverse, a sparse subset of fields in order, and that subset in reverse. Each document is read both at full size and as a small (≤5 KiB) copy, and every single-document test runs twice: once filling freshly allocated output objects on every iteration, and once reusing the same cleared output objects, whose buffers keep their capacity. Across five platform/compiler builds, Jsonifier won 1,607 of 1,650 single-document results against simdjson On Demand, tied 9 and lost 34. On reverse-order reads it won 398 of 400. On Windows/MSVC it won 328 of 330 single-document results and lost 2.
 
-The same parser also reads streams of many documents, such as NDJSON or comma-separated records, through `iterateMany`, the counterpart of simdjson's `iterate_many` (§8). Across five platform/compiler builds, on 30 streaming tests, Jsonifier won 148 of 150 results and lost 2, and it won all 120 corpus record-stream results.
+The same parser also reads streams of many documents, such as NDJSON or comma-separated records, through `iterateMany`, the counterpart of simdjson's `iterate_many` (§8). Across five platform/compiler builds, on 30 streaming tests, Jsonifier won 149 of 150 results and tied 1, and it won all 120 corpus record-stream results.
 
-The whole suite was also run on three AVX-512 builds on an AMD EPYC 9V45, against simdjson's own AVX-512 kernel (§9). There Jsonifier won 927 of 990 single-document results, tied 17 and lost 46, won 238 of 240 reverse-order results and lost none, and won 76 of 90 streaming results.
+The whole suite was also run on three AVX-512 builds on an AMD EPYC 9V45, against simdjson's own AVX-512 kernel (§9). There Jsonifier won 945 of 990 single-document results, tied 7 and lost 38, won all 240 reverse-order results, and won 81 of 90 streaming results.
 
 ---
 
@@ -197,20 +197,20 @@ The trail and the field index therefore split objects by size rather than overla
 - **Document sizes:** the full-size tests read the corpus documents as they are (from 11.8 KB for Google Maps up to 2.1 MB for Canada, minified). The *Small* tests read a truncated copy of each document: every array, and every object keyed by numbers, is cut to the same number of elements, and that number is the largest one that keeps the minified document at or under 5 KiB. The prettified small documents are the same values printed with indentation. Small documents put more weight on per-document setup, stage 1's fixed costs and the first lookups into each object, and less on steady-state throughput.
 - **Allocation: fresh and reused.** Every single-document test runs twice for both libraries. In the **fresh** run, each iteration fills a newly constructed output struct, so every string, vector and nested object it holds is allocated again on every parse. In the **reused** run (`(Reused)` in the harness), one output struct lives across iterations and is cleared before each one, so its strings and vectors keep their capacity and the parse writes into buffers that are already allocated. In both runs each library keeps one parser for the whole test, so its tape, string buffer and other internal buffers are reused, as a long-running application would reuse them. The streaming tests (§8) run fresh only.
 - **Readers:** the reverse and sparse readers are hand-written mirrors of the in-order readers. Both libraries fill the same structs through the same field-by-field traversal. The in-order and sparse readers use each library's ordered lookup (`findField`, `find_field`), and the reverse and sparse-reverse readers use its unordered lookup (`findFieldUnordered`, `find_field_unordered`).
-- **Correctness:** on the measured commits, the stage-1 structural tape Jsonifier builds for each of the 25 full-size single-document inputs, including Apache Builds and Github Events, was compared position by position with simdjson's, read directly from upstream simdjson's internal stage-1 parser after `stage1()`, with no fork or patch. All 2,634,960 positions match on each of the 5 builds (`correctness-validation-main`), and on the 3 AVX-512 builds as well (`correctness-validation-avx512-main`), all at Jsonifier `a1328b5` and simdjson `4ba1cb3`, the benchmarked commits, on November 27, 2026 (the two macOS benchmark builds ran `fececf7`, which differs from `a1328b5` only by a trailing newline in one header). The tape checks ran on cloud-hosted CI runners, not on the benchmark hosts: their Linux builds report Azure kernels (`7.0.0-1020-azure`), the harness does not record their CPU model, and of their compilers only Linux/GCC differs from the benchmark builds' (GCC 16.0.1, against 16.2.1 below); MSVC 19.52, Clang 24.0 and the macOS GCC 16.2.0 and Clang 23.1.6 are the same. The AVX-512 builds could not run on the Core i9-14900KF, which has no AVX-512; their benchmarks ran on separate cloud hosts, described in §9. The benchmark runs of §7 and §8 did not use those runners: their Linux builds ran on the 14900KF under `7.0.0-43-generic`, the "Linux 7.0.0" of the build table below.
-- **Convergence:** a result counts only if its retained epoch meets the RSE and mean-shift limits; non-converged results stay in the tallies and are marked (n/c) in the tables. 12 of the 1,650 single-document results and 16 of the 150 streaming results did not converge (see §10). The x86 builds used RSE < 5% and shift < 2.5%. The NEON builds ran on virtualized Apple M2 Pro hosts and used RSE < 10% and shift < 5%.
-- **Integer parsing:** on every build except Windows/MSVC, Jsonifier reads integers with a SWAR parser ported from void-numerics, which consumes digits in 8-, 4-, 2- and 1-byte chunks instead of one at a time. The MSVC build uses an unrolled, bounds-checked digit parser instead. On the same CPU, Jsonifier reads Int64 (fresh) at 570.0 MB/s under MSVC against 721.7 MB/s under Linux/Clang, and Uint64 at 534.1 against 709.3 MB/s; simdjson reads Int64 at 321.9 against 375.6 MB/s and Uint64 at 301.3 against 366.2 MB/s.
+- **Correctness:** on the measured commits, the stage-1 structural tape Jsonifier builds for each of the 25 full-size single-document inputs, including Apache Builds and Github Events, was compared position by position with simdjson's, read directly from upstream simdjson's internal stage-1 parser after `stage1()`, with no fork or patch. All 2,634,960 positions match on each of the 5 builds (`correctness-validation-main`), and on the 3 AVX-512 builds as well (`correctness-validation-avx512-main`), all at Jsonifier `e7d0d31` and simdjson `6584ccc`, the benchmarked commits, on November 30, 2026. The tape checks ran on cloud-hosted CI runners, not on the benchmark hosts: their Linux builds report cloud kernels (`7.0.0-1020-azure`, and `7.0.0-1018-aws` for the AVX-512 Linux/GCC check), the harness does not record their CPU model, and of their compilers only Linux/GCC differs from the benchmark builds' (GCC 16.0.1, against 16.2.1 below); MSVC 19.52, Clang 24.0 and the macOS GCC 16.2.0 and Clang 23.1.6 are the same. The AVX-512 builds could not run on the Core i9-14900KF, which has no AVX-512; their benchmarks ran on separate cloud hosts, described in §9. The benchmark runs of §7 and §8 did not use those runners: their Linux builds ran on the 14900KF under `7.0.0-44-generic`, the "Linux 7.0.0" of the build table below.
+- **Convergence:** a result counts only if its retained epoch meets the RSE and mean-shift limits; non-converged results stay in the tallies and are marked (n/c) in the tables. 20 of the 1,650 single-document results and 8 of the 150 streaming results did not converge (see §10). The x86 builds used RSE < 5% and shift < 2.5%. The NEON builds ran on virtualized Apple M2 Pro hosts and used RSE < 10% and shift < 5%.
+- **Integer parsing:** on every build except Windows/MSVC, Jsonifier reads integers with a SWAR parser ported from void-numerics, which consumes digits in 8-, 4-, 2- and 1-byte chunks instead of one at a time. The MSVC build uses an unrolled, bounds-checked digit parser instead. On the same CPU, Jsonifier reads Int64 (fresh) at 578.5 MB/s under MSVC against 648.1 MB/s under Linux/Clang, and Uint64 at 521.0 against 621.5 MB/s; simdjson reads Int64 at 332.6 against 375.4 MB/s and Uint64 at 289.3 against 350.0 MB/s.
 - **Builds:**
 
 | Build | Stage-1 kernel | Converged, full size | Converged, small | Converged, total |
 |---|---|---|---|---|
-| Windows 10.0.26200 / MSVC 19.52 | AVX2 | 167 / 170 | 155 / 160 | 322 / 330 |
-| Linux 7.0.0 / Clang 24.0 | AVX2 | 170 / 170 | 160 / 160 | 330 / 330 |
+| Windows 10.0.26200 / MSVC 19.52 | AVX2 | 168 / 170 | 160 / 160 | 328 / 330 |
+| Linux 7.0.0 / Clang 24.0 | AVX2 | 169 / 170 | 160 / 160 | 329 / 330 |
 | Linux 7.0.0 / GCC 16.2.1 | AVX2 | 170 / 170 | 160 / 160 | 330 / 330 |
-| macOS 25.6 (M2 Pro, virtual) / GCC 16.2.0 | NEON | 167 / 170 | 160 / 160 | 327 / 330 |
-| macOS 25.6 (M2 Pro, virtual) / Clang 23.1.6 | NEON | 169 / 170 | 160 / 160 | 329 / 330 |
+| macOS 25.6 (M2 Pro, virtual) / GCC 16.2.0 | NEON | 165 / 170 | 159 / 160 | 324 / 330 |
+| macOS 25.6 (M2 Pro, virtual) / Clang 23.1.6 | NEON | 163 / 170 | 156 / 160 | 319 / 330 |
 
-Every build ran BenchmarkSuite `ff0f871` and simdjson `4ba1cb3`; the three x86 builds ran Jsonifier `a1328b5` and the two macOS builds `fececf7`, which differs from it only by a trailing newline in one header. Each build compiles one stage-1 tier, chosen at configure time (§3.5), and the table lists the kernel each build ran. The x86 builds ran on an Intel Core i9-14900KF. The five builds ran on November 27 and 28, 2026, and the results were published to `generic-parsing-main`.
+Every build ran BenchmarkSuite `23af44c` and simdjson `6584ccc`; four builds ran Jsonifier `e7d0d31`, and Windows/MSVC ran `b2e57bf`, which differs from it only in the serializer (`serialize_impl.hpp`), so the parsing code is the same. Each build compiles one stage-1 tier, chosen at configure time (§3.5), and the table lists the kernel each build ran. The x86 builds ran on an Intel Core i9-14900KF. The five builds ran on November 30, 2026, and the results were published to `generic-parsing-main`.
 
 ## 7. Results
 
@@ -222,254 +222,253 @@ The percentages below are Jsonifier's throughput relative to simdjson On Demand.
 
 | Build | POD | In order | Reverse | Sparse | Sparse reverse | Small, in order | Small, reverse | Small, sparse | Small, sparse reverse | Total |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Windows / MSVC | 5-0-0 | 17-2-1 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 162-2-1 |
-| Linux / Clang | 4-0-1 | 20-0-0 | 20-0-0 | 17-1-2 | 19-0-1 | 18-0-2 | 20-0-0 | 20-0-0 | 19-0-1 | 157-1-7 |
-| Linux / GCC | 4-0-1 | 19-0-1 | 20-0-0 | 20-0-0 | 20-0-0 | 18-0-2 | 18-0-2 | 20-0-0 | 20-0-0 | 159-0-6 |
-| macOS / GCC | 5-0-0 | 19-0-1 | 20-0-0 | 19-0-1 | 20-0-0 | 18-2-0 | 20-0-0 | 18-1-1 | 19-1-0 | 158-4-3 |
-| macOS / Clang | 4-0-1 | 19-1-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 163-1-1 |
-| **All** | **22-0-3** | **94-3-3** | **100-0-0** | **96-1-3** | **99-0-1** | **94-2-4** | **98-0-2** | **98-1-1** | **98-1-1** | **799-8-18** |
+| Windows / MSVC | 5-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 19-0-1 | 20-0-0 | 164-0-1 |
+| Linux / Clang | 4-0-1 | 20-0-0 | 20-0-0 | 18-0-2 | 18-0-2 | 19-0-1 | 20-0-0 | 20-0-0 | 20-0-0 | 159-0-6 |
+| Linux / GCC | 4-0-1 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 164-0-1 |
+| macOS / GCC | 5-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 19-1-0 | 18-1-1 | 20-0-0 | 18-1-1 | 19-1-0 | 159-4-2 |
+| macOS / Clang | 5-0-0 | 20-0-0 | 19-1-0 | 18-1-1 | 19-0-1 | 18-1-1 | 20-0-0 | 18-0-2 | 18-0-2 | 155-3-7 |
+| **All** | **23-0-2** | **100-0-0** | **99-1-0** | **96-1-3** | **96-1-3** | **95-2-3** | **100-0-0** | **95-1-4** | **97-1-2** | **801-7-17** |
 
 **Reused output objects:**
 
 | Build | POD | In order | Reverse | Sparse | Sparse reverse | Small, in order | Small, reverse | Small, sparse | Small, sparse reverse | Total |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Windows / MSVC | 5-0-0 | 18-2-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 163-2-0 |
-| Linux / Clang | 4-0-1 | 20-0-0 | 20-0-0 | 18-0-2 | 19-0-1 | 17-0-3 | 19-0-1 | 20-0-0 | 20-0-0 | 157-0-8 |
-| Linux / GCC | 4-0-1 | 19-0-1 | 20-0-0 | 20-0-0 | 20-0-0 | 18-0-2 | 18-0-2 | 20-0-0 | 20-0-0 | 159-0-6 |
-| macOS / GCC | 5-0-0 | 17-1-2 | 20-0-0 | 19-0-1 | 20-0-0 | 20-0-0 | 20-0-0 | 19-1-0 | 19-0-1 | 159-2-4 |
-| macOS / Clang | 4-0-1 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 19-0-1 | 163-0-2 |
-| **All** | **22-0-3** | **94-3-3** | **100-0-0** | **97-0-3** | **99-0-1** | **95-0-5** | **97-0-3** | **99-1-0** | **98-0-2** | **801-4-20** |
+| Windows / MSVC | 5-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 19-0-1 | 20-0-0 | 164-0-1 |
+| Linux / Clang | 4-0-1 | 20-0-0 | 20-0-0 | 18-0-2 | 18-0-2 | 19-0-1 | 20-0-0 | 20-0-0 | 20-0-0 | 159-0-6 |
+| Linux / GCC | 4-0-1 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 164-0-1 |
+| macOS / GCC | 5-0-0 | 20-0-0 | 20-0-0 | 19-0-1 | 18-0-2 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 162-0-3 |
+| macOS / Clang | 5-0-0 | 19-0-1 | 20-0-0 | 19-0-1 | 19-0-1 | 20-0-0 | 19-0-1 | 18-2-0 | 18-0-2 | 157-2-6 |
+| **All** | **23-0-2** | **99-0-1** | **100-0-0** | **96-0-4** | **95-0-5** | **99-0-1** | **99-0-1** | **97-2-1** | **98-0-2** | **806-2-17** |
 
 
 Each cell is wins-ties-losses.
 
-Across all 1,650 single-document results (12 of them did not converge; see §10), Jsonifier won 1,600, tied 12 and lost 38: 799-8-18 with fresh output objects and 801-4-20 with reused ones.
+Across all 1,650 single-document results (20 of them did not converge; see §10), Jsonifier won 1,607, tied 9 and lost 34: 801-7-17 with fresh output objects and 806-2-17 with reused ones.
 
-- **Reverse order is almost all wins at both sizes.** Across fresh and reused runs, Jsonifier won all 200 full-size reverse results and 195 of 200 small reverse results (no ties, 5 losses). MSVC, macOS/GCC and macOS/Clang went 80-0-0, Linux/Clang 79-0-1 and Linux/GCC 76-0-4. Every loss is Canada Small: Linux/GCC in both forms and both runs (−3.0% to −5.2%) and prettified and reused on Linux/Clang (−1.9%).
-- **Windows/MSVC lost 1 of its 330 single-document results, minified Marine IK read in order** (fresh, −3.3%). Its 4 ties are minified Canada read in order (fresh), minified Marine IK read in order (reused) and prettified Marine IK read in order in both runs. It won all 10 POD results, all 80 reverse results, all 160 sparse and sparse-reverse results and all 40 small in-order results.
-- **Reusing the output objects helps both libraries and changes few verdicts.** Comparing each test's reused run with its fresh run, the median speedup from reuse is 7.7–15.1% for Jsonifier and 5.6–11.2% for simdjson, depending on the build. Jsonifier's margin over simdjson moves by a median +1.6 percentage points on macOS/Clang, +1.8 on Linux/GCC, +2.2 on Linux/Clang and +3.9 on macOS/GCC and MSVC. On MSVC, Discord Reverse (min) goes from +193.9% to +230.9%, and Apache Builds (min) from +9.3% to +16.1%.
+- **Reverse order is almost all wins at both sizes.** Across fresh and reused runs, Jsonifier won 199 of 200 full-size reverse results (1 tie) and 199 of 200 small reverse results (1 loss). Every build but macOS/Clang went 80-0-0; macOS/Clang went 78-1-1, tying prettified Google Maps (fresh, +0.8%) and losing prettified Google Maps Small (reused, −1.4%).
+- **Windows/MSVC lost 2 of its 330 single-document results, both minified Marine IK Small read sparse** (−6.7% fresh, −9.8% reused), and tied none. It won all 10 POD results, all 160 in-order results at both sizes, all 80 reverse results, all 80 sparse-reverse results and 78 of its 80 sparse results.
+- **Reusing the output objects helps both libraries and changes few verdicts.** Comparing each test's reused run with its fresh run, the median speedup from reuse is 8.8–16.3% for Jsonifier and 5.7–11.5% for simdjson, depending on the build. Jsonifier's margin over simdjson moves by a median +2.1 percentage points on Linux/Clang, +2.8 on Linux/GCC, +4.9 on macOS/Clang, +5.2 on MSVC and +6.9 on macOS/GCC. On MSVC, Discord Reverse (min) goes from +187.7% to +225.4%, and Apache Builds (min) from +4.8% to +15.6%.
 
 ### 7.2 POD tests
 
 | Test | MSVC | Linux Clang | Linux GCC | macOS GCC | macOS Clang |
 |---|---|---|---|---|---|
-| Bool | +102.6% / +101.6% | +32.8% / +30.5% | +68.1% / +80.4% | +115.2% / +124.5% | +42.1% / +34.9% |
-| Double | +83.4% / +91.5% | +64.1% / +67.5% | +69.8% / +84.8% | +88.5% / +111.3% | +60.7% / +89.1% |
-| Int64 | +77.1% / +95.8% | +92.1% / +99.0% | +124.2% / +140.7% | +115.8% / +139.0% | +71.1% / +95.9% |
-| String | +1.4% / +9.7% | −26.4% / −30.4% | −7.4% / −4.9% | +24.2% / +26.7% | −16.1% / −13.0% |
-| Uint64 | +77.3% / +92.7% | +93.7% / +107.9% | +135.2% / +155.7% | +134.9% / +147.3% | +140.6% / +116.0% |
+| Bool | +101.2% / +110.4% | +21.2% / +22.7% | +63.8% / +75.6% | +78.5% / +95.1% | +87.7% / +35.3% |
+| Double | +46.1% / +67.2% | +39.9% / +36.0% | +67.7% / +77.4% | +105.0% / +130.6% | +35.3% / +87.3% |
+| Int64 | +73.9% / +92.4% | +72.6% / +81.2% | +133.0% / +152.3% | +122.7% / +162.1% | +90.0% / +136.9% |
+| String | +2.9% / +5.0% | −26.8% / −32.4% | −10.1% / −7.8% | +12.8% / +34.4% | +5.5% / +24.0% |
+| Uint64 | +80.1% / +96.8% | +77.6% / +82.0% | +136.4% / +159.5% | +134.0% / +110.3% | +80.3% / +95.5% |
 
 ### 7.3 Documents, in order
 
 | Test | MSVC | Linux Clang | Linux GCC | macOS GCC | macOS Clang |
 |---|---|---|---|---|---|
-| Apache Builds (min) | +9.3% / +16.1% | +14.0% / +20.9% | +23.3% / +35.9% | +38.6% / +64.8% | +24.6% / +23.6% (n/c) |
-| Apache Builds (pretty) | +8.0% / +15.8% | +15.1% / +20.7% | +24.1% / +34.0% | +22.2% / +59.0% | tie / +19.3% |
-| Canada (min) | tie / +1.5% | +2.8% / +2.5% | −3.2% / −3.7% | +1.1% / −2.6% | +7.0% / +8.6% |
-| Canada (pretty) | +3.1% / +6.1% | +2.0% / +2.0% | +2.6% / +1.7% | +7.1% / +5.7% | +4.8% / +5.0% |
-| CitmCatalog (min) | +17.9% / +15.5% | +11.1% / +14.7% | +23.4% / +25.5% | +9.5% / +11.7% | +13.4% / +14.0% |
-| CitmCatalog (pretty) | +18.6% / +16.9% | +6.6% / +7.8% | +19.9% / +24.6% | +21.9% / +17.2% | +8.6% / +9.3% |
-| Discord (min) | +14.2% / +20.8% | +13.3% / +25.6% | +27.2% / +36.5% | +63.1% / +38.0% | +25.3% / +27.2% |
-| Discord (pretty) | +14.3% / +18.9% | +14.7% / +22.4% | +17.8% / +25.9% | +33.6% / +44.6% | +18.7% / +22.3% |
-| Github Events (min) | +18.7% / +33.6% | +28.7% / +33.0% | +29.9% / +34.6% | +52.9% / +55.0% | +69.1% / +58.6% |
-| Github Events (pretty) | +16.8% / +23.7% | +21.7% / +27.0% | +22.5% / +28.7% | +35.9% / +35.3% | +40.8% / +49.8% |
-| Google Maps (min) | +23.0% / +22.4% | +22.8% / +26.8% | +34.8% / +33.9% | +31.3% / +26.4% | +11.3% / +11.8% |
-| Google Maps (pretty) | +15.6% / +20.1% | +17.6% / +16.9% | +25.4% / +26.2% | +36.2% / +43.2% | +4.2% / +4.3% |
-| Instruments (min) | +21.3% / +27.8% | +6.9% / +7.5% | +11.0% / +10.8% | +7.7% / +11.7% | +14.7% / +15.9% |
-| Instruments (pretty) | +22.4% / +25.8% | +1.1% / +1.4% | +4.6% / +4.3% | +13.2% / +16.6% | +5.2% / +5.0% |
-| Marine IK (min) | −3.3% / tie | +0.6% / +1.2% | +2.9% / +3.4% | −7.2% / −4.2% | +4.3% / +5.5% |
-| Marine IK (pretty) | tie / tie (n/c) | +2.2% / +0.6% | +1.5% / +0.8% | +3.3% / tie | +3.5% / +4.9% |
-| Random (min) | +18.5% / +23.2% | +22.1% / +24.9% | +36.3% / +42.5% | +56.5% / +78.1% | +35.9% / +41.4% |
-| Random (pretty) | +18.5% / +23.2% | +20.7% / +24.4% | +31.4% / +40.1% | +45.3% / +62.3% | +30.1% / +32.9% |
-| Twitter (min) | +22.5% / +26.9% | +2.1% / +15.4% | +7.1% / +12.9% | +33.6% / +40.2% | +14.2% / +17.3% |
-| Twitter (pretty) | +18.7% / +23.0% | +3.8% / +13.8% | +1.8% / +2.5% | +20.1% / +23.8% | +9.2% / +12.0% |
+| Apache Builds (min) | +4.8% / +15.6% | +15.5% / +24.6% | +23.6% / +36.9% | +30.9% / +64.3% | +22.1% / +51.3% |
+| Apache Builds (pretty) | +8.0% / +13.1% | +14.8% / +19.4% | +20.3% / +34.3% | +44.1% / +44.5% | +21.5% / +34.8% |
+| Canada (min) | +38.4% / +47.9% | +2.6% / +11.3% | +3.7% / +4.6% | +2.6% / +2.1% | +47.1% / +37.2% |
+| Canada (pretty) | +42.9% / +48.1% | +8.8% / +10.5% | +6.0% / +7.0% | +23.9% / +36.9% | +12.4% / +33.9% |
+| CitmCatalog (min) | +22.7% / +16.6% | +12.6% / +14.9% | +23.9% / +26.7% | +35.9% / +37.7% | +24.9% / +15.8% |
+| CitmCatalog (pretty) | +18.7% / +16.3% | +8.0% / +9.0% | +20.2% / +23.5% | +10.9% / +22.5% | +31.9% / +12.6% |
+| Discord (min) | +14.8% / +24.8% | +12.6% / +22.6% | +26.5% / +39.5% | +44.0% / +59.4% | +21.5% / +41.0% |
+| Discord (pretty) | +14.4% / +21.3% | +15.5% / +21.5% | +19.1% / +24.1% | +34.1% / +35.1% | +10.5% / +20.9% |
+| Github Events (min) | +19.8% / +28.3% | +31.1% / +37.1% | +27.3% / +32.5% | +41.5% / +20.1% | +52.3% / +69.7% |
+| Github Events (pretty) | +16.1% / +23.8% | +25.9% / +29.9% | +22.5% / +26.8% | +20.5% / +55.9% | +26.6% / +48.0% |
+| Google Maps (min) | +21.1% / +21.4% | +17.0% / +23.1% | +26.2% / +30.4% | +30.7% / +33.3% | +11.8% / +15.9% |
+| Google Maps (pretty) | +19.9% / +24.5% | +10.3% / +15.8% | +22.4% / +24.6% | +30.5% / +32.0% | +9.4% / +20.7% |
+| Instruments (min) | +22.3% / +27.5% | +4.9% / +5.2% | +10.8% / +9.5% | +8.3% / +10.7% | +17.4% / +13.6% |
+| Instruments (pretty) | +23.1% / +29.1% | +2.6% / +3.1% | +5.9% / +4.7% | +17.4% / +27.7% | +8.4% / +6.7% |
+| Marine IK (min) | +48.5% / +51.7% | +19.7% / +22.0% | +20.9% / +23.2% | +2.2% (n/c) / +22.7% | +33.7% / +28.2% |
+| Marine IK (pretty) | +47.1% / +50.6% | +14.3% / +15.9% | +17.1% / +18.9% | +11.6% / +31.2% | +50.4% (n/c) / +62.7% |
+| Random (min) | +21.4% / +23.7% | +22.4% / +26.6% | +32.6% / +40.0% | +67.3% / +104.6% | +37.1% / +42.4% |
+| Random (pretty) | +15.4% / +21.9% | +22.6% / +28.1% | +28.0% / +33.3% | +33.6% / +39.8% | +28.6% / +33.5% |
+| Twitter (min) | +24.4% / +32.6% | +9.7% / +21.2% | +5.8% / +26.2% | +23.4% / +10.2% | +21.8% / −1.4% |
+| Twitter (pretty) | +20.6% / +26.0% | +3.6% / +16.1% | +4.2% / +12.3% | +27.5% / +12.9% | +36.0% / +39.6% |
 
 ### 7.4 Documents, keys in reverse order
 
 | Test | MSVC | Linux Clang | Linux GCC | macOS GCC | macOS Clang |
 |---|---|---|---|---|---|
-| Apache Builds (min) | +34.2% / +53.8% | +62.5% / +82.5% | +64.0% / +88.1% | +69.9% / +98.2% | +77.3% / +102.3% |
-| Apache Builds (pretty) | +31.6% / +44.7% | +57.7% / +75.3% | +64.8% / +84.8% | +71.8% / +105.6% | +72.2% / +58.4% |
-| Canada (min) | +2.8% / +3.0% (n/c) | +4.0% / +4.3% | +0.4% / +2.1% | +4.0% / +2.5% | +9.9% / +10.9% |
-| Canada (pretty) | +5.0% / +8.4% | +4.6% / +4.2% | +3.1% / +3.8% | +3.4% (n/c) / +7.7% (n/c) | +7.3% / +6.7% |
-| CitmCatalog (min) | +48.4% / +57.4% | +68.8% / +74.0% | +73.7% / +78.7% | +89.1% / +88.9% | +79.3% / +83.2% |
-| CitmCatalog (pretty) | +42.2% / +47.1% | +59.6% / +61.9% | +64.6% / +67.5% | +86.2% / +68.9% | +69.3% / +71.9% |
-| Discord (min) | +193.9% / +230.9% | +256.3% / +281.7% | +260.7% / +289.7% | +286.4% / +313.4% | +345.9% / +370.1% |
-| Discord (pretty) | +174.0% / +206.3% | +213.1% / +232.0% | +225.5% / +244.7% | +241.9% / +242.4% | +300.9% / +313.6% |
-| Github Events (min) | +82.9% / +112.4% | +120.2% / +141.1% | +103.5% / +119.8% | +95.3% / +136.0% | +170.4% / +195.6% |
-| Github Events (pretty) | +77.0% / +98.2% | +95.5% / +109.9% | +84.9% / +101.0% | +89.5% / +101.9% | +149.4% / +166.4% |
-| Google Maps (min) | +10.5% / +12.2% | +14.5% / +12.6% | +15.9% / +16.4% | +36.3% / +33.9% | +21.7% / +21.6% |
-| Google Maps (pretty) | +12.5% / +11.8% | +8.7% / +10.6% | +10.5% / +11.1% | +28.5% / +37.8% | +12.5% / +14.7% |
-| Instruments (min) | +179.0% / +190.0% | +166.5% / +171.9% | +164.5% / +171.8% | +144.8% / +156.2% | +240.9% / +251.1% |
-| Instruments (pretty) | +164.1% / +173.6% | +134.4% / +139.7% | +135.2% / +142.6% | +126.4% / +121.0% | +206.8% / +213.5% |
-| Marine IK (min) | +28.3% (n/c) / +32.2% | +43.8% / +44.0% | +46.6% / +48.0% | +57.6% / +44.0% | +51.7% / +54.9% |
-| Marine IK (pretty) | +38.0% / +40.1% | +47.3% / +48.9% | +48.0% / +51.8% | +47.9% (n/c) / +46.8% | +51.1% / +51.9% |
-| Random (min) | +56.7% / +68.5% | +85.3% / +96.8% | +86.0% / +98.5% | +84.9% / +121.2% | +115.5% / +124.9% |
-| Random (pretty) | +47.8% / +56.7% | +72.7% / +79.9% | +78.5% / +88.4% | +86.4% / +82.3% | +98.9% / +106.3% |
-| Twitter (min) | +162.3% / +188.8% | +150.2% / +172.0% | +133.9% / +144.4% | +125.5% / +146.8% | +236.3% / +253.6% |
-| Twitter (pretty) | +139.0% / +156.5% | +123.4% / +131.9% | +106.0% / +114.7% | +102.2% / +113.5% | +215.3% / +229.8% |
+| Apache Builds (min) | +37.6% / +55.8% | +62.7% / +81.4% | +66.5% / +88.5% | +79.5% / +108.2% | +46.6% / +84.2% |
+| Apache Builds (pretty) | +32.9% / +50.3% | +54.2% / +69.3% | +66.9% / +84.6% | +71.0% / +96.5% | +54.1% / +90.1% |
+| Canada (min) | +41.1% / +48.9% | +12.5% / +14.6% | +5.8% / +7.6% | +20.8% / +25.3% (n/c) | +52.4% (n/c) / +71.9% |
+| Canada (pretty) | +40.8% / +49.5% | +13.9% / +14.9% | +9.3% / +12.5% | +14.2% / +15.9% | +9.6% / +25.2% |
+| CitmCatalog (min) | +52.1% / +57.9% | +66.8% / +71.4% | +74.1% / +79.7% | +104.1% / +79.0% | +62.2% / +65.6% |
+| CitmCatalog (pretty) | +47.6% / +52.0% | +54.2% / +58.0% | +64.9% / +68.4% | +71.2% / +65.0% | +70.4% / +73.9% |
+| Discord (min) | +187.7% / +225.4% | +231.0% / +257.5% | +255.5% / +279.9% | +248.4% / +305.6% | +399.2% / +418.5% |
+| Discord (pretty) | +160.5% / +191.1% | +199.5% / +217.4% | +217.5% / +239.6% | +182.9% / +249.1% | +273.8% / +366.0% |
+| Github Events (min) | +95.0% / +120.5% | +125.7% / +143.2% | +98.4% / +115.3% | +85.9% / +124.1% | +166.4% / +195.9% |
+| Github Events (pretty) | +79.9% / +102.2% | +99.5% / +113.5% | +85.3% / +98.6% | +99.4% / +113.8% | +161.4% / +157.2% |
+| Google Maps (min) | +12.9% / +16.7% | +9.4% / +9.3% | +18.1% / +19.9% | +50.1% / +35.7% | +16.1% (n/c) / +24.7% |
+| Google Maps (pretty) | +15.6% / +13.5% | +3.2% / +4.7% | +9.2% / +11.3% | +14.3% / +33.2% | tie / +14.6% |
+| Instruments (min) | +173.6% / +185.8% | +161.5% / +166.4% | +168.6% / +175.5% | +112.0% / +138.5% | +200.7% / +222.8% |
+| Instruments (pretty) | +150.4% / +160.5% | +137.4% / +141.3% | +135.9% / +140.9% | +105.7% / +111.2% | +241.3% / +243.1% |
+| Marine IK (min) | +77.0% / +81.5% | +66.7% / +70.4% | +66.1% / +69.2% | +97.9% / +77.1% (n/c) | +62.4% / +70.6% (n/c) |
+| Marine IK (pretty) | +99.0% (n/c) / +86.2% (n/c) | +61.0% (n/c) / +67.7% | +67.0% / +70.0% | +69.9% (n/c) / +75.5% | +86.1% / +80.8% (n/c) |
+| Random (min) | +58.0% / +69.0% | +79.8% / +90.5% | +87.7% / +104.5% | +93.4% / +142.8% | +124.9% / +155.7% |
+| Random (pretty) | +48.3% / +59.9% | +66.1% / +75.1% | +72.7% / +84.1% | +44.5% / +58.7% | +103.6% / +80.3% |
+| Twitter (min) | +169.4% / +193.5% | +152.2% / +167.4% | +127.6% / +142.6% | +94.7% / +126.3% | +198.2% / +185.9% (n/c) |
+| Twitter (pretty) | +147.3% / +168.6% | +121.3% / +128.9% | +104.2% / +110.4% | +127.0% / +101.0% | +226.2% / +210.8% |
 
 ### 7.5 Documents, sparse fields in order
 
 | Test | MSVC | Linux Clang | Linux GCC | macOS GCC | macOS Clang |
 |---|---|---|---|---|---|
-| Apache Builds (min) | +16.0% / +28.7% | +32.1% / +39.2% | +41.7% / +65.7% | +46.5% / +87.9% | +30.0% / +32.1% |
-| Apache Builds (pretty) | +13.2% / +23.2% | +17.4% / +29.0% | +39.7% / +48.2% | +50.3% / +52.6% | +22.3% / +18.6% |
-| Canada (min) | +20.6% / +18.7% | −1.1% / −2.3% | +5.1% / +4.7% | +31.5% / +26.2% | +37.2% / +33.8% |
-| Canada (pretty) | +32.2% / +32.9% | +6.7% / +5.2% | +17.3% / +17.9% | +26.4% / +26.3% | +17.9% / +6.2% |
-| CitmCatalog (min) | +14.2% / +13.9% | +10.2% / +9.9% | +11.7% / +11.6% | +9.4% / +5.5% | +5.9% / +11.4% |
-| CitmCatalog (pretty) | +20.8% / +21.5% | +4.5% / +3.4% | +14.7% / +12.9% | +4.3% / +16.0% | +2.6% / +1.7% |
-| Discord (min) | +6.4% / +9.4% | +7.1% / +8.6% | +16.3% / +21.9% | +17.8% / +29.9% | +24.8% / +28.0% |
-| Discord (pretty) | +4.5% / +4.7% | +5.7% / +5.3% | +18.0% / +21.4% | +29.0% / +35.3% | +14.9% / +16.0% |
-| Github Events (min) | +21.9% / +27.3% | +22.2% / +22.5% | +31.4% / +32.5% | +38.6% / +37.5% | +30.3% / +30.4% |
-| Github Events (pretty) | +16.5% / +19.7% | +12.0% / +12.3% | +20.0% / +19.5% | +23.5% / +10.5% | +15.6% / +19.2% |
-| Google Maps (min) | +20.7% / +21.4% | +16.1% / +16.2% | +34.6% / +31.6% | +18.5% / +20.5% | +8.9% / +6.9% |
-| Google Maps (pretty) | +17.7% / +18.8% | +6.3% / +7.0% | +20.1% / +22.3% | +22.8% / +20.2% | +0.6% / +0.4% |
-| Instruments (min) | +21.5% / +25.1% | +18.2% / +17.2% | +20.2% / +19.5% | +17.1% / +6.9% | +23.5% / +23.4% |
-| Instruments (pretty) | +21.5% / +23.9% | +10.0% / +8.7% | +17.9% / +17.4% | +13.0% / +3.4% | +8.8% / +10.5% |
-| Marine IK (min) | +8.0% / +7.4% | tie / +0.7% | +2.7% / +2.9% | −11.2% / −10.4% | +15.6% / +16.2% |
-| Marine IK (pretty) | +19.6% / +20.1% | −3.8% / −3.4% | +6.3% / +12.5% | +18.3% / +9.8% | +8.6% / +9.0% |
-| Random (min) | +23.4% / +28.0% | +21.4% / +26.3% | +33.2% / +39.9% | +49.4% / +59.8% | +40.2% / +43.4% |
-| Random (pretty) | +27.3% / +30.3% | +13.4% / +13.7% | +22.4% / +27.3% | +35.5% / +45.0% | +28.2% / +31.1% |
-| Twitter (min) | +59.0% / +67.5% | +15.1% / +15.2% | +21.3% / +21.6% | +17.2% / +16.6% | +26.9% / +29.1% |
-| Twitter (pretty) | +53.7% / +60.5% | +7.8% / +8.3% | +15.4% / +15.9% | +15.6% / +16.5% | +16.4% / +17.4% |
+| Apache Builds (min) | +15.8% / +25.9% | +30.1% / +39.4% | +52.2% / +67.2% | +53.4% / +118.2% | +12.5% / +36.0% |
+| Apache Builds (pretty) | +10.0% / +16.9% | +23.0% / +27.4% | +34.3% / +49.2% | +29.6% / +50.0% | +26.5% / +29.2% |
+| Canada (min) | +19.2% / +18.5% | −1.3% / −2.0% | +5.8% / +5.7% | +43.0% / +24.9% | +37.6% / +46.9% |
+| Canada (pretty) | +31.1% / +31.4% | +4.3% / +6.4% | +16.5% / +18.0% | +14.7% / +6.8% | +10.7% (n/c) / +17.8% |
+| CitmCatalog (min) | +11.9% / +12.6% | +9.7% / +9.9% | +9.8% / +9.3% | +14.0% / +11.6% | tie / +10.4% |
+| CitmCatalog (pretty) | +19.2% / +19.5% | +4.5% / +4.4% | +10.3% / +10.3% | +16.8% / +3.7% | +1.9% / +12.8% |
+| Discord (min) | +14.9% / +18.6% | +8.6% / +9.1% | +17.2% / +21.2% | +29.1% / +31.8% | +10.9% / +16.1% |
+| Discord (pretty) | +13.4% / +17.6% | +4.8% / +4.8% | +14.6% / +21.7% | +29.1% / +30.9% | +16.8% / +17.2% |
+| Github Events (min) | +19.5% / +24.2% | +20.6% / +21.4% | +28.4% / +28.8% | +29.8% / +32.7% | +19.3% / +35.7% |
+| Github Events (pretty) | +14.5% / +17.3% | +12.2% / +13.8% | +18.7% / +16.9% | +9.9% / +33.6% | +21.2% / +11.9% |
+| Google Maps (min) | +18.5% / +21.8% | +6.5% / +7.5% | +28.8% / +28.3% | +2.3% / +15.0% | +8.6% / +5.2% |
+| Google Maps (pretty) | +16.3% / +18.3% | +4.7% / +7.6% | +11.2% / +12.7% | +11.8% / +44.9% | −1.1% / +15.0% |
+| Instruments (min) | +28.5% / +33.7% | +19.4% / +20.1% | +15.8% / +16.3% | +11.8% / +11.1% | +8.3% / +17.4% |
+| Instruments (pretty) | +27.2% / +31.8% | +12.7% / +13.3% | +14.1% / +14.3% | +20.4% / +11.2% | +2.2% / −9.1% |
+| Marine IK (min) | +6.7% / +6.6% | +1.5% / +1.0% | +3.2% / +2.6% | +2.9% / −5.9% | +26.6% / +19.5% |
+| Marine IK (pretty) | +19.1% / +18.2% | −4.4% / −3.1% | +7.1% / +8.9% | +8.9% / +5.2% | +5.9% / +8.5% |
+| Random (min) | +26.1% / +31.4% | +23.5% / +26.9% | +29.9% / +36.6% | +75.3% / +93.1% | +39.6% / +41.4% |
+| Random (pretty) | +21.1% / +24.3% | +11.5% / +17.1% | +17.1% / +22.5% | +36.2% / +45.8% | +25.8% / +27.5% |
+| Twitter (min) | +60.4% / +66.5% | +15.9% / +16.6% | +21.0% / +21.0% | +17.7% / +28.6% | +26.1% / +44.9% |
+| Twitter (pretty) | +50.8% / +56.0% | +8.0% / +7.8% | +14.1% / +14.0% | +1.8% / +4.1% | +10.2% / +24.3% |
 
 ### 7.6 Documents, sparse fields in reverse order
 
 | Test | MSVC | Linux Clang | Linux GCC | macOS GCC | macOS Clang |
 |---|---|---|---|---|---|
-| Apache Builds (min) | +15.0% / +21.0% | +17.6% / +20.7% | +23.8% / +29.0% | +42.4% / +62.3% | +23.2% / +29.6% |
-| Apache Builds (pretty) | +8.1% / +13.6% | +10.4% / +14.4% | +17.5% / +23.4% | +34.9% / +44.6% | +19.5% / +22.9% |
-| Canada (min) | +15.7% / +14.8% | −1.4% / −2.9% | +6.4% / +5.8% | +25.8% / +25.0% | +26.4% / +25.9% |
-| Canada (pretty) | +25.0% / +24.1% | +4.2% / +6.2% | +13.3% / +15.2% | +13.8% / +11.3% | +14.7% / +15.9% |
-| CitmCatalog (min) | +9.1% / +11.5% | +6.3% / +6.3% | +6.5% / +9.2% | +15.7% / +5.6% | +10.5% / +11.7% |
-| CitmCatalog (pretty) | +17.3% / +17.0% | +1.3% / +1.1% | +7.8% / +6.2% | +16.0% / +9.6% | +4.4% / +4.5% |
-| Discord (min) | +33.5% / +43.8% | +34.1% / +42.2% | +38.4% / +46.6% | +44.4% / +61.0% | +77.5% / +81.9% |
-| Discord (pretty) | +32.2% / +40.7% | +23.0% / +28.6% | +39.0% / +47.2% | +43.5% / +44.1% | +61.1% / +68.1% |
-| Github Events (min) | +36.9% / +45.2% | +39.7% / +42.7% | +48.7% / +50.5% | +54.0% / +50.9% | +60.0% / +61.6% |
-| Github Events (pretty) | +33.7% / +40.4% | +32.8% / +34.7% | +40.4% / +36.6% | +47.8% / +43.9% | +45.0% / +43.2% |
-| Google Maps (min) | +15.3% / +17.8% | +9.4% / +9.7% | +16.0% / +17.4% | +3.7% / +8.5% | +11.1% / +12.0% |
-| Google Maps (pretty) | +22.6% / +23.4% | +1.5% / +4.3% | +7.7% / +8.6% | +7.5% / +11.4% | +4.2% / +5.8% |
-| Instruments (min) | +28.7% / +34.0% | +35.2% / +37.9% | +26.6% / +27.3% | +24.2% / +34.4% | +44.8% / +48.0% |
-| Instruments (pretty) | +31.6% / +35.3% | +25.1% / +25.2% | +31.5% / +31.2% | +26.3% / +14.7% | +28.8% / +30.7% |
-| Marine IK (min) | +33.8% / +34.7% | +25.3% / +25.0% | +27.6% / +27.7% | +17.6% / +14.2% | +56.4% / +59.2% |
-| Marine IK (pretty) | +37.3% / +36.9% | +17.1% / +16.2% | +28.0% / +25.9% | +14.9% / +17.9% | +32.4% / +32.3% |
-| Random (min) | +18.8% / +25.5% | +25.6% / +30.2% | +37.5% / +43.3% | +54.9% / +51.5% | +54.7% / +56.5% |
-| Random (pretty) | +22.6% / +30.2% | +20.8% / +23.0% | +34.0% / +34.8% | +38.1% / +40.2% | +42.3% / +43.5% |
-| Twitter (min) | +50.3% / +54.3% | +30.5% / +32.2% | +28.1% / +29.0% | +31.5% / +24.6% | +38.6% / +40.8% |
-| Twitter (pretty) | +48.1% / +52.0% | +20.5% / +20.0% | +24.8% / +23.7% | +6.8% / +20.6% | +27.8% / +28.1% |
+| Apache Builds (min) | +14.7% / +20.1% | +20.3% / +25.0% | +23.2% / +27.5% | +33.0% / +39.6% | +26.3% / +28.1% |
+| Apache Builds (pretty) | +11.1% / +16.0% | +9.2% / +11.0% | +14.4% / +20.3% | +45.1% / +42.8% | +17.0% / +34.5% |
+| Canada (min) | +14.4% / +14.9% | −2.6% / −1.6% | +4.4% / +4.6% | +18.3% / +51.2% | +31.5% / +28.3% |
+| Canada (pretty) | +24.9% / +25.3% | +4.7% / +4.9% | +13.3% / +13.3% | +20.6% / +10.2% | +15.2% / +15.3% |
+| CitmCatalog (min) | +11.6% / +12.3% | −1.2% / −0.8% | +8.0% / +7.9% | +15.1% / −10.8% | +8.9% / +8.7% |
+| CitmCatalog (pretty) | +14.5% / +14.8% | +0.3% / +1.0% | +7.7% / +7.6% | +11.3% / +9.6% | −6.9% / −5.0% |
+| Discord (min) | +30.7% / +42.3% | +42.3% / +51.3% | +36.7% / +45.1% | +49.2% / +55.1% | +80.6% / +83.0% |
+| Discord (pretty) | +29.1% / +36.6% | +28.1% / +31.7% | +38.6% / +45.4% | +25.8% / +33.2% | +66.7% / +36.0% |
+| Github Events (min) | +42.7% / +49.5% | +37.4% / +39.9% | +44.7% / +50.9% | +69.3% / +59.1% | +75.6% / +58.5% |
+| Github Events (pretty) | +36.9% / +42.7% | +29.8% / +32.0% | +34.8% / +37.9% | +26.7% / +40.2% | +41.1% / +43.6% |
+| Google Maps (min) | +18.9% / +24.1% | +5.7% / +6.9% | +12.2% / +13.0% | tie / −4.3% | +14.3% / +13.5% |
+| Google Maps (pretty) | +16.9% / +17.7% | +3.4% / +5.2% | +7.1% / +8.2% | +27.5% / +22.0% | +5.1% / +5.7% |
+| Instruments (min) | +32.2% / +37.4% | +30.1% / +31.2% | +29.9% / +27.8% | +26.6% / +51.8% | +45.2% / +47.0% |
+| Instruments (pretty) | +34.1% / +39.2% | +20.5% / +22.6% | +29.7% / +30.9% | +5.1% / +40.1% | +67.2% / +36.4% |
+| Marine IK (min) | +32.5% / +33.1% | +33.1% / +35.9% | +29.3% / +28.7% | +16.3% / +41.1% | +42.2% / +30.3% |
+| Marine IK (pretty) | +37.7% / +37.3% | +15.3% / +16.7% | +28.0% / +26.2% | +9.6% (n/c) / +23.9% | +25.3% / +24.9% |
+| Random (min) | +26.0% / +30.0% | +24.5% / +26.8% | +38.1% / +41.8% | +48.5% / +57.7% | +79.6% / +36.5% |
+| Random (pretty) | +24.6% / +27.8% | +16.0% / +20.0% | +33.4% / +35.9% | +41.9% / +30.6% | +60.9% / +51.0% |
+| Twitter (min) | +60.0% / +64.9% | +26.5% / +27.3% | +30.4% / +31.0% | +25.0% / +17.0% | +30.3% / +42.7% |
+| Twitter (pretty) | +51.0% / +54.7% | +18.6% / +20.1% | +24.1% / +24.7% | +10.7% / +13.9% | +27.7% / +38.9% |
 
 ### 7.7 Small documents, in order
 
 | Test | MSVC | Linux Clang | Linux GCC | macOS GCC | macOS Clang |
 |---|---|---|---|---|---|
-| Apache Builds (min) | +13.1% / +25.4% | +16.8% / +26.9% | +29.8% / +39.5% | +46.6% / +51.4% | +23.4% / +25.1% |
-| Apache Builds (pretty) | +10.5% / +18.2% | +17.7% / +25.2% | +21.0% / +32.2% | +31.7% / +46.7% | +15.7% / +20.1% |
-| Canada (min) | +1.0% / +3.5% | +0.6% / −1.0% | −7.1% / −7.8% | +1.9% / +9.5% | +6.2% / +7.1% |
-| Canada (pretty) | +0.8% / +2.5% | −3.0% / −4.6% | −6.4% / −6.7% | tie / +2.0% | +3.2% / +3.7% |
-| CitmCatalog (min) | +9.2% / +8.7% | +3.2% / +7.0% | +11.7% / +14.4% | +15.5% / +15.4% | +10.7% / +13.8% |
-| CitmCatalog (pretty) | +10.5% / +10.1% | +0.2% / +1.3% | +8.6% / +8.8% | +12.3% / +13.3% | +5.1% / +9.2% |
-| Discord (min) | +10.0% / +24.3% | +6.1% / +14.9% | +17.3% / +34.0% | +81.9% / +61.8% | +22.6% / +32.3% |
-| Discord (pretty) | +7.9% / +21.0% | +6.4% / +12.8% | +8.1% / +17.6% | +39.3% / +49.3% | +20.2% / +26.5% |
-| Github Events (min) | +14.6% / +17.1% | +4.7% / +8.3% | +12.2% / +12.2% | +20.7% / +24.9% | +27.2% / +17.2% |
-| Github Events (pretty) | +6.1% / +11.5% | +1.4% / +2.1% | +2.4% / +1.6% | +3.6% / +15.5% | +15.7% / +20.1% |
-| Google Maps (min) | +17.9% / +19.4% | +22.0% / +23.7% | +30.2% / +31.3% | +31.6% / +14.8% | +15.9% / +16.8% |
-| Google Maps (pretty) | +17.1% / +18.9% | +15.0% / +13.3% | +21.5% / +23.1% | +34.2% / +37.5% | +9.3% / +9.2% |
-| Instruments (min) | +19.0% / +26.0% | +2.3% / +3.6% | +8.8% / +6.6% | +10.0% / +13.4% | +14.7% / +16.3% |
-| Instruments (pretty) | +22.4% / +22.8% | −3.2% / −3.3% | +0.7% / +0.6% | +12.6% / +10.5% | +6.6% / +7.2% |
-| Marine IK (min) | +5.3% / +2.5% | +4.8% / +8.7% | +5.5% / +7.0% | tie / +12.9% | +3.2% / +13.0% |
-| Marine IK (pretty) | +3.5% / +6.9% | +5.1% / +9.5% | +1.5% / +1.1% | +7.3% / +7.5% | +7.6% / +10.4% |
-| Random (min) | +15.8% / +20.7% | +16.7% / +21.3% | +33.3% / +39.7% | +64.2% / +59.0% | +50.1% / +34.3% |
-| Random (pretty) | +12.8% / +18.0% | +18.0% / +20.9% | +30.1% / +35.4% | +48.8% / +57.5% | +29.8% / +31.5% |
-| Twitter (min) | +24.8% / +26.7% | +7.6% / +14.2% | +15.0% / +22.3% | +35.9% / +40.9% | +19.6% / +22.5% |
-| Twitter (pretty) | +21.0% / +24.8% | +9.3% / +13.0% | +8.8% / +13.1% | +17.7% / +26.8% | +12.3% / +17.9% |
+| Apache Builds (min) | +11.4% / +22.3% | +18.7% / +21.6% | +24.4% / +29.4% | +32.4% / +88.4% | +10.0% / +30.6% |
+| Apache Builds (pretty) | +8.5% / +18.3% | +13.9% / +20.6% | +19.5% / +25.1% | +14.5% / +31.9% | +19.1% / +26.3% |
+| Canada (min) | +38.1% / +45.3% | +6.0% / +13.0% | +6.7% / +5.4% | +14.0% / +63.5% | +36.6% / +28.5% |
+| Canada (pretty) | +35.2% / +41.6% | +7.8% / +8.5% | +5.1% / +4.8% | +25.3% / +9.0% | +20.3% / +27.2% |
+| CitmCatalog (min) | +12.0% / +15.9% | +5.0% / +7.6% | +12.8% / +17.7% | +21.1% / +22.9% | +10.6% / +27.2% |
+| CitmCatalog (pretty) | +12.6% / +15.8% | +3.3% / +4.9% | +13.9% / +15.8% | +17.4% / +40.0% | −3.9% / +7.6% (n/c) |
+| Discord (min) | +7.7% / +17.8% | +8.7% / +14.6% | +13.0% / +27.8% | +28.9% / +49.2% | +23.9% / +34.3% |
+| Discord (pretty) | +8.0% / +24.7% | +7.7% / +16.0% | +6.2% / +16.3% | +33.6% / +50.6% | +19.5% / +26.4% |
+| Github Events (min) | +10.1% / +16.1% | +5.8% / +6.2% | +9.9% / +12.1% | tie / +44.1% | +28.9% / +12.1% |
+| Github Events (pretty) | +4.5% / +8.5% | +0.3% / +2.8% | +1.4% / +1.2% | +19.8% / +39.6% | +45.5% / +22.9% |
+| Google Maps (min) | +27.0% / +35.1% | +17.3% / +22.4% | +25.2% / +26.4% | +35.3% / +31.6% | +21.8% / +22.2% |
+| Google Maps (pretty) | +22.8% / +29.0% | +14.3% / +12.4% | +19.5% / +22.2% | +23.5% / +21.3% | tie / +27.3% |
+| Instruments (min) | +20.2% / +22.5% | +1.0% / +1.0% | +9.0% / +10.2% | −1.1% / +35.9% | +16.8% / +20.8% |
+| Instruments (pretty) | +23.3% / +22.2% | −2.8% / −4.2% | +0.5% / +0.8% | +9.7% / +44.8% | +22.1% / +10.5% |
+| Marine IK (min) | +46.4% / +57.6% | +31.3% / +36.6% | +38.4% / +43.6% | +53.7% / +29.3% | +50.7% / +71.9% |
+| Marine IK (pretty) | +44.8% / +56.2% | +30.4% / +32.9% | +32.6% / +35.2% | +32.1% / +41.9% | +32.2% / +40.0% |
+| Random (min) | +15.7% / +16.1% | +22.0% / +24.1% | +29.7% / +36.7% | +69.5% / +74.6% | +34.9% / +57.1% |
+| Random (pretty) | +12.4% / +17.4% | +14.3% / +20.2% | +25.9% / +31.5% | +30.4% / +50.5% | +35.0% / +6.7% |
+| Twitter (min) | +23.3% / +34.2% | +4.2% / +9.5% | +14.6% / +17.7% | +34.5% / +58.2% | +16.1% / +20.6% |
+| Twitter (pretty) | +21.8% / +29.5% | +6.9% / +10.4% | +8.2% / +10.4% | +17.8% / +30.6% | +13.0% / +16.0% |
 
 ### 7.8 Small documents, keys in reverse order
 
 | Test | MSVC | Linux Clang | Linux GCC | macOS GCC | macOS Clang |
 |---|---|---|---|---|---|
-| Apache Builds (min) | +49.5% / +82.3% | +81.8% / +97.4% | +90.0% / +106.8% | +94.3% / +124.9% | +89.0% / +118.0% |
-| Apache Builds (pretty) | +46.1% / +72.5% | +73.1% / +81.7% | +85.5% / +100.2% | +74.5% / +103.6% | +77.0% / +101.1% |
-| Canada (min) | +1.3% / +1.2% | +4.0% / +3.7% | −5.2% / −3.0% | +3.7% / +5.2% | +8.5% / +9.8% |
-| Canada (pretty) | +0.3% / +1.5% | +0.3% / −1.9% | −3.3% / −3.8% | +7.4% / +5.1% | +5.7% / +5.5% |
-| CitmCatalog (min) | +35.4% / +38.3% | +60.7% / +66.8% | +64.4% / +68.7% | +66.8% / +70.8% | +82.7% / +96.3% |
-| CitmCatalog (pretty) | +33.4% / +41.4% | +48.8% / +53.1% | +54.0% / +57.0% | +51.9% / +67.1% | +70.8% / +78.6% |
-| Discord (min) | +178.4% / +237.3% | +244.8% / +276.4% | +222.5% / +256.1% | +242.0% / +307.2% | +353.9% / +411.5% |
-| Discord (pretty) | +165.1% / +223.1% | +204.5% / +236.9% | +208.5% / +239.1% | +214.7% / +243.7% | +320.7% / +365.4% |
-| Github Events (min) | +25.5% / +31.4% | +37.6% / +44.1% | +31.9% / +36.4% | +41.7% / +63.5% | +71.2% / +80.6% |
-| Github Events (pretty) | +10.1% / +17.8% | +23.0% / +26.5% | +21.8% / +24.0% | +34.0% / +36.1% | +53.1% / +38.6% |
-| Google Maps (min) | +12.0% / +13.4% | +14.6% / +15.7% | +15.5% / +16.7% | +25.4% / +37.1% | +19.1% / +20.3% |
-| Google Maps (pretty) | +12.5% (n/c) / +10.0% | +6.3% / +9.6% | +8.0% / +6.3% | +28.0% / +27.9% | +13.7% / +14.0% |
-| Instruments (min) | +155.2% / +151.0% | +159.0% / +165.8% | +160.7% / +167.7% | +141.5% / +157.2% | +240.6% / +257.2% |
-| Instruments (pretty) | +138.1% / +174.3% | +127.1% / +131.5% | +133.9% / +137.9% | +111.8% / +126.3% | +207.7% / +217.3% |
-| Marine IK (min) | +25.4% / +32.5% | +39.5% / +41.0% | +43.5% / +43.6% | +43.8% / +49.9% | +53.8% / +60.7% |
-| Marine IK (pretty) | +25.4% / +26.3% | +34.6% / +37.1% | +33.9% / +35.8% | +35.0% / +46.5% | +48.0% / +52.0% |
-| Random (min) | +53.2% / +62.5% | +84.4% / +96.9% | +86.0% / +96.1% | +87.9% / +119.7% | +119.5% / +133.7% |
-| Random (pretty) | +41.7% / +49.9% | +70.6% / +78.1% | +68.8% / +78.0% | +69.0% / +88.2% | +102.1% / +109.9% |
-| Twitter (min) | +146.7% / +168.1% | +149.8% / +158.0% | +120.1% / +127.1% | +132.4% / +144.7% | +237.5% / +232.8% |
-| Twitter (pretty) | +131.7% / +141.8% | +133.8% / +143.4% | +103.2% / +110.6% | +108.7% / +109.5% | +188.8% / +239.3% |
+| Apache Builds (min) | +55.3% / +87.5% | +81.7% / +96.6% | +93.1% / +106.3% | +86.5% / +149.3% | +75.2% / +119.0% |
+| Apache Builds (pretty) | +49.8% / +75.5% | +68.4% / +80.2% | +87.3% / +102.3% | +83.8% / +98.1% | +82.4% / +89.3% |
+| Canada (min) | +34.3% / +37.9% | +15.7% / +12.0% | +6.8% / +5.4% | +12.2% / +17.1% | +49.8% / +41.2% |
+| Canada (pretty) | +31.7% / +36.7% | +13.3% / +11.6% | +8.0% / +7.0% | +10.9% / +12.6% | +27.8% / +41.2% |
+| CitmCatalog (min) | +41.0% / +46.2% | +60.5% / +64.3% | +64.4% / +70.6% | +74.4% / +119.1% | +90.5% / +99.1% |
+| CitmCatalog (pretty) | +36.7% / +39.8% | +46.9% / +49.4% | +54.4% / +58.7% | +22.9% / +110.0% | +66.0% / +83.1% |
+| Discord (min) | +173.7% / +233.8% | +221.7% / +258.0% | +237.7% / +266.3% | +214.8% / +301.1% | +355.7% / +401.2% |
+| Discord (pretty) | +153.2% / +202.8% | +202.0% / +227.9% | +215.3% / +243.6% | +184.3% / +293.1% | +262.3% / +325.6% |
+| Github Events (min) | +29.0% / +34.9% | +36.4% / +40.0% | +30.0% / +37.4% | +63.9% / +41.0% | +74.3% / +50.8% |
+| Github Events (pretty) | +15.1% / +21.6% | +24.7% / +26.8% | +21.3% / +27.7% | +14.1% / +33.5% | +66.8% / +105.5% |
+| Google Maps (min) | +15.7% / +20.3% | +7.9% / +7.6% | +15.8% / +17.2% | +31.5% / +33.0% | +23.0% / +29.4% |
+| Google Maps (pretty) | +8.1% / +14.8% | +1.7% / +0.4% | +7.0% / +8.5% | +28.2% / +31.0% | +13.8% / −1.4% |
+| Instruments (min) | +140.9% / +151.2% | +143.9% / +144.7% | +157.1% / +167.0% | +182.2% / +217.1% | +259.8% / +276.1% |
+| Instruments (pretty) | +125.6% / +131.3% | +124.7% / +130.8% | +127.8% / +135.2% | +89.4% / +77.7% | +180.7% / +249.5% |
+| Marine IK (min) | +64.9% / +72.4% | +64.5% / +73.1% | +63.6% / +67.0% | +51.7% / +37.8% | +69.0% / +76.5% |
+| Marine IK (pretty) | +62.9% / +71.2% | +58.1% / +62.8% | +56.3% / +58.8% | +48.7% / +38.9% | +67.0% / +86.1% |
+| Random (min) | +53.7% / +63.9% | +70.3% / +78.4% | +78.6% / +92.5% | +98.3% / +134.0% | +97.8% / +119.5% |
+| Random (pretty) | +44.4% / +52.4% | +59.3% / +65.5% | +68.9% / +78.6% | +74.5% / +85.3% | +114.7% / +151.0% |
+| Twitter (min) | +145.4% / +146.4% | +141.9% / +147.7% | +124.0% / +125.9% | +132.8% / +150.2% | +242.8% / +251.2% |
+| Twitter (pretty) | +129.5% / +149.2% | +122.0% / +127.0% | +106.2% / +111.7% | +135.7% / +87.4% | +210.2% / +251.8% |
 
 ### 7.9 Small documents, sparse fields in order
 
 | Test | MSVC | Linux Clang | Linux GCC | macOS GCC | macOS Clang |
 |---|---|---|---|---|---|
-| Apache Builds (min) | +20.7% / +37.2% | +31.1% / +36.1% | +45.1% / +56.5% | +59.6% / +73.4% | +36.0% / +40.4% |
-| Apache Builds (pretty) | +18.2% / +29.8% | +25.2% / +30.0% | +31.2% / +40.9% | +37.4% / +53.8% | +25.3% / +26.5% |
-| Canada (min) | +39.2% / +42.0% | +5.7% / +0.9% | +21.3% / +20.3% | +18.7% / +20.7% | +11.4% / +11.1% |
-| Canada (pretty) | +38.2% / +41.6% | +6.5% / +4.9% | +17.4% / +18.7% | +18.0% / +23.0% | +2.3% / +1.9% |
-| CitmCatalog (min) | +33.5% / +37.3% | +15.3% / +21.8% | +22.2% / +21.5% | +14.0% / +6.7% | +18.5% / +19.7% |
-| CitmCatalog (pretty) | +23.7% / +25.7% | +7.6% / +7.5% | +13.9% / +13.6% | tie / +18.3% | +11.0% / +11.7% |
-| Discord (min) | +9.1% / +12.8% | +12.1% / +14.7% | +17.8% / +26.3% | +19.7% / +25.3% | +24.8% / +27.9% |
-| Discord (pretty) | +10.7% / +14.7% | +8.6% / +7.9% | +15.3% / +13.5% | +24.4% / +18.6% | +16.4% / +17.7% |
-| Github Events (min) | +19.6% / +31.5% | +23.7% / +20.5% | +27.4% / +28.3% | +28.1% / +36.9% | +19.7% / +18.7% |
-| Github Events (pretty) | +8.6% / +17.5% | +11.0% / +12.5% | +15.6% / +16.2% | +17.8% / tie | +13.9% / +11.6% |
-| Google Maps (min) | +24.3% / +15.9% | +11.3% / +14.0% | +32.8% / +29.3% | +24.2% / +21.1% | +11.4% / +10.8% |
-| Google Maps (pretty) | +18.4% (n/c) / +21.1% | +4.4% / +5.4% | +17.4% / +13.0% | +22.1% / +19.1% | +6.3% / +5.7% |
-| Instruments (min) | +13.5% / +22.9% | +13.0% / +14.7% | +12.7% / +13.5% | +7.8% / +8.1% | +23.3% / +21.5% |
-| Instruments (pretty) | +13.3% / +20.3% | +6.4% / +8.0% | +6.7% / +7.0% | +12.3% / +8.2% | +10.9% / +10.1% |
-| Marine IK (min) | +12.5% / +16.0% | +0.8% / +2.2% | +12.5% / +12.8% | −2.2% / +6.1% | +9.2% / +14.8% |
-| Marine IK (pretty) | +15.3% / +16.7% | +22.7% / +23.2% | +12.8% / +12.3% | +14.7% / +19.3% | +8.4% / +8.5% |
-| Random (min) | +13.5% / +16.6% | +22.5% / +24.5% | +30.3% / +36.6% | +39.2% / +43.6% | +26.2% / +33.0% |
-| Random (pretty) | +15.5% / +15.1% | +13.8% / +15.4% | +19.8% / +23.4% | +34.5% / +42.7% | +17.4% / +25.7% |
-| Twitter (min) | +33.2% / +36.1% | +13.5% / +8.1% | +20.2% / +16.9% | +9.5% / +13.2% | +19.5% / +19.4% |
-| Twitter (pretty) | +32.3% / +34.9% | +4.9% / +6.4% | +10.7% / +10.4% | +6.1% / +11.7% | +9.6% / +8.9% |
+| Apache Builds (min) | +18.7% / +32.4% | +29.6% / +30.4% | +43.6% / +55.1% | +35.0% / +76.4% | +46.3% / +48.2% |
+| Apache Builds (pretty) | +11.2% / +21.6% | +20.5% / +20.3% | +28.4% / +32.9% | +39.0% / +39.9% | +56.4% (n/c) / +38.6% |
+| Canada (min) | +22.0% / +26.5% | +23.3% / +23.2% | +19.0% / +20.3% | +24.8% / +24.0% | −15.0% / +5.7% |
+| Canada (pretty) | +19.7% / +22.2% | +20.8% / +21.2% | +17.7% / +18.2% | +21.2% / +20.3% | +1.2% / +5.8% |
+| CitmCatalog (min) | +15.4% / +15.9% | +10.0% / +11.1% | +16.5% / +16.5% | +20.3% / +8.1% | +19.8% / +20.5% |
+| CitmCatalog (pretty) | +16.8% / +19.4% | +3.7% / +5.6% | +8.3% / +7.8% | +16.3% (n/c) / +18.0% | +10.1% / +10.7% |
+| Discord (min) | +15.0% / +17.8% | +14.1% / +14.8% | +18.1% / +19.3% | +6.7% / +13.6% | +68.6% / +15.9% |
+| Discord (pretty) | +14.2% / +16.1% | +7.7% / +6.5% | +15.0% / +16.1% | +15.1% / +12.3% | +18.4% / +19.9% |
+| Github Events (min) | +16.9% / +24.4% | +11.0% / +14.5% | +22.6% / +27.3% | +19.2% / +62.6% | +27.1% / +4.4% (n/c) |
+| Github Events (pretty) | +10.9% / +12.1% | +7.6% / +14.4% | +13.4% / +12.1% | +14.6% / +26.4% | −1.4% / +27.3% |
+| Google Maps (min) | +20.3% / +23.0% | +7.3% / +8.6% | +25.3% / +27.1% | +22.7% / +23.0% | +22.9% / +20.8% |
+| Google Maps (pretty) | +19.0% / +20.5% | +6.2% / +5.3% | +11.2% / +10.6% | +17.6% / +18.3% | +21.5% / tie |
+| Instruments (min) | +24.0% / +28.5% | +16.4% / +17.2% | +10.8% / +11.2% | +8.8% / +23.3% | +19.2% / +22.1% |
+| Instruments (pretty) | +20.8% / +29.5% | +8.5% / +10.4% | +7.1% / +7.8% | +34.9% / +8.0% | +13.3% / tie |
+| Marine IK (min) | −6.7% / −9.8% | +4.2% / +2.0% | +11.4% / +14.4% | −5.0% / +6.3% | +19.5% / +23.8% |
+| Marine IK (pretty) | +19.7% / +20.4% | +3.8% / +2.0% | +14.8% / +11.9% | +10.8% / +2.8% | +10.1% / +4.1% |
+| Random (min) | +17.3% / +12.9% | +17.6% / +20.8% | +36.2% / +39.3% | +47.7% / +51.0% | +21.4% / +32.9% |
+| Random (pretty) | +12.4% / +11.9% | +12.0% / +13.8% | +22.0% / +26.1% | +37.1% / +14.3% | +22.4% / +20.0% |
+| Twitter (min) | +47.2% / +51.6% | +4.9% / +10.8% | +18.1% / +17.4% | tie / +66.6% | +16.2% / +18.2% |
+| Twitter (pretty) | +31.8% / +36.2% | +6.4% / +5.1% | +7.0% / +4.4% | +14.3% / +16.9% | +8.5% / +19.0% |
 
 ### 7.10 Small documents, sparse fields in reverse order
 
 | Test | MSVC | Linux Clang | Linux GCC | macOS GCC | macOS Clang |
 |---|---|---|---|---|---|
-| Apache Builds (min) | +16.6% / +24.6% | +16.1% / +16.9% | +23.8% / +25.5% | +44.8% / +58.4% | +20.2% / +19.7% |
-| Apache Builds (pretty) | +10.5% / +17.5% | +12.0% / +12.9% | +17.3% / +19.2% | +31.0% / +39.9% | +26.8% / +12.0% |
-| Canada (min) | +15.9% / +16.0% | +8.4% / +9.1% | +11.2% / +11.5% | +14.7% / +12.7% | +7.9% / +7.5% |
-| Canada (pretty) | +28.1% / +25.3% (n/c) | +19.7% / +18.9% | +13.0% / +17.1% | +11.9% / +23.9% | +2.1% / +1.5% |
-| CitmCatalog (min) | +17.7% / +19.8% | +8.6% / +8.8% | +9.6% / +10.1% | +7.7% / −10.4% | +19.0% / +17.3% |
-| CitmCatalog (pretty) | +17.7% / +20.6% | +3.8% / +3.5% | +8.8% / +7.8% | +9.0% / +15.6% | +12.3% / −3.0% |
-| Discord (min) | +37.2% / +42.2% | +44.0% / +50.2% | +41.8% / +49.8% | +37.2% / +52.1% | +73.5% / +81.6% |
-| Discord (pretty) | +29.6% (n/c) / +41.2% | +33.2% / +39.4% | +34.3% / +40.4% | +39.2% / +48.5% | +63.1% / +66.5% |
-| Github Events (min) | +27.3% / +29.9% | +31.1% / +33.9% | +36.3% / +37.5% | +38.4% / +38.0% | +41.5% / +43.4% |
-| Github Events (pretty) | +17.1% / +24.0% | +22.9% / +27.8% | +23.2% / +20.9% | +27.5% / +16.4% | +53.6% / +33.3% |
-| Google Maps (min) | +13.9% / +29.3% | +5.2% / +7.7% | +15.4% / +14.8% | +8.9% / +8.5% | +13.0% / +14.3% |
-| Google Maps (pretty) | +11.0% (n/c) / +18.2% | −3.8% / +1.7% | +5.7% / +5.3% | tie / +12.8% | +8.9% / +8.8% |
-| Instruments (min) | +21.4% / +24.6% | +30.5% / +33.5% | +28.1% / +27.4% | +28.8% / +27.8% | +45.6% / +48.1% |
-| Instruments (pretty) | +26.7% / +43.7% | +21.5% / +21.4% | +22.1% / +17.8% | +12.1% / +21.8% | +32.9% / +18.3% |
-| Marine IK (min) | +18.2% / +18.8% | +14.8% / +15.3% | +8.3% / +11.2% | +28.5% / +23.1% | +56.5% / +57.8% |
-| Marine IK (pretty) | +24.2% / +22.9% | +18.2% / +23.3% | +15.4% / +17.7% | +23.4% / +29.6% | +37.4% / +38.3% |
-| Random (min) | +19.8% / +18.0% | +28.4% / +30.3% | +42.2% / +43.2% | +38.6% / +50.1% | +43.6% / +58.2% |
-| Random (pretty) | +15.9% / +16.3% | +21.9% / +22.1% | +31.0% / +28.5% | +27.8% / +23.6% | +37.5% / +40.2% |
-| Twitter (min) | +27.5% / +31.3% | +15.2% / +19.1% | +24.0% / +23.5% | +19.2% / +49.3% | +28.1% / +28.0% |
-| Twitter (pretty) | +24.1% / +26.0% | +16.2% / +17.3% | +14.5% / +16.6% | +10.5% / +12.1% | +19.5% / +20.7% |
+| Apache Builds (min) | +16.6% / +24.2% | +21.8% / +25.2% | +23.8% / +27.3% | +45.6% / +66.9% | −13.0% / +34.6% |
+| Apache Builds (pretty) | +11.5% / +17.7% | +11.2% / +8.9% | +14.7% / +19.6% | +4.0% / +35.7% | +11.4% / +47.9% |
+| Canada (min) | +13.6% / +16.8% | +18.3% / +20.9% | +11.7% / +14.3% | +29.7% / +31.1% | +10.6% / +8.0% |
+| Canada (pretty) | +12.7% / +13.3% | +15.3% / +18.7% | +12.6% / +15.0% | +50.3% / +24.3% | −26.8% / +11.1% |
+| CitmCatalog (min) | +13.4% / +22.3% | +3.2% / +3.0% | +12.4% / +14.4% | +10.2% / +21.0% | +16.3% / +16.3% |
+| CitmCatalog (pretty) | +9.1% / +14.5% | +2.1% / +1.1% | +8.2% / +8.8% | +2.0% / +9.4% | +9.9% / −4.9% |
+| Discord (min) | +30.9% / +35.1% | +43.4% / +45.4% | +43.7% / +48.9% | +46.8% / +81.3% | +36.3% / +109.6% |
+| Discord (pretty) | +23.4% / +38.5% | +30.9% / +32.4% | +34.1% / +38.1% | +30.1% / +38.2% | +98.8% / +83.6% |
+| Github Events (min) | +34.3% / +41.1% | +21.2% / +20.5% | +33.9% / +38.1% | +33.3% / +34.4% | +48.2% / +38.5% |
+| Github Events (pretty) | +24.0% / +29.7% | +16.5% / +19.7% | +18.9% / +19.7% | +52.6% / +31.4% | +15.7% / +12.4% (n/c) |
+| Google Maps (min) | +18.4% / +22.7% | +7.0% / +4.7% | +12.4% / +12.6% | +5.7% / +12.8% | +12.6% / +48.8% |
+| Google Maps (pretty) | +16.6% / +16.7% | +4.9% / +5.3% | +4.9% / +6.2% | +9.0% / +8.9% | +6.6% / −3.3% |
+| Instruments (min) | +20.3% / +30.9% | +25.5% / +30.2% | +26.4% / +30.0% | +35.1% / +33.8% | +45.1% / +31.5% |
+| Instruments (pretty) | +29.2% / +32.8% | +15.7% / +17.1% | +20.2% / +21.8% | +12.9% / +25.0% | +14.9% / +64.2% |
+| Marine IK (min) | +15.7% / +16.7% | +65.2% / +66.3% | +14.2% / +20.2% | +33.2% / +16.8% | +35.9% / +28.9% |
+| Marine IK (pretty) | +27.5% / +29.8% | +32.8% / +33.1% | +17.9% / +19.1% | +29.6% / +9.7% | +34.3% / +44.1% |
+| Random (min) | +17.9% / +21.6% | +24.1% / +22.5% | +39.3% / +39.7% | +36.1% / +39.6% | +62.5% / +91.2% |
+| Random (pretty) | +13.6% / +19.9% | +18.8% / +18.2% | +30.2% / +32.4% | +7.7% / +28.1% | +22.9% / +40.7% |
+| Twitter (min) | +42.9% / +45.6% | +16.8% / +17.9% | +17.1% / +18.1% | +10.9% / +23.9% | +62.3% / +25.7% |
+| Twitter (pretty) | +33.3% / +38.2% | +11.6% / +10.6% | +12.0% / +11.5% | tie / +15.3% | +17.9% / +27.1% |
 
 ### 7.11 What the results show
 
-- **Reverse order is where the design pays off.** On documents whose objects have many fields (Discord, Twitter, Instruments), simdjson has to rescan for every out-of-order key, and Jsonifier is 2.0x to 4.7x faster at full size: +102.2% (Twitter pretty, macOS/GCC, fresh) up to +370.1% (Discord min, macOS/Clang, reused). The small documents show the same pattern, from +103.2% to +411.5%, because a 5 KiB Discord or Instruments document still holds objects with dozens of keys. On documents made of small objects (Canada, Google Maps) there is little to rescan, and the full-size result runs from +0.4% (minified Canada on Linux/GCC, fresh) to +37.8% (prettified Google Maps on macOS/GCC, reused). That matches the cost model in §5: the map only pays off when there are many skipped keys to index.
-- **Github Events never loses.** It won 159 of its 160 results and tied the other (prettified Github Events Small read sparse on macOS/GCC, reused). Read in reverse at full size it wins on every build (+77.0% to +195.6%), and on MSVC it wins all 32 of its results.
-- **Sparse reverse reads are a strength.** Jsonifier won 198 of 200 full-size sparse-reverse results across both allocation modes (no ties, 2 losses), and 196 of 200 small ones (1 tie, 3 losses). MSVC and Linux/GCC won every result at both sizes. The full-size losses are minified Canada on Linux/Clang (−1.4% fresh, −2.9% reused). The small losses are prettified Google Maps Small on Linux/Clang (fresh, −3.8%), prettified CitmCatalog Small on macOS/Clang (reused, −3.0%) and minified CitmCatalog Small on macOS/GCC (reused, −10.4%); the tie is prettified Google Maps Small on macOS/GCC (fresh).
-- **MSVC shows the largest gaps.** On MSVC, simdjson's rescans are slower than on the other builds: Discord Reverse (pretty, fresh) runs at 249.4 MB/s on MSVC against 293.3 MB/s on Linux/Clang, on the same CPU. Jsonifier reads the same test at 683.3 and 918.3 MB/s. Every MSVC full-size sparse result is a win, by +4.5% to +67.5%, and every full-size sparse-reverse result by +8.1% to +54.3%.
-- **Sparse reads in order are mostly wins.** Across both allocation modes, Jsonifier won 193 of 200 full-size sparse results (1 tie, 6 losses) and 197 of 200 small ones (2 ties, 1 loss). MSVC, Linux/GCC and macOS/Clang won all 40 of their full-size results. The full-size losses are minified Canada (−1.1% fresh, −2.3% reused) and prettified Marine IK (−3.8% fresh, −3.4% reused) on Linux/Clang and minified Marine IK on macOS/GCC (−11.2% fresh, −10.4% reused); the tie is minified Marine IK on Linux/Clang (fresh). The small loss is minified Marine IK Small on macOS/GCC (fresh, −2.2%), and the ties are prettified CitmCatalog Small (fresh) and Github Events Small (reused) on macOS/GCC. The largest loss is minified Marine IK on macOS/GCC (fresh, −11.2%).
-- **In-order full reads are mostly wins at full size.** Across 200 full-size in-order results, Jsonifier won 188, tied 6 and lost 6. Linux/Clang went 40-0-0, macOS/Clang 39-1-0, Linux/GCC 38-0-2, macOS/GCC 36-1-3 and MSVC 35-4-1 across the two modes.
-- **Small documents read in order hold the most losses of any category.** Across 200 results, Jsonifier won 189, tied 2 and lost 9. MSVC and macOS/Clang went 40-0-0, macOS/GCC 38-2-0, Linux/GCC 36-0-4 and Linux/Clang 35-0-5. These documents are at most 5 KiB, so a parse is short, and the fixed per-parse costs of Jsonifier's stage 1 and document setup count for more. Canada Small holds 7 of the 9 losses: Linux/GCC in both forms and both runs (−6.4% to −7.8%) and Linux/Clang minified (reused, −1.0%) and prettified (−3.0% fresh, −4.6% reused). The other 2 are prettified Instruments Small on Linux/Clang (−3.2% fresh, −3.3% reused). The largest is minified Canada Small on Linux/GCC (reused, −7.8%). The ties are prettified Canada Small and minified Marine IK Small on macOS/GCC, both fresh.
-- **In-order losses at full size fall on two documents.** Linux/GCC lost minified Canada in both runs (−3.2% and −3.7%), MSVC minified Marine IK (fresh, −3.3%), and macOS/GCC minified Canada (reused, −2.6%) and minified Marine IK in both runs (−7.2% and −4.2%). Linux/Clang and macOS/Clang lost none. Canada and Marine IK hold all 6; both are dominated by float arrays, where the time goes into number parsing and stage 1, not into the generic layer's field lookup.
-- **The POD tests mostly win.** Jsonifier went 44-0-6 on them. Bool, Double, Int64 and Uint64 won all 10 results each (+30.5% to +124.5%, +60.7% to +111.3%, +71.1% to +140.7% and +77.3% to +155.7%). String is the weakest: 4 wins (+1.4% to +26.7%) and 6 losses, on Linux/Clang (−26.4% fresh, −30.4% reused), Linux/GCC (−7.4% fresh, −4.9% reused) and macOS/Clang (−16.1% fresh, −13.0% reused).
+- **Reverse order is where the design pays off.** On documents whose objects have many fields (Discord, Twitter, Instruments), simdjson has to rescan for every out-of-order key, and Jsonifier is 1.9x to 5.2x faster at full size: +94.7% (Twitter min, macOS/GCC, fresh) up to +418.5% (Discord min, macOS/Clang, reused). The small documents show the same pattern, from +77.7% to +401.2%, because a 5 KiB Discord or Instruments document still holds objects with dozens of keys. On documents made of small objects (Canada, Google Maps) there is little to rescan, and the full-size result runs from +0.8% (prettified Google Maps on macOS/Clang, fresh, a tie) to +71.9% (minified Canada on macOS/Clang, reused). That matches the cost model in §5: the map only pays off when there are many skipped keys to index.
+- **Github Events almost never loses.** It won 158 of its 160 results, tied 1 (minified Github Events Small read in order on macOS/GCC, fresh) and lost 1 (prettified Github Events Small read sparse on macOS/Clang, fresh, −1.4%). Read in reverse at full size it wins on every build (+79.9% to +195.9%), and on MSVC it wins all 32 of its results.
+- **Sparse reverse reads are mostly wins.** Jsonifier won 191 of 200 full-size sparse-reverse results across both allocation modes (1 tie, 8 losses), and 195 of 200 small ones (1 tie, 4 losses). MSVC and Linux/GCC won every result at both sizes. The full-size losses are minified Canada (−2.6% fresh, −1.6% reused) and minified CitmCatalog (−1.2% fresh, −0.8% reused) on Linux/Clang, prettified CitmCatalog on macOS/Clang (−6.9% fresh, −5.0% reused), and minified CitmCatalog (−10.8%) and minified Google Maps (−4.3%) on macOS/GCC, both reused; the tie is minified Google Maps on macOS/GCC (fresh). The small losses are all on macOS/Clang: minified Apache Builds Small (fresh, −13.0%), prettified Canada Small (fresh, −26.8%), prettified CitmCatalog Small (reused, −4.9%) and prettified Google Maps Small (reused, −3.3%); the tie is prettified Twitter Small on macOS/GCC (fresh).
+- **MSVC shows the largest gaps.** On MSVC, simdjson's rescans are slower than on the other builds: Discord Reverse (pretty, fresh) runs at 264.7 MB/s on MSVC against 311.3 MB/s on Linux/Clang, on the same CPU. Jsonifier reads the same test at 689.5 and 932.4 MB/s. Every MSVC full-size sparse result is a win, by +6.6% to +66.5%, and every full-size sparse-reverse result by +11.1% to +64.9%.
+- **Sparse reads in order are mostly wins.** Across both allocation modes, Jsonifier won 192 of 200 full-size sparse results (1 tie, 7 losses) and 192 of 200 small ones (3 ties, 5 losses). MSVC and Linux/GCC won all 40 of their full-size results. The full-size losses are minified Canada (−1.3% fresh, −2.0% reused) and prettified Marine IK (−4.4% fresh, −3.1% reused) on Linux/Clang, prettified Google Maps (fresh, −1.1%) and prettified Instruments (reused, −9.1%) on macOS/Clang, and minified Marine IK on macOS/GCC (reused, −5.9%); the tie is minified CitmCatalog on macOS/Clang (fresh). The small losses are minified Marine IK Small on MSVC (−6.7% fresh, −9.8% reused) and on macOS/GCC (fresh, −5.0%), and minified Canada Small (−15.0%) and prettified Github Events Small (−1.4%) on macOS/Clang, both fresh; the ties are prettified Google Maps Small and Instruments Small on macOS/Clang (reused) and minified Twitter Small on macOS/GCC (fresh). The largest loss is minified Canada Small on macOS/Clang (fresh, −15.0%).
+- **In-order full reads are all but one win at full size.** Across 200 full-size in-order results, Jsonifier won 199 and lost 1, minified Twitter on macOS/Clang (reused, −1.4%). Every other build went 40-0-0 across the two modes.
+- **Small documents read in order lose 4 of 200.** Jsonifier won 194, tied 2 and lost 4. MSVC and Linux/GCC went 40-0-0, macOS/GCC and macOS/Clang 38-1-1 and Linux/Clang 38-0-2. These documents are at most 5 KiB, so a parse is short, and the fixed per-parse costs of Jsonifier's stage 1 and document setup count for more. The losses are prettified Instruments Small on Linux/Clang (−2.8% fresh, −4.2% reused), prettified CitmCatalog Small on macOS/Clang (fresh, −3.9%) and minified Instruments Small on macOS/GCC (fresh, −1.1%). The ties are prettified Google Maps Small on macOS/Clang and minified Github Events Small on macOS/GCC, both fresh.
+- **The POD tests mostly win.** Jsonifier went 46-0-4 on them. Bool, Double, Int64 and Uint64 won all 10 results each (+21.2% to +110.4%, +35.3% to +130.6%, +72.6% to +162.1% and +77.6% to +159.5%). String is the weakest: 6 wins (+2.9% to +34.4%) and 4 losses, on Linux/Clang (−26.8% fresh, −32.4% reused) and Linux/GCC (−10.1% fresh, −7.8% reused).
 
 ## 8. Streams: many documents in one buffer
 
@@ -500,7 +499,7 @@ The whitespace-delimited mode finds boundaries without that pass:
 - **One short backward scan per window.** Scanning backward from the end of the window's tape, the first position that satisfies the rule is the start of the window's last document. Everything before it is complete. That last document is deferred to the next window unless this is the final window; only when a window holds a single document, or for the final document of the final window, is a depth walk used to decide completeness. The scan usually stops within a few structurals of the window's end.
 - **The reader tells the stream where the document ended.** When the caller advances, the parser's state already records how far the reads went. If the cursor is still inside the document, the stream finishes the open containers from the cursor. For an in-order reader, whose cursor rests just before the closing brace, that is about one step. If the cursor is past a closed root value, it is the end. Only a document the caller never touched is skipped from its start.
 
-Comma mode cannot use the local rule, because a top-level comma looks exactly like a comma inside a container. It keeps the up-front depth walk, and that difference is visible in the results: on the in-order corpus streams on the three x86 builds, Jsonifier's comma-separated throughput is below its own NDJSON throughput on the same records in all 18 build and stream pairs, by 2.2% to 18.4% (4.6% to 18.4% on the two Linux builds).
+Comma mode cannot use the local rule, because a top-level comma looks exactly like a comma inside a container. It keeps the up-front depth walk, and that difference is visible in the results: on the in-order corpus streams on the three x86 builds, Jsonifier's comma-separated throughput is below its own NDJSON throughput on the same records in all 18 build and stream pairs, by 4.0% to 13.0% (5.1% to 12.5% on the two Linux builds).
 
 ### 8.3 Method
 
@@ -511,11 +510,11 @@ The streaming benchmarks run in the same Json-Performance suite and the same run
 
 | Build | Stage-1 kernel | Converged |
 |---|---|---|
-| Windows 10.0.26200 / MSVC 19.52 | AVX2 | 18 / 30 |
+| Windows 10.0.26200 / MSVC 19.52 | AVX2 | 30 / 30 |
 | Linux 7.0.0 / Clang 24.0 | AVX2 | 30 / 30 |
 | Linux 7.0.0 / GCC 16.2.1 | AVX2 | 30 / 30 |
-| macOS 25.6 (M2 Pro, virtual) / GCC 16.2.0 | NEON | 27 / 30 |
-| macOS 25.6 (M2 Pro, virtual) / Clang 23.1.6 | NEON | 29 / 30 |
+| macOS 25.6 (M2 Pro, virtual) / GCC 16.2.0 | NEON | 24 / 30 |
+| macOS 25.6 (M2 Pro, virtual) / Clang 23.1.6 | NEON | 28 / 30 |
 
 The commits, hosts and convergence limits are the same as in §6. Unlike the single-document tests, the streaming tests have no reused variant: each document is read into a freshly constructed record.
 
@@ -525,65 +524,65 @@ As in §7, the percentages are Jsonifier's throughput relative to simdjson On De
 
 | Build | simdjson's benchmarks W-T-L | Corpus, in order W-T-L | Corpus, reverse W-T-L | Total W-T-L |
 |---|---|---|---|---|
-| Windows / MSVC | 4-0-2 | 12-0-0 | 12-0-0 | 28-0-2 |
+| Windows / MSVC | 6-0-0 | 12-0-0 | 12-0-0 | 30-0-0 |
 | Linux / Clang | 6-0-0 | 12-0-0 | 12-0-0 | 30-0-0 |
 | Linux / GCC | 6-0-0 | 12-0-0 | 12-0-0 | 30-0-0 |
-| macOS / GCC | 6-0-0 | 12-0-0 | 12-0-0 | 30-0-0 |
+| macOS / GCC | 5-1-0 | 12-0-0 | 12-0-0 | 29-1-0 |
 | macOS / Clang | 6-0-0 | 12-0-0 | 12-0-0 | 30-0-0 |
-| **All** | **28-0-2** | **60-0-0** | **60-0-0** | **148-0-2** |
+| **All** | **29-1-0** | **60-0-0** | **60-0-0** | **149-1-0** |
 
 **Amazon Cellphones and Stream Formats:**
 
 | Test | MSVC | Linux Clang | Linux GCC | macOS GCC | macOS Clang |
 |---|---|---|---|---|---|
-| Amazon Cellphones (NDJSON) | −4.1% | +18.1% | +26.6% | +23.0% | +21.1% |
-| Large Amazon Cellphones (NDJSON) | −5.0% | +8.2% | +15.9% | +18.0% | +16.1% |
-| Stream Formats Small (NDJSON) | +14.7% | +17.3% | +26.2% | +4.7% | +15.8% |
-| Stream Formats Small (comma) | +60.3% | +77.1% | +115.8% | +81.8% | +76.1% |
-| Stream Formats Large (NDJSON) | +22.5% | +18.0% | +15.7% | +16.8% | +11.9% |
-| Stream Formats Large (comma) | +19.4% | +20.7% | +38.5% | +22.9% | +15.2% |
+| Amazon Cellphones (NDJSON) | +6.1% | +15.1% | +35.8% | +17.5% | +20.1% |
+| Large Amazon Cellphones (NDJSON) | +1.9% | +7.9% | +19.1% | +17.9% | +17.8% |
+| Stream Formats Small (NDJSON) | +17.8% | +16.4% | +25.5% | tie | +16.0% (n/c) |
+| Stream Formats Small (comma) | +70.8% | +82.6% | +114.5% | +72.3% | +71.4% |
+| Stream Formats Large (NDJSON) | +26.4% | +14.9% | +14.1% | +16.6% | +4.3% |
+| Stream Formats Large (comma) | +32.4% | +17.3% | +28.6% | +22.9% | +7.3% |
 
 **Corpus record streams, in order:**
 
 | Test | MSVC | Linux Clang | Linux GCC | macOS GCC | macOS Clang |
 |---|---|---|---|---|---|
-| Apache Builds (NDJSON) | +13.8% | +17.2% | +28.1% | +47.7% | +20.3% |
-| Apache Builds (comma) | +21.5% | +26.6% | +47.8% | +60.5% | +34.2% |
-| CitmCatalog (NDJSON) | +12.1% (n/c) | +10.2% | +25.6% | +14.1% | +14.1% |
-| CitmCatalog (comma) | +24.6% | +38.1% | +54.1% | +43.9% (n/c) | +26.5% |
-| Google Maps (NDJSON) | +30.2% (n/c) | +28.6% | +32.1% | +38.4% | +8.1% |
-| Google Maps (comma) | +25.6% (n/c) | +35.1% | +52.4% | +55.1% | +14.8% |
-| Instruments (NDJSON) | +35.1% | +26.6% | +16.6% | +8.8% | +21.9% |
-| Instruments (comma) | +60.7% (n/c) | +35.9% | +63.2% | +48.4% | +38.9% |
-| Random (NDJSON) | +19.8% | +24.7% | +29.6% | +63.6% | +49.8% |
-| Random (comma) | +30.8% (n/c) | +29.5% | +53.3% | +64.6% (n/c) | +59.5% |
-| Twitter (NDJSON) | +21.3% | +6.7% | +8.5% | +21.0% | +17.1% |
-| Twitter (comma) | +30.1% | +18.6% | +30.2% | +19.2% | +23.3% |
+| Apache Builds (NDJSON) | +12.0% | +15.6% | +27.2% | +42.8% | +24.3% |
+| Apache Builds (comma) | +18.7% | +25.4% | +46.0% | +70.2% | +29.9% |
+| CitmCatalog (NDJSON) | +12.6% | +11.6% | +23.8% | +13.1% | +29.8% |
+| CitmCatalog (comma) | +25.8% | +32.2% | +51.1% | +34.0% | +28.2% (n/c) |
+| Google Maps (NDJSON) | +27.5% | +24.4% | +38.8% | +36.9% | +8.5% |
+| Google Maps (comma) | +35.5% | +37.5% | +57.1% | +39.0% (n/c) | +10.7% |
+| Instruments (NDJSON) | +39.9% | +15.0% | +17.2% | +3.6% | +28.2% |
+| Instruments (comma) | +48.0% | +36.8% | +58.9% | +22.5% | +43.1% |
+| Random (NDJSON) | +20.2% | +20.9% | +27.4% | +55.1% (n/c) | +52.2% |
+| Random (comma) | +26.8% | +32.8% | +45.2% | +58.8% | +58.6% |
+| Twitter (NDJSON) | +23.7% | +8.4% | +6.7% | +20.1% (n/c) | +17.6% |
+| Twitter (comma) | +31.8% | +18.7% | +27.1% | +26.1% (n/c) | +23.5% |
 
 **Corpus record streams, keys in reverse order:**
 
 | Test | MSVC | Linux Clang | Linux GCC | macOS GCC | macOS Clang |
 |---|---|---|---|---|---|
-| Apache Builds (NDJSON) | +10.0% (n/c) | +12.9% | +19.6% | +39.3% | +25.3% |
-| Apache Builds (comma) | +21.1% | +24.6% | +41.3% | +57.6% | +37.9% |
-| CitmCatalog (NDJSON) | +40.1% | +33.8% | +43.8% | +39.8% | +46.6% |
-| CitmCatalog (comma) | +22.0% (n/c) | +50.7% | +63.3% | +64.1% | +64.1% |
-| Google Maps (NDJSON) | +13.4% (n/c) | +7.7% | +11.6% | +24.8% | +11.8% |
-| Google Maps (comma) | +11.9% (n/c) | +17.3% | +25.6% | +27.5% | +18.1% |
-| Instruments (NDJSON) | +33.5% (n/c) | +22.9% | +23.6% | +45.5% | +55.2% |
-| Instruments (comma) | +72.4% | +48.1% | +54.0% | +52.2% | +74.4% |
-| Random (NDJSON) | +40.6% | +72.0% | +77.7% | +81.6% | +105.7% |
-| Random (comma) | +47.4% (n/c) | +87.3% | +98.8% | +108.1% (n/c) | +119.4% |
-| Twitter (NDJSON) | +189.0% | +159.5% | +143.8% | +119.7% | +250.6% (n/c) |
-| Twitter (comma) | +194.2% (n/c) | +166.9% | +154.4% | +143.8% | +259.4% |
+| Apache Builds (NDJSON) | +16.5% | +13.5% | +18.0% | +43.0% | +15.3% |
+| Apache Builds (comma) | +25.5% | +25.6% | +39.0% | +60.1% | +37.9% |
+| CitmCatalog (NDJSON) | +25.3% | +31.0% | +38.3% | +37.8% (n/c) | +44.9% |
+| CitmCatalog (comma) | +41.9% | +51.7% | +63.0% | +77.4% | +69.4% |
+| Google Maps (NDJSON) | +10.8% | +8.9% | +16.3% | +17.1% | +12.5% |
+| Google Maps (comma) | +14.3% | +16.6% | +30.3% | +21.5% (n/c) | +21.5% |
+| Instruments (NDJSON) | +44.6% | +29.6% | +21.5% | +30.0% | +60.8% |
+| Instruments (comma) | +62.5% | +52.0% | +51.8% | +78.9% | +77.2% |
+| Random (NDJSON) | +48.5% | +62.3% | +78.4% | +98.1% | +103.9% |
+| Random (comma) | +58.6% | +76.7% | +95.6% | +111.3% | +122.1% |
+| Twitter (NDJSON) | +188.6% | +159.0% | +139.8% | +123.8% | +245.1% |
+| Twitter (comma) | +195.9% | +170.7% | +146.8% | +141.2% | +258.2% |
 
 ### 8.5 What the results show
 
-- **Amazon Cellphones and Stream Formats.** Jsonifier won 28 of the 30 results in that group and lost 2. It won Stream Formats Small comma-separated on all five builds (+60.3% to +115.8%) and as NDJSON on all five (+4.7% to +26.2%), and Stream Formats Large in both forms on all five (NDJSON +11.9% to +22.5%, comma +15.2% to +38.5%). Amazon Cellphones won on every build but MSVC (+18.1% to +26.6%), which lost it (−4.1%); Large Amazon Cellphones won on the same four (+8.2% to +18.0%) and lost on MSVC (−5.0%).
-- **Four builds won every streaming test,** 30-0-0: Linux/Clang, Linux/GCC, macOS/GCC and macOS/Clang. MSVC went 28-0-2.
+- **Amazon Cellphones and Stream Formats.** Jsonifier won 29 of the 30 results in that group and tied 1. It won Stream Formats Small comma-separated on all five builds (+70.8% to +114.5%) and as NDJSON on four (+16.0% to +25.5%), tying it on macOS/GCC, and Stream Formats Large in both forms on all five (NDJSON +4.3% to +26.4%, comma +7.3% to +32.4%). Amazon Cellphones won on all five builds (+6.1% to +35.8%), and so did Large Amazon Cellphones (+1.9% to +19.1%).
+- **Four builds won every streaming test,** 30-0-0: Windows/MSVC, Linux/Clang, Linux/GCC and macOS/Clang. macOS/GCC went 29-1-0.
 - **In-order corpus streams never lose.** Jsonifier won all 60 in-order corpus results.
-- **Reverse order carries over from single documents to streams.** Jsonifier won all 60 reverse stream results. The margins follow object size, as in §7.11: Twitter statuses, which have many fields, give +119.7% to +259.4%, while Google Maps rows, which have few, give +7.7% to +27.5%, and Instruments sits between them (+22.9% to +74.4%).
-- **MSVC again shows the largest gaps.** On the same CPU, simdjson reads Random Reverse (comma) at 380.1 MB/s under MSVC and 475.0 MB/s under Linux/Clang, while Jsonifier reads it at 560.4 and 889.6 MB/s.
+- **Reverse order carries over from single documents to streams.** Jsonifier won all 60 reverse stream results. The margins follow object size, as in §7.11: Twitter statuses, which have many fields, give +123.8% to +258.2%, while Google Maps rows, which have few, give +8.9% to +30.3%, and Instruments sits between them (+21.5% to +78.9%).
+- **MSVC again shows the largest gaps.** On the same CPU, simdjson reads Random Reverse (comma) at 368.0 MB/s under MSVC and 492.9 MB/s under Linux/Clang, while Jsonifier reads it at 583.6 and 871.2 MB/s.
 
 ## 9. AVX-512 builds
 
@@ -594,13 +593,13 @@ Every result in §7 and §8 comes from AVX2 and NEON builds. This section repeat
 - **Harness:** Json-Performance, branch `generic-parsing-avx512-main`, with the same tests, readers, allocation modes, batch size and adaptive-sampling stage as §6 and §8.3, and the same convergence limits as the x86 builds there (RSE < 5% and shift < 2.5%).
 - **Hosts:** the builds ran on cloud-hosted CI runners with an AMD EPYC 9V45 (Zen 5) processor, under Linux `7.0.0-1020-azure` and Windows 10.0.26100. These are shared virtual machines, not the dedicated Core i9-14900KF of §6, which has no AVX-512.
 - **Compilers:** Clang 24.0 and MSVC 19.52 are the same as in §6. GCC 16.0.1 is the runner image's compiler and is older than §6's GCC 16.2.1.
-- **Commits:** BenchmarkSuite `ff0f871`, Jsonifier `a1328b5` and simdjson `4ba1cb3`, the same as §6's x86 builds. All three builds ran on November 27, 2026. The stage-1 tapes of these builds match simdjson's position for position (§6, *Correctness*).
+- **Commits:** BenchmarkSuite `23af44c`, Jsonifier `e7d0d31` and simdjson `6584ccc`, the same as §6's builds. All three builds ran on November 30, 2026. The stage-1 tapes of these builds match simdjson's position for position (§6, *Correctness*).
 
 | Build | Stage-1 kernel | Converged, single documents | Converged, streams |
 |---|---|---|---|
-| Windows 10.0.26100 / MSVC 19.52 | AVX-512 | 321 / 330 | 15 / 30 |
+| Windows 10.0.26100 / MSVC 19.52 | AVX-512 | 328 / 330 | 28 / 30 |
 | Linux 7.0.0 (Azure) / Clang 24.0 | AVX-512 | 330 / 330 | 28 / 30 |
-| Linux 7.0.0 (Azure) / GCC 16.0.1 | AVX-512 | 330 / 330 | 29 / 30 |
+| Linux 7.0.0 (Azure) / GCC 16.0.1 | AVX-512 | 327 / 330 | 26 / 30 |
 
 The CPU, the operating-system images and the GCC version differ from §6, so a difference between an AVX-512 result here and the matching AVX2 result in §7 cannot be credited to the instruction set alone. Each comparison below is between the two libraries within one AVX-512 build.
 
@@ -610,318 +609,318 @@ The CPU, the operating-system images and the GCC version differ from §6, so a d
 
 | Build | POD | In order | Reverse | Sparse | Sparse reverse | Small, in order | Small, reverse | Small, sparse | Small, sparse reverse | Total |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Windows / MSVC | 5-0-0 | 15-3-2 | 19-1-0 | 19-0-1 | 18-0-2 | 17-1-2 | 20-0-0 | 20-0-0 | 20-0-0 | 153-5-7 |
-| Linux / Clang | 4-0-1 | 17-1-2 | 20-0-0 | 20-0-0 | 19-1-0 | 16-0-4 | 20-0-0 | 20-0-0 | 20-0-0 | 156-2-7 |
-| Linux / GCC | 5-0-0 | 17-0-3 | 20-0-0 | 19-1-0 | 17-1-2 | 14-2-4 | 20-0-0 | 19-0-1 | 19-0-1 | 150-4-11 |
-| **All** | **14-0-1** | **49-4-7** | **59-1-0** | **58-1-1** | **54-2-4** | **47-3-10** | **60-0-0** | **59-0-1** | **59-0-1** | **459-11-25** |
+| Windows / MSVC | 5-0-0 | 20-0-0 | 20-0-0 | 16-0-4 | 19-1-0 | 19-0-1 | 20-0-0 | 20-0-0 | 20-0-0 | 159-1-5 |
+| Linux / Clang | 4-0-1 | 16-1-3 | 20-0-0 | 20-0-0 | 20-0-0 | 16-0-4 | 20-0-0 | 20-0-0 | 20-0-0 | 156-1-8 |
+| Linux / GCC | 5-0-0 | 17-0-3 | 20-0-0 | 20-0-0 | 18-0-2 | 17-0-3 | 20-0-0 | 19-1-0 | 19-0-1 | 155-1-9 |
+| **All** | **14-0-1** | **53-1-6** | **60-0-0** | **56-0-4** | **57-1-2** | **52-0-8** | **60-0-0** | **59-1-0** | **59-0-1** | **470-3-22** |
 
 **Reused output objects:**
 
 | Build | POD | In order | Reverse | Sparse | Sparse reverse | Small, in order | Small, reverse | Small, sparse | Small, sparse reverse | Total |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Windows / MSVC | 5-0-0 | 17-1-2 | 20-0-0 | 18-1-1 | 18-0-2 | 19-0-1 | 19-1-0 | 20-0-0 | 19-0-1 | 155-3-7 |
-| Linux / Clang | 4-0-1 | 19-1-0 | 20-0-0 | 20-0-0 | 20-0-0 | 18-0-2 | 20-0-0 | 20-0-0 | 19-1-0 | 160-2-3 |
-| Linux / GCC | 5-0-0 | 17-1-2 | 20-0-0 | 19-0-1 | 18-0-2 | 16-0-4 | 20-0-0 | 19-0-1 | 19-0-1 | 153-1-11 |
-| **All** | **14-0-1** | **53-3-4** | **60-0-0** | **57-1-2** | **56-0-4** | **53-0-7** | **59-1-0** | **59-0-1** | **57-1-2** | **468-6-21** |
+| Windows / MSVC | 5-0-0 | 20-0-0 | 20-0-0 | 18-0-2 | 18-0-2 | 20-0-0 | 20-0-0 | 20-0-0 | 20-0-0 | 161-0-4 |
+| Linux / Clang | 4-0-1 | 19-0-1 | 20-0-0 | 20-0-0 | 20-0-0 | 17-1-2 | 20-0-0 | 20-0-0 | 20-0-0 | 160-1-4 |
+| Linux / GCC | 5-0-0 | 17-2-1 | 20-0-0 | 19-0-1 | 19-0-1 | 17-0-3 | 20-0-0 | 20-0-0 | 17-1-2 | 154-3-8 |
+| **All** | **14-0-1** | **56-2-2** | **60-0-0** | **57-0-3** | **57-0-3** | **54-1-5** | **60-0-0** | **60-0-0** | **57-1-2** | **475-4-16** |
 
 **Streams:**
 
 | Build | simdjson's benchmarks W-T-L | Corpus, in order W-T-L | Corpus, reverse W-T-L | Total W-T-L |
 |---|---|---|---|---|
-| Windows / MSVC | 4-0-2 | 10-0-2 | 9-2-1 | 23-2-5 |
-| Linux / Clang | 4-0-2 | 10-0-2 | 12-0-0 | 26-0-4 |
-| Linux / GCC | 6-0-0 | 11-0-1 | 10-0-2 | 27-0-3 |
-| **All** | **14-0-4** | **31-0-5** | **31-2-3** | **76-2-12** |
+| Windows / MSVC | 4-0-2 | 10-1-1 | 12-0-0 | 26-1-3 |
+| Linux / Clang | 5-0-1 | 11-0-1 | 12-0-0 | 28-0-2 |
+| Linux / GCC | 5-0-1 | 11-0-1 | 11-0-1 | 27-0-3 |
+| **All** | **14-0-4** | **32-1-3** | **35-0-1** | **81-1-8** |
 
 Each cell is wins-ties-losses.
 
-Across the 990 single-document results (9 of them did not converge), Jsonifier won 927, tied 17 and lost 46: 459-11-25 with fresh output objects and 468-6-21 with reused ones. Across the 90 streaming results (18 of them did not converge) it won 76, tied 2 and lost 12.
+Across the 990 single-document results (5 of them did not converge), Jsonifier won 945, tied 7 and lost 38: 470-3-22 with fresh output objects and 475-4-16 with reused ones. Across the 90 streaming results (8 of them did not converge) it won 81, tied 1 and lost 8.
 
 ### 9.3 POD tests
 
 | Test | MSVC | Linux Clang | Linux GCC |
 |---|---|---|---|
-| Bool | +23.9% (n/c) / +102.1% | +39.3% / +40.9% | +70.9% / +65.9% |
-| Double | +63.9% / +92.5% | +71.4% / +74.5% | +146.7% / +157.4% |
-| Int64 | +77.4% / +106.2% | +103.8% / +126.6% | +167.0% / +184.7% |
-| String | +11.2% / +19.5% | −15.1% / −16.2% | +6.2% / +1.2% |
-| Uint64 | +63.0% / +79.1% | +107.1% / +128.1% | +168.0% / +177.5% |
+| Bool | +129.9% / +22.6% | +56.2% / +58.2% | +71.6% / +80.9% |
+| Double | +49.0% / +73.3% | +69.9% / +65.4% | +116.1% / +128.8% |
+| Int64 | +75.2% / +99.4% | +109.0% / +117.2% | +167.6% / +185.6% |
+| String | +16.7% / +22.2% | −15.9% / −17.5% | +7.8% / +5.8% |
+| Uint64 | +54.9% / +73.1% | +125.9% / +127.7% | +165.5% / +171.1% |
 
 ### 9.4 Documents, in order
 
 | Test | MSVC | Linux Clang | Linux GCC |
 |---|---|---|---|
-| Apache Builds (min) | −2.3% / −6.9% | +4.8% / +8.3% | +5.8% / +8.0% |
-| Apache Builds (pretty) | −1.8% / −5.6% | +6.0% / +9.1% | +5.7% / +6.8% |
-| Canada (min) | tie (n/c) / +2.2% | +9.1% / +11.0% | +8.8% / +8.4% |
-| Canada (pretty) | +3.8% / +2.7% | +7.2% / +7.6% | +7.1% / +9.9% |
-| CitmCatalog (min) | +2.1% / +2.8% | tie / +0.8% | +8.5% / +6.2% |
-| CitmCatalog (pretty) | +2.3% / +1.7% | +0.4% / tie | +2.3% / +0.5% |
-| Discord (min) | +15.6% / +25.1% | +13.3% / +17.5% | +5.1% / +9.8% |
-| Discord (pretty) | +14.2% / +22.9% | +11.3% / +16.3% | +3.1% / +7.2% |
-| Github Events (min) | +24.9% / +32.8% | +30.8% / +45.6% | +20.7% / +24.6% |
-| Github Events (pretty) | +19.2% / +23.5% | +28.2% / +34.4% | +12.5% / +16.4% |
-| Google Maps (min) | +21.9% / +23.6% | +9.1% / +14.6% | −1.1% / −0.9% |
-| Google Maps (pretty) | +13.8% / +12.3% | +8.3% / +8.1% | +1.2% / +3.2% |
-| Instruments (min) | +17.4% / +19.7% | +10.1% / +12.2% | +13.3% / +14.7% |
-| Instruments (pretty) | +22.7% / +19.1% | +7.9% / +6.8% | +8.1% / +6.9% |
-| Marine IK (min) | tie / +4.1% (n/c) | +4.7% / +4.5% | +18.0% / +18.5% |
-| Marine IK (pretty) | tie / tie (n/c) | +2.3% / +2.0% | +10.7% / +10.0% |
-| Random (min) | +14.2% / +19.3% | +11.0% / +12.9% | +9.4% / +11.4% |
-| Random (pretty) | +20.2% / +23.2% | +10.6% / +12.7% | +7.7% / +8.3% |
-| Twitter (min) | +12.9% / +20.1% | −3.8% / +2.5% | −4.4% / tie |
-| Twitter (pretty) | +17.4% / +20.1% | −4.6% / +8.8% | −4.6% / −5.1% |
+| Apache Builds (min) | +11.0% / +15.0% | +9.2% / +9.7% | +5.6% / +8.2% |
+| Apache Builds (pretty) | +5.5% / +10.9% | +9.6% / +10.5% | +7.3% / +7.3% |
+| Canada (min) | +161.2% (n/c) / +196.4% | +11.1% / +16.6% | +16.8% / +20.4% |
+| Canada (pretty) | +169.7% / +200.7% | +19.4% / +16.7% | +9.8% / +12.8% |
+| CitmCatalog (min) | +13.4% / +17.2% | −1.8% / +0.9% | +8.6% / +10.1% |
+| CitmCatalog (pretty) | +9.3% (n/c) / +11.4% | −1.4% / −1.3% | +6.7% / +2.0% |
+| Discord (min) | +14.8% / +23.8% | +12.8% / +17.4% | +3.9% / +8.6% |
+| Discord (pretty) | +15.7% / +22.8% | +9.6% / +11.4% | +9.4% / +12.2% |
+| Github Events (min) | +23.2% / +30.9% | +32.6% / +40.7% | +18.9% / +23.2% |
+| Github Events (pretty) | +20.2% / +24.0% | +29.8% / +32.3% | +16.4% / +18.6% |
+| Google Maps (min) | +13.1% / +16.1% | +15.0% / +13.6% | −3.7% / −1.3% |
+| Google Maps (pretty) | +12.5% / +14.1% | +10.4% / +9.1% | +2.9% / +1.4% |
+| Instruments (min) | +15.0% / +20.4% | +12.7% / +10.2% | +7.3% / +15.3% |
+| Instruments (pretty) | +17.6% / +19.7% | +8.9% / +7.5% | +1.4% / +5.0% |
+| Marine IK (min) | +155.2% / +171.6% | +11.6% / +18.9% | +23.5% / +25.4% |
+| Marine IK (pretty) | +139.9% / +154.8% | +13.6% / +17.0% | +23.7% / +23.8% |
+| Random (min) | +14.0% / +17.7% | +15.2% / +13.8% | +8.6% / +8.5% |
+| Random (pretty) | +14.2% / +17.9% | +11.5% / +12.0% | +9.4% / +10.2% |
+| Twitter (min) | +29.1% / +36.3% | tie / +2.2% | −5.6% / tie |
+| Twitter (pretty) | +26.9% / +33.1% | −2.2% / +4.8% | −1.0% / tie |
 
 ### 9.5 Documents, keys in reverse order
 
 | Test | MSVC | Linux Clang | Linux GCC |
 |---|---|---|---|
-| Apache Builds (min) | +29.7% / +50.6% | +77.3% / +97.4% | +66.0% / +80.4% |
-| Apache Builds (pretty) | +36.4% / +51.8% | +76.1% / +94.3% | +60.3% / +71.3% |
-| Canada (min) | +5.6% / +8.7% | +16.9% / +19.3% | +12.9% / +14.1% |
-| Canada (pretty) | tie / +8.3% (n/c) | +13.8% / +14.4% | +11.5% / +13.7% |
-| CitmCatalog (min) | +57.9% / +58.1% | +105.6% / +120.5% | +95.4% / +101.3% |
-| CitmCatalog (pretty) | +61.9% / +65.5% | +98.8% / +109.9% | +85.9% / +91.1% |
-| Discord (min) | +290.1% / +355.8% | +338.2% / +362.8% | +315.7% / +338.7% |
-| Discord (pretty) | +288.2% / +338.7% | +320.5% / +345.3% | +280.3% / +298.6% |
-| Github Events (min) | +91.4% / +116.6% | +107.9% / +126.9% | +76.1% / +86.5% |
-| Github Events (pretty) | +77.2% / +96.6% | +96.4% / +116.3% | +64.3% / +69.8% |
-| Google Maps (min) | +14.2% / +14.7% | +20.2% / +23.2% | +7.4% / +6.7% |
-| Google Maps (pretty) | +17.2% / +15.5% | +20.4% / +22.2% | +3.2% / +3.6% |
-| Instruments (min) | +208.0% / +219.9% | +203.2% / +209.4% | +160.7% / +157.6% |
-| Instruments (pretty) | +192.0% / +204.2% | +171.8% / +178.4% | +130.1% / +132.7% |
-| Marine IK (min) | +28.5% / +28.0% (n/c) | +87.3% / +93.3% | +89.2% / +91.4% |
-| Marine IK (pretty) | +32.9% / +34.3% | +79.0% / +82.0% | +72.3% / +76.0% |
-| Random (min) | +104.2% / +119.9% | +107.3% / +114.6% | +67.1% / +77.6% |
-| Random (pretty) | +89.8% / +100.1% (n/c) | +97.7% / +108.6% | +59.5% / +66.6% |
-| Twitter (min) | +182.5% / +207.8% | +177.7% / +185.1% | +116.5% / +119.2% |
-| Twitter (pretty) | +180.8% / +193.1% | +165.9% / +158.9% | +106.3% / +111.8% |
+| Apache Builds (min) | +46.2% / +62.4% | +83.7% / +103.0% | +59.3% / +76.2% |
+| Apache Builds (pretty) | +38.9% / +55.4% | +73.1% / +94.6% | +58.0% / +71.9% |
+| Canada (min) | +150.6% / +192.6% | +17.0% / +22.7% | +18.0% / +21.7% |
+| Canada (pretty) | +160.2% / +188.7% | +16.7% / +17.0% | +19.2% (n/c) / +18.1% |
+| CitmCatalog (min) | +70.6% / +73.6% | +109.3% / +119.3% | +102.7% / +101.8% (n/c) |
+| CitmCatalog (pretty) | +65.4% / +69.5% | +98.4% / +100.3% | +89.2% / +91.2% |
+| Discord (min) | +340.0% / +399.1% | +400.5% / +422.1% | +304.8% / +347.3% |
+| Discord (pretty) | +295.3% / +336.4% | +351.4% / +384.4% | +307.9% / +335.0% |
+| Github Events (min) | +111.4% / +117.0% | +102.5% / +112.6% | +70.9% / +80.7% |
+| Github Events (pretty) | +87.6% / +101.6% | +91.8% / +104.0% | +53.7% / +58.6% |
+| Google Maps (min) | +17.7% / +16.9% | +32.7% / +33.3% | +7.6% / +7.5% |
+| Google Maps (pretty) | +16.8% / +15.5% | +27.6% / +26.5% | +6.9% / +10.4% |
+| Instruments (min) | +214.2% / +229.4% | +217.0% / +231.3% | +156.8% / +172.4% |
+| Instruments (pretty) | +201.7% / +215.9% | +190.4% / +195.8% | +128.6% / +133.4% |
+| Marine IK (min) | +163.7% / +170.5% | +85.7% / +98.4% | +92.0% / +103.0% (n/c) |
+| Marine IK (pretty) | +159.6% / +163.5% | +80.6% / +80.3% | +81.5% / +87.3% |
+| Random (min) | +104.9% / +119.0% | +123.9% / +149.2% | +67.8% / +74.1% |
+| Random (pretty) | +98.8% / +114.8% | +99.3% / +119.2% | +55.8% / +63.0% |
+| Twitter (min) | +199.9% / +223.5% | +170.8% / +177.5% | +104.9% / +118.8% |
+| Twitter (pretty) | +185.4% / +205.4% | +144.0% / +162.0% | +101.3% / +108.2% |
 
 ### 9.6 Documents, sparse fields in order
 
 | Test | MSVC | Linux Clang | Linux GCC |
 |---|---|---|---|
-| Apache Builds (min) | +2.0% / +3.1% | +20.7% / +26.1% | +18.4% / +22.5% |
-| Apache Builds (pretty) | −4.6% / −4.9% | +21.2% / +21.6% | +14.3% / +15.2% |
-| Canada (min) | +34.2% / +39.2% | +17.6% / +18.7% | +25.6% / +25.5% |
-| Canada (pretty) | +34.3% / +43.8% | +17.6% / +18.6% | +13.8% / +13.5% |
-| CitmCatalog (min) | +22.0% / +22.0% | +52.9% / +45.9% | +24.8% / +24.1% |
-| CitmCatalog (pretty) | +22.3% / +17.0% | +36.5% / +37.9% | +19.5% / +23.4% |
-| Discord (min) | +4.7% / +6.2% | +5.6% / +8.5% | +7.2% / +8.5% |
-| Discord (pretty) | +5.6% / tie | +6.2% / +6.3% | +6.2% / +5.9% |
-| Github Events (min) | +28.4% / +42.2% | +18.9% / +22.2% | +26.1% / +26.2% |
-| Github Events (pretty) | +32.6% / +30.6% | +21.8% / +23.4% | +14.4% / +15.1% |
-| Google Maps (min) | +36.3% / +38.5% | +8.0% / +5.9% | +15.8% / +16.2% |
-| Google Maps (pretty) | +35.3% / +33.9% | +4.3% / +3.3% | tie / −1.1% |
-| Instruments (min) | +35.4% / +42.2% | +22.3% / +25.3% | +15.8% / +21.0% |
-| Instruments (pretty) | +29.6% / +37.1% | +12.7% / +6.8% | +12.3% / +9.3% |
-| Marine IK (min) | +17.4% / +17.5% | +28.8% / +26.2% | +43.1% / +41.8% |
-| Marine IK (pretty) | +27.9% (n/c) / +26.7% | +22.8% / +22.3% | +31.3% / +30.8% |
-| Random (min) | +32.9% / +42.6% | +31.0% / +28.1% | +16.2% / +18.2% |
-| Random (pretty) | +24.7% / +38.1% | +19.6% / +20.5% | +11.6% / +11.2% |
-| Twitter (min) | +104.8% / +142.2% | +17.7% / +19.3% | +10.5% / +7.3% |
-| Twitter (pretty) | +94.5% / +115.9% | +18.3% / +18.3% | +5.7% / +6.5% |
+| Apache Builds (min) | −7.1% / +2.8% | +19.9% / +27.1% | +17.6% / +22.2% |
+| Apache Builds (pretty) | −1.7% / −1.8% | +17.6% / +20.0% | +15.8% / +13.8% |
+| Canada (min) | +48.4% / +47.8% | +22.4% / +21.5% | +25.8% / +23.3% |
+| Canada (pretty) | +35.1% / +45.4% | +41.3% / +23.0% | +22.5% / +13.8% |
+| CitmCatalog (min) | +22.6% / +22.2% | +27.2% / +26.4% | +33.7% / +30.0% |
+| CitmCatalog (pretty) | +20.1% / +21.6% | +19.7% / +22.7% | +23.6% / +22.2% |
+| Discord (min) | −1.7% / −6.6% | +5.7% / +3.9% | +7.3% / +7.0% |
+| Discord (pretty) | −2.1% / +2.0% | +3.6% / +9.5% | +7.2% / +13.4% |
+| Github Events (min) | +29.6% / +36.7% | +24.7% / +29.8% | +18.8% / +29.0% |
+| Github Events (pretty) | +23.9% / +29.6% | +23.3% / +31.8% | +15.2% / +13.1% |
+| Google Maps (min) | +29.5% / +33.4% | +3.3% / +7.2% | +20.1% / +13.0% |
+| Google Maps (pretty) | +29.5% / +29.8% | +4.1% / +2.1% | +4.5% / −1.0% |
+| Instruments (min) | +38.6% / +43.4% | +22.0% / +21.7% | +18.9% / +29.6% |
+| Instruments (pretty) | +36.6% / +37.5% | +18.0% / +21.1% | +19.5% / +19.7% |
+| Marine IK (min) | +20.4% / +22.3% | +23.5% / +27.0% | +41.5% / +43.4% |
+| Marine IK (pretty) | +24.3% / +24.8% | +22.7% / +23.7% | +32.3% / +34.3% |
+| Random (min) | +32.2% / +37.3% | +24.2% / +26.8% | +15.7% / +17.7% |
+| Random (pretty) | +31.5% / +36.9% | +22.1% / +22.2% | +7.1% / +13.4% |
+| Twitter (min) | +118.5% / +141.1% | +17.4% / +20.9% | +10.6% / +15.1% |
+| Twitter (pretty) | +99.9% / +102.9% | +13.6% / +17.4% | +6.7% / +5.4% |
 
 ### 9.7 Documents, sparse fields in reverse order
 
 | Test | MSVC | Linux Clang | Linux GCC |
 |---|---|---|---|
-| Apache Builds (min) | −4.8% / −3.0% | +18.1% / +22.3% | +13.5% / +14.3% |
-| Apache Builds (pretty) | −2.7% / −1.3% | +13.7% / +17.3% | tie / +7.4% |
-| Canada (min) | +16.4% / +17.6% | tie / +7.2% | +16.7% / +17.8% |
-| Canada (pretty) | +34.7% / +36.1% | +6.3% / +5.7% | +24.2% / +19.6% |
-| CitmCatalog (min) | +28.8% / +23.4% | +10.4% / +19.9% | +12.6% / +13.1% |
-| CitmCatalog (pretty) | +30.9% / +22.6% | +13.7% / +15.9% | +5.1% / +3.2% |
-| Discord (min) | +28.7% / +33.0% | +50.3% / +62.0% | +36.2% / +43.4% |
-| Discord (pretty) | +29.4% / +42.6% | +46.0% / +54.1% | +29.6% / +38.1% |
-| Github Events (min) | +59.2% / +95.3% | +46.7% / +50.6% | +54.2% / +56.5% |
-| Github Events (pretty) | +60.5% / +78.0% | +56.8% / +61.6% | +49.3% / +49.7% |
-| Google Maps (min) | +21.5% / +20.4% | +13.0% / +12.7% | −1.0% / −3.0% |
-| Google Maps (pretty) | +22.2% / +20.4% | +9.2% / +8.6% | −2.7% / −4.0% |
-| Instruments (min) | +56.7% / +48.8% | +62.4% / +66.9% | +61.5% / +63.0% |
-| Instruments (pretty) | +51.9% / +57.2% | +48.6% / +51.7% | +51.2% / +48.4% |
-| Marine IK (min) | +52.8% / +52.2% | +107.6% / +106.3% | +123.4% / +94.4% |
-| Marine IK (pretty) | +46.0% / +49.8% | +70.6% / +70.7% | +65.4% / +72.5% |
-| Random (min) | +50.5% / +68.7% | +45.6% / +36.4% | +23.2% / +30.2% |
-| Random (pretty) | +58.8% / +68.1% | +35.8% / +45.1% | +21.6% / +23.3% |
-| Twitter (min) | +118.3% / +118.1% | +42.9% / +49.9% | +17.9% / +19.1% |
-| Twitter (pretty) | +98.3% / +109.1% | +41.3% / +39.4% | +15.3% / +6.4% |
+| Apache Builds (min) | +2.8% / −1.6% | +15.0% / +16.0% | +15.5% / +13.6% |
+| Apache Builds (pretty) | tie / −3.0% | +11.0% / +15.4% | +7.7% / +12.0% |
+| Canada (min) | +16.9% / +16.1% | +20.3% / +22.2% | +20.5% / +18.1% |
+| Canada (pretty) | +24.2% / +23.7% | +16.5% / +18.7% | +19.6% / +19.4% |
+| CitmCatalog (min) | +27.6% / +26.1% | +20.5% / +26.2% | +14.0% / +14.1% |
+| CitmCatalog (pretty) | +31.4% / +26.6% | +22.7% / +25.6% | +7.3% / +5.9% |
+| Discord (min) | +44.0% / +55.9% | +48.1% / +58.8% | +44.0% / +43.0% |
+| Discord (pretty) | +42.2% / +51.8% | +39.6% / +49.9% | +30.9% / +36.3% |
+| Github Events (min) | +72.4% / +81.1% | +86.6% / +89.8% | +53.0% / +64.0% |
+| Github Events (pretty) | +64.0% / +72.2% | +64.1% / +64.3% | +43.9% / +47.7% |
+| Google Maps (min) | +18.6% / +22.9% | +15.9% / +16.4% | −5.0% / −2.5% |
+| Google Maps (pretty) | +18.2% / +21.3% | +12.4% / +14.7% | −3.7% / +1.1% |
+| Instruments (min) | +63.9% / +74.8% | +63.4% / +65.4% | +54.2% / +62.2% |
+| Instruments (pretty) | +60.9% / +60.5% | +45.1% / +46.0% | +47.8% / +50.0% |
+| Marine IK (min) | +55.9% / +55.4% | +103.6% / +106.3% | +104.2% / +107.5% |
+| Marine IK (pretty) | +50.1% / +48.1% | +62.4% / +62.7% | +72.2% / +71.6% |
+| Random (min) | +58.8% / +65.5% | +39.5% / +42.4% | +21.2% / +25.1% |
+| Random (pretty) | +52.7% / +57.1% | +33.2% / +42.4% | +18.9% / +18.9% |
+| Twitter (min) | +114.6% / +123.2% | +37.4% / +37.2% | +17.3% / +20.2% |
+| Twitter (pretty) | +102.2% / +110.8% | +42.3% / +41.1% | +11.0% / +11.8% |
 
 ### 9.8 Small documents, in order
 
 | Test | MSVC | Linux Clang | Linux GCC |
 |---|---|---|---|
-| Apache Builds (min) | +5.5% / +6.5% | +19.6% / +23.7% | tie / +0.5% |
-| Apache Builds (pretty) | +8.0% / +7.7% | +11.4% / +12.5% | +5.5% / +6.2% |
-| Canada (min) | −2.8% / −0.9% | +9.4% / +10.9% | +7.2% / +8.9% |
-| Canada (pretty) | +5.7% / +2.2% | +7.0% / +8.3% | +5.6% / +1.6% |
-| CitmCatalog (min) | +4.4% / +3.7% | −6.4% / −5.5% | +4.7% / +7.6% |
-| CitmCatalog (pretty) | −2.8% / +9.5% | −7.3% / −4.6% | −1.8% / −3.0% |
-| Discord (min) | +9.8% / +32.7% | +7.6% / +16.1% | +0.3% / +11.5% |
-| Discord (pretty) | +13.4% / +33.0% | +6.4% / +10.4% | +2.5% / +6.7% |
-| Github Events (min) | +8.8% / +9.4% | +4.8% / +1.6% | −5.7% / −2.4% |
-| Github Events (pretty) | +5.8% / +10.5% | −9.5% / +1.5% | −20.5% / −21.9% |
-| Google Maps (min) | +14.2% / +17.2% | +13.0% / +14.8% | +3.4% / +3.1% |
-| Google Maps (pretty) | +10.8% / +21.7% | +6.1% / +8.8% | +0.9% / +0.5% |
-| Instruments (min) | +18.8% / +19.7% | +8.4% / +10.0% | +15.0% / +15.6% |
-| Instruments (pretty) | +15.0% / +20.0% | +6.1% / +6.6% | +4.7% / +5.7% |
-| Marine IK (min) | tie / +7.9% | +7.5% / +16.0% | +22.1% / +12.7% |
-| Marine IK (pretty) | +4.0% / +3.6% | +9.1% / +9.0% | +12.4% / +7.3% |
-| Random (min) | +17.7% / +18.3% | +15.9% / +16.3% | +10.9% / +11.1% |
-| Random (pretty) | +17.7% / +20.8% | +9.8% / +11.8% | +4.1% / +12.0% |
-| Twitter (min) | +14.3% / +28.4% | +1.1% / +4.9% | tie / +3.7% |
-| Twitter (pretty) | +14.2% / +25.7% | −2.9% / +1.4% | −10.9% / −8.4% |
+| Apache Builds (min) | +15.6% / +21.0% | +13.6% / +11.9% | +4.4% / +3.4% |
+| Apache Builds (pretty) | +13.3% / +24.0% | +5.7% / +10.0% | +4.5% / +5.4% |
+| Canada (min) | +144.4% / +172.7% | +15.8% / +20.9% | +19.7% / +23.0% |
+| Canada (pretty) | +157.2% / +146.2% | +14.5% / +19.5% | +18.9% / +18.3% |
+| CitmCatalog (min) | +24.5% / +30.3% | −2.2% / −1.7% | +5.1% / +8.5% |
+| CitmCatalog (pretty) | +22.8% / +28.9% | −4.9% / −2.4% | +1.5% / +0.5% |
+| Discord (min) | −38.9% / +35.3% | +3.1% / +15.3% | +9.4% / +6.5% |
+| Discord (pretty) | +5.4% / +34.4% | +4.1% / +15.3% | +0.9% / +4.0% |
+| Github Events (min) | +8.9% / +11.7% | +1.3% / +1.6% | −7.1% / −4.4% |
+| Github Events (pretty) | +1.6% / +6.1% | −5.1% / +2.0% | −9.4% / −13.4% |
+| Google Maps (min) | +15.2% / +16.8% | +18.4% / +17.6% | +5.8% / +4.1% |
+| Google Maps (pretty) | +15.4% / +15.9% | +11.2% / +12.6% | +2.9% / +1.8% |
+| Instruments (min) | +14.6% / +16.8% | +10.9% / +12.1% | +12.1% / +18.5% |
+| Instruments (pretty) | +12.5% / +16.3% | +4.4% / +5.2% | +2.2% / +4.3% |
+| Marine IK (min) | +144.4% / +184.1% | +31.1% / +35.1% | +29.1% / +32.7% |
+| Marine IK (pretty) | +137.2% / +165.2% | +27.3% / +34.6% | +22.6% / +31.4% |
+| Random (min) | +14.9% / +19.2% | +10.7% / +11.9% | +12.1% / +10.8% |
+| Random (pretty) | +13.9% / +17.4% | +7.4% / +15.9% | +16.9% / +13.6% |
+| Twitter (min) | +22.9% / +37.1% | +3.1% / tie | +0.3% / +0.3% |
+| Twitter (pretty) | +18.6% / +31.5% | −2.6% / +0.6% | −5.1% / −2.4% |
 
 ### 9.9 Small documents, keys in reverse order
 
 | Test | MSVC | Linux Clang | Linux GCC |
 |---|---|---|---|
-| Apache Builds (min) | +71.0% / +97.6% | +116.7% / +136.0% | +84.7% / +94.6% |
-| Apache Builds (pretty) | +65.8% / +86.1% | +101.8% / +113.9% | +68.9% / +80.2% |
-| Canada (min) | +3.4% / +3.9% | +13.2% / +16.3% | +11.8% / +13.9% |
-| Canada (pretty) | +3.6% / tie | +7.6% / +7.4% | +9.1% / +7.5% |
-| CitmCatalog (min) | +49.3% / +56.4% | +95.0% / +118.1% | +81.9% / +83.4% |
-| CitmCatalog (pretty) | +51.4% / +56.7% | +87.1% / +101.3% | +66.5% / +73.2% |
-| Discord (min) | +241.0% / +364.2% | +321.7% / +362.5% | +272.9% / +301.1% |
-| Discord (pretty) | +248.8% / +336.5% | +294.6% / +332.3% | +238.3% / +261.0% |
-| Github Events (min) | +38.7% / +44.7% | +47.9% / +56.8% | +18.3% / +22.0% |
-| Github Events (pretty) | +29.4% / +30.8% | +27.4% / +30.1% | +4.5% / +4.5% |
-| Google Maps (min) | +7.0% / +15.1% | +22.5% / +23.8% | +10.7% / +10.5% |
-| Google Maps (pretty) | +14.9% / +19.8% | +21.9% / +22.9% | +4.5% / +5.6% |
-| Instruments (min) | +204.1% / +215.8% | +194.4% / +204.2% | +152.4% / +161.9% |
-| Instruments (pretty) | +193.9% / +202.6% | +168.3% / +161.9% | +125.5% / +132.7% |
-| Marine IK (min) | +31.7% / +27.9% | +72.4% / +93.8% | +69.1% / +66.2% |
-| Marine IK (pretty) | +30.1% / +33.8% | +69.9% / +75.3% | +55.5% / +57.9% |
-| Random (min) | +93.5% / +110.7% | +106.6% / +115.8% | +70.0% / +70.6% |
-| Random (pretty) | +78.1% / +99.6% | +97.5% / +115.5% | +57.4% / +57.7% |
-| Twitter (min) | +200.6% / +219.9% | +163.1% / +175.5% | +112.8% / +114.3% |
-| Twitter (pretty) | +198.9% / +196.2% | +158.8% / +161.3% | +109.0% / +96.7% |
+| Apache Builds (min) | +64.4% / +106.4% | +120.7% / +144.5% | +83.4% / +93.9% |
+| Apache Builds (pretty) | +65.8% / +94.0% | +97.8% / +112.4% | +66.7% / +78.2% |
+| Canada (min) | +136.6% / +164.1% | +19.2% / +20.0% | +19.6% / +23.4% |
+| Canada (pretty) | +131.5% / +154.3% | +14.4% / +19.8% | +20.5% / +21.2% |
+| CitmCatalog (min) | +78.8% / +91.2% | +103.0% / +114.9% | +85.7% / +88.2% |
+| CitmCatalog (pretty) | +69.8% / +4.4% | +82.4% / +90.0% | +75.1% / +78.0% |
+| Discord (min) | +287.9% / +367.5% | +356.3% / +434.9% | +265.2% / +310.9% |
+| Discord (pretty) | +282.9% / +371.0% | +302.5% / +350.3% | +228.2% / +258.5% |
+| Github Events (min) | +40.1% / +46.7% | +35.6% / +48.8% | +14.8% / +15.5% |
+| Github Events (pretty) | +27.2% / +35.2% | +27.6% / +30.1% | +7.7% / +18.6% |
+| Google Maps (min) | +17.4% / +18.6% | +37.1% / +38.1% | +13.5% / +7.6% |
+| Google Maps (pretty) | +13.8% / +16.3% | +23.8% / +27.0% | +6.4% / +6.3% |
+| Instruments (min) | +205.5% / +222.8% | +214.5% / +217.7% | +155.9% / +161.9% |
+| Instruments (pretty) | +189.9% / +203.1% | +178.9% / +182.5% | +106.7% / +129.9% |
+| Marine IK (min) | +136.1% / +150.0% | +95.0% / +98.3% | +77.7% / +77.3% |
+| Marine IK (pretty) | +128.1% / +142.9% | +79.0% / +82.2% | +69.8% / +72.1% |
+| Random (min) | +97.5% / +118.7% | +125.0% / +153.0% | +69.3% / +76.2% |
+| Random (pretty) | +89.5% / +108.1% | +111.0% / +122.9% | +57.6% / +66.9% |
+| Twitter (min) | +200.5% / +216.1% | +170.9% / +181.7% | +106.7% / +106.5% |
+| Twitter (pretty) | +183.3% / +198.4% | +160.7% / +166.4% | +95.9% / +97.8% |
 
 ### 9.10 Small documents, sparse fields in order
 
 | Test | MSVC | Linux Clang | Linux GCC |
 |---|---|---|---|
-| Apache Builds (min) | +33.1% / +35.0% | +35.1% / +33.8% | +23.9% / +23.1% |
-| Apache Builds (pretty) | +21.4% / +29.2% | +26.0% / +26.1% | +11.8% / +12.2% |
-| Canada (min) | +24.1% / +27.5% | +15.0% / +14.8% | +26.4% / +31.1% |
-| Canada (pretty) | +36.3% / +36.6% | +17.6% / +16.5% | +6.7% / +8.6% |
-| CitmCatalog (min) | +68.3% / +66.0% | +30.8% / +39.5% | +17.9% / +16.4% |
-| CitmCatalog (pretty) | +48.8% / +58.1% | +25.1% / +29.3% | +11.6% / +16.8% |
-| Discord (min) | +26.8% / +26.6% | +19.2% / +18.6% | +12.4% / +15.4% |
-| Discord (pretty) | +28.2% / +25.2% | +17.5% / +15.7% | +7.4% / +11.6% |
-| Github Events (min) | +30.9% / +43.0% | +25.0% / +28.7% | +15.7% / +18.7% |
-| Github Events (pretty) | +37.7% / +33.7% | +22.4% / +20.8% | +4.9% / +6.7% |
-| Google Maps (min) | +24.7% / +40.6% | +11.4% / +17.2% | +16.0% / +14.4% |
-| Google Maps (pretty) | +30.9% / +36.9% | +9.3% / +9.1% | +1.2% / +0.7% |
-| Instruments (min) | +47.2% / +54.3% | +25.2% / +27.6% | +12.9% / +14.9% |
-| Instruments (pretty) | +41.5% / +46.5% | +16.5% / +15.8% | +11.1% / +15.0% |
-| Marine IK (min) | +22.2% / +22.9% (n/c) | +18.5% / +21.8% | +23.4% / +26.8% |
-| Marine IK (pretty) | +31.4% / +33.5% | +20.9% / +8.2% | +24.8% / +19.9% |
-| Random (min) | +33.5% / +38.0% | +25.9% / +25.8% | +14.7% / +20.9% |
-| Random (pretty) | +31.1% / +35.0% | +23.3% / +25.7% | +3.8% / +11.2% |
-| Twitter (min) | +84.8% / +96.2% | +11.9% / +13.7% | +4.3% / +4.3% |
-| Twitter (pretty) | +78.6% / +86.5% | +6.3% / +11.5% | −2.7% / −1.6% |
+| Apache Builds (min) | +30.0% / +41.1% | +30.3% / +21.6% | +23.0% / +25.6% |
+| Apache Builds (pretty) | +26.9% / +32.6% | +22.8% / +27.2% | +17.5% / +11.4% |
+| Canada (min) | +40.1% / +44.7% | +28.6% / +11.7% | +29.1% / +29.4% |
+| Canada (pretty) | +48.9% / +49.4% | +27.2% / +25.2% | +11.6% / +12.0% |
+| CitmCatalog (min) | +59.7% / +70.1% | +17.5% / +18.6% | +26.3% / +26.8% |
+| CitmCatalog (pretty) | +47.5% / +65.1% | +18.1% / +19.4% | +21.4% / +19.9% |
+| Discord (min) | +22.6% / +25.8% | +14.5% / +11.3% | +16.6% / +14.3% |
+| Discord (pretty) | +18.7% / +19.5% | +7.1% / +10.4% | +7.9% / +9.5% |
+| Github Events (min) | +34.3% / +39.1% | +16.6% / +22.9% | +18.4% / +17.5% |
+| Github Events (pretty) | +25.0% / +35.5% | +17.6% / +19.0% | +9.9% / +5.8% |
+| Google Maps (min) | +26.0% / +31.6% | +13.9% / +11.3% | +19.1% / +17.2% |
+| Google Maps (pretty) | +25.3% / +23.9% | +12.4% / +7.1% | +6.3% / +0.7% |
+| Instruments (min) | +50.4% / +57.6% | +28.4% / +32.0% | +15.8% / +15.7% |
+| Instruments (pretty) | +50.0% / +48.6% | +23.9% / +22.1% | +12.6% / +15.8% |
+| Marine IK (min) | +15.0% / +19.2% | +19.0% / +18.2% | +28.7% / +20.2% |
+| Marine IK (pretty) | +29.2% / +26.7% | +25.8% / +28.8% | +26.8% / +29.3% |
+| Random (min) | +31.8% / +37.6% | +29.1% / +31.6% | +14.4% / +20.2% |
+| Random (pretty) | +30.4% / +38.5% | +21.1% / +27.6% | +10.1% / +8.3% |
+| Twitter (min) | +84.3% / +96.6% | +18.1% / +20.9% | +3.7% / +3.7% |
+| Twitter (pretty) | +73.4% / +84.7% | +26.7% / +28.9% | tie / +2.2% |
 
 ### 9.11 Small documents, sparse fields in reverse order
 
 | Test | MSVC | Linux Clang | Linux GCC |
 |---|---|---|---|
-| Apache Builds (min) | +24.5% / +17.5% | +27.2% / +36.7% | +25.6% / +21.9% |
-| Apache Builds (pretty) | +17.5% / +17.5% | +27.7% / +28.0% | +17.0% / +8.7% |
-| Canada (min) | +20.4% / +17.7% | +34.9% / +4.3% | +7.8% / +23.9% |
-| Canada (pretty) | +35.3% / +38.9% | +8.1% / tie | +11.5% / +12.9% |
-| CitmCatalog (min) | +60.1% / +66.0% | +18.9% / +15.5% | +11.0% / +2.6% |
-| CitmCatalog (pretty) | +50.9% / +56.7% | +18.0% / +19.7% | +12.7% / +2.4% |
-| Discord (min) | +74.8% / +92.8% | +73.1% / +76.6% | +64.0% / +57.0% |
-| Discord (pretty) | +69.1% / +85.7% | +68.3% / +71.7% | +45.9% / +43.3% |
-| Github Events (min) | +56.1% / +78.8% | +46.8% / +52.1% | +31.9% / +36.9% |
-| Github Events (pretty) | +54.4% / −12.1% | +51.4% / +48.1% | +34.0% / +33.7% |
-| Google Maps (min) | +26.5% / +27.5% | +10.1% / +11.6% | +2.5% / +1.4% |
-| Google Maps (pretty) | +23.7% / +20.8% | +6.9% / +8.2% | −0.8% / −2.0% |
-| Instruments (min) | +64.0% / +68.7% | +69.7% / +77.5% | +53.2% / +56.4% |
-| Instruments (pretty) | +62.4% / +71.6% | +49.4% / +53.9% | +44.0% / +49.8% |
-| Marine IK (min) | +55.4% / +62.7% | +84.9% / +82.8% | +73.2% / +78.0% |
-| Marine IK (pretty) | +53.2% / +49.6% | +60.4% / +63.4% | +54.6% / +61.6% |
-| Random (min) | +64.5% / +70.9% | +40.1% / +41.5% | +29.6% / +31.4% |
-| Random (pretty) | +61.8% / +63.0% | +41.5% / +39.0% | +28.1% / +25.6% |
-| Twitter (min) | +83.2% / +95.4% | +35.3% / +41.0% | +13.4% / +11.3% |
-| Twitter (pretty) | +73.4% / +78.1% | +22.3% / +27.9% | +5.0% / +5.6% |
+| Apache Builds (min) | +21.2% / +24.7% | +28.1% / +38.6% | +23.8% / +19.2% |
+| Apache Builds (pretty) | +18.0% / +20.5% | +19.5% / +20.0% | +16.6% / +7.3% |
+| Canada (min) | +20.5% / +19.5% | +17.3% / +16.6% | +15.4% / +15.3% |
+| Canada (pretty) | +27.6% / +28.4% | +18.5% / +17.1% | +18.1% / +14.8% |
+| CitmCatalog (min) | +47.0% / +54.4% | +24.8% / +29.1% | +6.8% / +15.9% |
+| CitmCatalog (pretty) | +45.3% / +46.3% | +23.9% / +22.7% | +11.0% / +1.7% |
+| Discord (min) | +72.5% / +94.0% | +88.2% / +94.9% | +54.9% / +57.0% |
+| Discord (pretty) | +70.1% / +85.7% | +63.6% / +59.6% | +42.2% / +41.3% |
+| Github Events (min) | +62.1% / +76.3% | +80.4% / +78.7% | +33.7% / +39.3% |
+| Github Events (pretty) | +44.2% / +57.5% | +55.3% / +45.9% | +39.9% / +39.5% |
+| Google Maps (min) | +22.7% / +24.3% | +22.7% / +19.4% | +2.4% / tie |
+| Google Maps (pretty) | +23.6% / +22.6% | +12.2% / +16.4% | −4.0% / −2.6% |
+| Instruments (min) | +73.1% / +74.8% | +65.9% / +72.0% | +55.7% / +47.3% |
+| Instruments (pretty) | +62.2% / +63.8% | +52.8% / +54.3% | +52.2% / +55.0% |
+| Marine IK (min) | +51.2% / +58.7% | +85.3% / +93.2% | +73.8% / +75.2% |
+| Marine IK (pretty) | +49.8% / +57.5% | +57.5% / +59.1% | +57.0% / +56.8% |
+| Random (min) | +52.7% / +66.9% | +43.5% / +49.9% | +34.0% / +30.8% |
+| Random (pretty) | +52.1% / +62.0% | +34.4% / +34.4% | +24.6% / +18.8% |
+| Twitter (min) | +79.7% / +82.3% | +23.4% / +20.3% | +12.6% / +10.7% |
+| Twitter (pretty) | +72.6% / +78.5% | +40.8% / +34.1% | +5.0% / −0.4% |
 
 ### 9.12 Streams
 
 | Build | simdjson's benchmarks W-T-L | Corpus, in order W-T-L | Corpus, reverse W-T-L | Total W-T-L |
 |---|---|---|---|---|
-| Windows / MSVC | 4-0-2 | 10-0-2 | 9-2-1 | 23-2-5 |
-| Linux / Clang | 4-0-2 | 10-0-2 | 12-0-0 | 26-0-4 |
-| Linux / GCC | 6-0-0 | 11-0-1 | 10-0-2 | 27-0-3 |
-| **All** | **14-0-4** | **31-0-5** | **31-2-3** | **76-2-12** |
+| Windows / MSVC | 4-0-2 | 10-1-1 | 12-0-0 | 26-1-3 |
+| Linux / Clang | 5-0-1 | 11-0-1 | 12-0-0 | 28-0-2 |
+| Linux / GCC | 5-0-1 | 11-0-1 | 11-0-1 | 27-0-3 |
+| **All** | **14-0-4** | **32-1-3** | **35-0-1** | **81-1-8** |
 
 **Amazon Cellphones and Stream Formats:**
 
 | Test | MSVC | Linux Clang | Linux GCC |
 |---|---|---|---|
-| Amazon Cellphones (NDJSON) | −15.2% | +9.0% | +13.7% |
-| Large Amazon Cellphones (NDJSON) | −14.9% | +10.5% | +0.6% |
-| Stream Formats Small (NDJSON) | +24.0% | +9.9% | +7.6% |
-| Stream Formats Small (comma) | +59.0% | +58.2% (n/c) | +84.6% |
-| Stream Formats Large (NDJSON) | +21.4% | −2.1% | +12.0% |
-| Stream Formats Large (comma) | +19.3% | −4.2% | +20.6% |
+| Amazon Cellphones (NDJSON) | −19.7% | +17.6% | +10.0% |
+| Large Amazon Cellphones (NDJSON) | −18.0% | +10.3% | −2.8% |
+| Stream Formats Small (NDJSON) | +23.4% | +4.7% (n/c) | +2.9% |
+| Stream Formats Small (comma) | +79.7% | +59.0% | +88.4% |
+| Stream Formats Large (NDJSON) | +16.2% | −2.1% | +10.4% (n/c) |
+| Stream Formats Large (comma) | +23.5% | +2.6% | +23.4% |
 
 **Corpus record streams, in order:**
 
 | Test | MSVC | Linux Clang | Linux GCC |
 |---|---|---|---|
-| Apache Builds (NDJSON) | −7.0% (n/c) | +14.3% | +5.0% |
-| Apache Builds (comma) | −4.8% | +14.4% | +16.4% |
-| CitmCatalog (NDJSON) | +4.1% (n/c) | −1.3% | +6.6% |
-| CitmCatalog (comma) | +8.2% | +13.2% | +22.9% |
-| Google Maps (NDJSON) | +9.8% | +17.1% | +2.0% |
-| Google Maps (comma) | +50.4% (n/c) | +8.4% | +16.3% |
-| Instruments (NDJSON) | +52.7% | +21.4% | +9.5% |
-| Instruments (comma) | +51.7% (n/c) | +28.5% | +36.6% |
-| Random (NDJSON) | +14.9% (n/c) | +14.7% (n/c) | +7.1% |
-| Random (comma) | +15.0% | +17.8% | +20.1% (n/c) |
-| Twitter (NDJSON) | +18.1% | −6.0% | −12.5% |
-| Twitter (comma) | +19.9% (n/c) | +1.8% | +2.1% |
+| Apache Builds (NDJSON) | −18.2% | +11.2% | +4.1% |
+| Apache Builds (comma) | tie | +12.3% | +8.4% |
+| CitmCatalog (NDJSON) | +6.9% | +0.4% | +7.4% |
+| CitmCatalog (comma) | +15.4% | +14.5% | +27.1% |
+| Google Maps (NDJSON) | +9.9% | +6.0% (n/c) | +4.0% |
+| Google Maps (comma) | +18.6% | +9.6% | +8.2% |
+| Instruments (NDJSON) | +45.3% | +23.9% | +16.6% |
+| Instruments (comma) | +56.6% | +37.0% | +41.3% |
+| Random (NDJSON) | +15.1% | +10.9% | +9.6% |
+| Random (comma) | +18.2% | +15.5% | +22.7% |
+| Twitter (NDJSON) | +32.1% | −2.1% | −6.8% |
+| Twitter (comma) | +39.0% | +4.4% | +5.0% |
 
 **Corpus record streams, keys in reverse order:**
 
 | Test | MSVC | Linux Clang | Linux GCC |
 |---|---|---|---|
-| Apache Builds (NDJSON) | −4.9% (n/c) | +18.0% | +2.5% |
-| Apache Builds (comma) | tie (n/c) | +24.9% | +13.1% |
-| CitmCatalog (NDJSON) | +29.9% (n/c) | +65.1% | +36.9% |
-| CitmCatalog (comma) | +52.3% (n/c) | +83.7% | +62.8% |
-| Google Maps (NDJSON) | tie (n/c) | +16.5% | −5.4% |
-| Google Maps (comma) | +12.8% (n/c) | +17.1% | −5.0% |
-| Instruments (NDJSON) | +91.6% | +67.0% | +10.9% |
-| Instruments (comma) | +93.7% | +74.9% | +33.8% |
-| Random (NDJSON) | +91.7% (n/c) | +86.7% | +39.6% |
-| Random (comma) | +87.9% | +107.8% | +75.3% |
-| Twitter (NDJSON) | +184.3% (n/c) | +176.4% | +114.8% |
-| Twitter (comma) | +190.7% (n/c) | +179.5% | +123.3% |
+| Apache Builds (NDJSON) | +4.4% | +21.4% | +9.9% |
+| Apache Builds (comma) | +15.6% | +32.5% | +12.9% |
+| CitmCatalog (NDJSON) | +30.8% | +51.6% | +41.4% |
+| CitmCatalog (comma) | +42.1% | +77.0% | +66.0% (n/c) |
+| Google Maps (NDJSON) | +14.5% (n/c) | +12.9% | −1.9% |
+| Google Maps (comma) | +18.2% (n/c) | +15.9% | +5.1% (n/c) |
+| Instruments (NDJSON) | +90.0% | +69.2% | +9.9% |
+| Instruments (comma) | +107.3% | +78.9% | +34.1% |
+| Random (NDJSON) | +110.7% | +102.2% | +45.3% |
+| Random (comma) | +115.0% | +97.9% | +63.9% (n/c) |
+| Twitter (NDJSON) | +220.2% | +184.2% | +113.9% |
+| Twitter (comma) | +228.7% | +183.8% | +126.1% |
 
 ### 9.13 What the results show
 
-- **Reverse order wins on every AVX-512 build.** Jsonifier won 238 of the 240 reverse results and lost none: Linux/Clang and Linux/GCC went 80-0-0 and MSVC 78-2-0. The ties are prettified Canada (fresh) and prettified Canada Small (reused), both on MSVC. On the documents whose objects have many fields (Discord, Twitter, Instruments) the full-size margin runs from +106.3% (Twitter pretty, Linux/GCC, fresh) to +362.8% (Discord min, Linux/Clang, reused), and the small-document margin from +96.7% to +364.2%.
-- **simdjson's AVX-512 kernel does not close the reverse-order gap.** On MSVC, simdjson reads Discord Reverse (pretty, fresh) at 164.4 MB/s and Jsonifier at 638.3 MB/s; on Linux/Clang the figures are 236.0 and 992.3 MB/s. simdjson's rescans are bound by how many keys it walks, not by how fast stage 1 runs, so a wider stage-1 kernel cannot shorten them.
-- **Sparse reverse reads stay a strength.** Jsonifier won 110 of the 120 full-size sparse-reverse results (2 ties, 8 losses) and 116 of the 120 small ones (1 tie, 3 losses). Linux/Clang lost none of its 80 sparse-reverse results. The full-size losses are Apache Builds on MSVC in both forms and both runs (−1.3% to −4.8%) and Google Maps on Linux/GCC in both forms and both runs (−1.0% to −4.0%); the ties are minified Canada on Linux/Clang and prettified Apache Builds on Linux/GCC, both fresh. The small losses are prettified Google Maps Small on Linux/GCC (−0.8% fresh, −2.0% reused) and prettified Github Events Small on MSVC (reused, −12.1%).
-- **Linux/Clang loses mostly on in-order reads.** It went 316-4-10 and won all 80 of its reverse results. 8 of its 10 losses are in-order reads: 2 at full size (Twitter in both forms, fresh, −3.8% and −4.6%) and 6 small (CitmCatalog Small in both forms and both runs, −4.6% to −7.3%, prettified Github Events Small and prettified Twitter Small, both fresh, −9.5% and −2.9%). The other 2 are String POD.
-- **Linux/GCC holds most of the AVX-512 losses:** 22 of the 46. 13 of them are in-order reads (5 at full size, 8 small), against 6 in-order losses for the GCC 16.2.1 build of §7 on the 14900KF. Google Maps accounts for 9 of the 22 and Twitter for 7, then Github Events Small with 4 and CitmCatalog Small with 2. Read in order at full size, Linux/GCC lost Twitter three times (−4.4% to −5.1%; minified reused is a tie) and minified Google Maps in both runs (−1.1% and −0.9%). The largest AVX-512 losses are its prettified Github Events Small read in order (−20.5% fresh, −21.9% reused). Twitter wins by wide margins when read in reverse on this build (+106.3% and more), so the gap is in reading in order, not in field lookup. Because this build differs from §7's in compiler version as well as CPU, these results alone do not say which of the two is responsible.
-- **String POD loses on Linux/Clang in both runs** (−15.1% fresh, −16.2% reused) and wins on MSVC and Linux/GCC in both runs (+1.2% to +19.5%). The other four POD tests won on all three builds (+23.9% to +184.7%).
-- **Most MSVC losses are Apache Builds.** MSVC lost 14 of its 330 single-document results. 10 are Apache Builds at full size: read in order (4, −1.8% to −6.9%), prettified and read sparse (2, −4.6% and −4.9%) and read sparse in reverse (4, −1.3% to −4.8%). The other 4 are small: minified Canada Small read in order (−2.8% fresh, −0.9% reused), prettified CitmCatalog Small read in order (fresh, −2.8%) and prettified Github Events Small read sparse in reverse (reused, −12.1%). Its 8 ties are Marine IK read in order (minified fresh, prettified in both runs), minified Canada read in order (fresh, n/c), minified Marine IK Small read in order (fresh), prettified Canada and Canada Small read in reverse, and prettified Discord read sparse (reused).
-- **Streams:** Jsonifier won 14 of the 18 Amazon Cellphones and Stream Formats results, including Stream Formats Large on MSVC by +21.4% (NDJSON) and +19.3% (comma-separated); MSVC lost Amazon Cellphones (−15.2%) and Large Amazon Cellphones (−14.9%), and Linux/Clang lost Stream Formats Large in both forms (−2.1% NDJSON, −4.2% comma). MSVC went 23-2-5, also losing Apache Builds read in order (NDJSON −7.0%, comma −4.8%) and read in reverse as NDJSON (−4.9%), and tying Apache Builds read in reverse comma-separated and Google Maps read in reverse as NDJSON; Linux/Clang went 26-0-4, also losing CitmCatalog (−1.3%) and Twitter (−6.0%) read in order as NDJSON; Linux/GCC went 27-0-3, losing Twitter read in order as NDJSON (−12.5%) and Google Maps read in reverse in both forms (−5.4% NDJSON, −5.0% comma). Twitter read in reverse wins on all three builds in both forms (+114.8% to +190.7%).
-- **Convergence on the cloud runners was close to §6's.** 9 of MSVC's 330 single-document results and 15 of its 30 streaming results did not converge, against 8 and 12 for the MSVC build of §6; Linux/Clang left 0 and 2 unconverged, and Linux/GCC 0 and 1.
+- **Reverse order wins on every AVX-512 build.** Jsonifier won all 240 reverse results, 80-0-0 on each build. On the documents whose objects have many fields (Discord, Twitter, Instruments) the full-size margin runs from +101.3% (Twitter pretty, Linux/GCC, fresh) to +422.1% (Discord min, Linux/Clang, reused), and the small-document margin from +95.9% to +434.9%.
+- **simdjson's AVX-512 kernel does not close the reverse-order gap.** On MSVC, simdjson reads Discord Reverse (pretty, fresh) at 170.9 MB/s and Jsonifier at 675.6 MB/s; on Linux/Clang the figures are 206.1 and 930.0 MB/s. simdjson's rescans are bound by how many keys it walks, not by how fast stage 1 runs, so a wider stage-1 kernel cannot shorten them.
+- **Sparse reverse reads stay a strength.** Jsonifier won 114 of the 120 full-size sparse-reverse results (1 tie, 5 losses) and 116 of the 120 small ones (1 tie, 3 losses). Linux/Clang lost none of its 80 sparse-reverse results. The full-size losses are Apache Builds on MSVC, reused (−1.6% minified, −3.0% prettified), and Google Maps on Linux/GCC (minified −5.0% fresh and −2.5% reused, prettified −3.7% fresh); the tie is prettified Apache Builds on MSVC (fresh). The small losses are all on Linux/GCC: prettified Google Maps Small (−4.0% fresh, −2.6% reused) and prettified Twitter Small (reused, −0.4%); the tie is minified Google Maps Small on the same build (reused).
+- **Linux/Clang loses mostly on in-order reads.** It went 316-2-12 and won all 80 of its reverse results. 10 of its 12 losses are in-order reads: 4 at full size (CitmCatalog minified fresh, −1.8%, and prettified in both runs, −1.4% and −1.3%, and prettified Twitter fresh, −2.2%) and 6 small (CitmCatalog Small in both forms and both runs, −1.7% to −4.9%, prettified Github Events Small and prettified Twitter Small, both fresh, −5.1% and −2.6%). The other 2 are String POD.
+- **Linux/GCC holds the most AVX-512 losses:** 17 of the 38. 10 of them are in-order reads (4 at full size, 6 small), against none for the GCC 16.2.1 build of §7 on the 14900KF. Google Maps accounts for 8 of the 17, Twitter for 5 and Github Events Small for 4. Read in order at full size, Linux/GCC lost minified Google Maps in both runs (−3.7% and −1.3%) and Twitter in both forms fresh (−5.6% minified, −1.0% prettified), tying both reused. Its largest losses are prettified Github Events Small read in order (−9.4% fresh, −13.4% reused). Twitter wins by wide margins when read in reverse on this build (+101.3% and more), so the gap is in reading in order, not in field lookup. Because this build differs from §7's in compiler version as well as CPU, these results alone do not say which of the two is responsible.
+- **String POD loses on Linux/Clang in both runs** (−15.9% fresh, −17.5% reused) and wins on MSVC and Linux/GCC in both runs (+5.8% to +22.2%). The other four POD tests won on all three builds (+22.6% to +185.6%).
+- **MSVC losses are sparse reads of Apache Builds and Discord, plus one outlier.** MSVC lost 9 of its 330 single-document results. 8 are full-size sparse reads: Apache Builds read in order (minified fresh, −7.1%, prettified in both runs, −1.7% and −1.8%) and in reverse (2, reused, −1.6% and −3.0%), and Discord read in order (minified −1.7% fresh and −6.6% reused, prettified fresh −2.1%). The ninth, and the largest AVX-512 loss, is minified Discord Small read in order with fresh output objects (462 against 757 MB/s, −38.9%, converged); reused, Jsonifier wins the same test by +35.3% (1,374 against 1,015 MB/s), so the gap is confined to the fresh run. Its one tie is prettified Apache Builds read sparse in reverse (fresh).
+- **Streams:** Jsonifier won 14 of the 18 Amazon Cellphones and Stream Formats results, including Stream Formats Large on MSVC by +16.2% (NDJSON) and +23.5% (comma-separated); MSVC lost Amazon Cellphones (−19.7%) and Large Amazon Cellphones (−18.0%), Linux/Clang lost Stream Formats Large as NDJSON (−2.1%), and Linux/GCC lost Large Amazon Cellphones (−2.8%). MSVC went 26-1-3, also losing Apache Builds read in order as NDJSON (−18.2%) and tying it comma-separated; Linux/Clang went 28-0-2, also losing Twitter read in order as NDJSON (−2.1%); Linux/GCC went 27-0-3, also losing Twitter read in order as NDJSON (−6.8%) and Google Maps read in reverse as NDJSON (−1.9%). Twitter read in reverse wins on all three builds in both forms (+113.9% to +228.7%).
+- **Convergence on the cloud runners was close to §6's.** 2 of MSVC's 330 single-document results and 2 of its 30 streaming results did not converge, against 2 and 0 for the MSVC build of §6; Linux/Clang left 0 and 2 unconverged, and Linux/GCC 3 and 4.
 
 ## 10. Limitations
 
-- **Linux/Clang holds the most single-document losses:** 15 of the 38, against 12 on Linux/GCC, 7 on macOS/GCC, 3 on macOS/Clang and 1 on MSVC. The largest single losses are Linux/Clang's String POD test (−26.4% fresh, −30.4% reused), the largest x86 losses, then macOS/Clang's String POD test (fresh, −16.1%) and macOS/GCC's minified Marine IK read sparse (fresh, −11.2%).
-- **Float-heavy documents hold most of the losses.** Canada and Marine IK, the two documents dominated by float arrays, account for 27 of the 38: Canada 19 (10 on Linux/GCC, 8 on Linux/Clang, 1 on macOS/GCC) and Marine IK 8 (5 on macOS/GCC, 2 on Linux/Clang, 1 on MSVC). There much of the cost is float parsing, not field lookup. The other 11 are String POD 6, Instruments 2 (Linux/Clang), CitmCatalog 2 (macOS/GCC and macOS/Clang) and Google Maps 1 (Linux/Clang).
-- **Linux/GCC loses mostly on Canada.** 10 of its 12 losses are Canada, read in order at both sizes and in reverse at small size, and the other 2 are String POD; its sparse and sparse-reverse reads all win.
-- **Small documents carry many of the losses.** 18 of the 38 losses are small documents (8 on Linux/GCC, 7 on Linux/Clang, 2 on macOS/GCC, 1 on macOS/Clang, none on MSVC). At 5 KiB per document, Jsonifier's fixed per-parse cost weighs more (§7.11), and it is the next target.
-- **Two streaming losses, both on MSVC:** Amazon Cellphones (−4.1%) and Large Amazon Cellphones (−5.0%).
-- **Some results did not converge.** 12 of the 1,650 single-document results did not converge: 8 on Windows/MSVC, 3 on macOS/GCC and 1 on macOS/Clang. 16 of the 150 streaming results did not converge: 12 on Windows/MSVC, 3 on macOS/GCC and 1 on macOS/Clang. Linux/Clang and Linux/GCC converged on every single-document and streaming result.
-- **The AVX-512 builds ran on shared cloud runners.** §9's three builds used an AMD EPYC 9V45 on shared virtual machines, an older GCC version than §6 and different operating-system images, so their results cannot be set directly against §7's to isolate the effect of AVX-512. 9 of their 990 single-document and 18 of their 90 streaming results did not converge. Linux/GCC lost 22 of its 330 AVX-512 single-document results, most of them on Google Maps and Twitter, against 12 for the Linux/GCC build of §7.
+- **macOS/Clang and Linux/Clang hold most single-document losses:** 13 and 12 of the 34, against 5 on macOS/GCC and 2 each on MSVC and Linux/GCC. The largest single losses are Linux/Clang's String POD test (−26.8% fresh, −32.4% reused), the largest x86 losses, then macOS/Clang's prettified Canada Small read sparse in reverse (fresh, −26.8%) and minified Canada Small read sparse (fresh, −15.0%).
+- **Number-heavy documents hold most of the losses.** CitmCatalog, Canada and Marine IK account for 19 of the 34: CitmCatalog 7 (4 on macOS/Clang, 2 on Linux/Clang, 1 on macOS/GCC), Canada 6 (4 on Linux/Clang, 2 on macOS/Clang) and Marine IK 6 (2 each on MSVC, Linux/Clang and macOS/GCC). The other 15 are String POD 4, Instruments 4, Google Maps 4, and Github Events, Apache Builds and Twitter 1 each.
+- **Linux/GCC loses only String POD.** Both of its losses are the String POD test; every one of its document reads wins.
+- **Small documents on macOS/Clang carry many of the losses.** 14 of the 34 losses are small documents (8 on macOS/Clang, 2 each on MSVC, Linux/Clang and macOS/GCC, none on Linux/GCC). At 5 KiB per document, Jsonifier's fixed per-parse cost weighs more (§7.11), and it is the next target.
+- **No streaming losses.** The one streaming non-win is a tie, Stream Formats Small (NDJSON) on macOS/GCC.
+- **Some results did not converge.** 20 of the 1,650 single-document results did not converge: 11 on macOS/Clang, 6 on macOS/GCC, 2 on Windows/MSVC and 1 on Linux/Clang. 8 of the 150 streaming results did not converge: 6 on macOS/GCC and 2 on macOS/Clang. Linux/GCC converged on every single-document and streaming result.
+- **The AVX-512 builds ran on shared cloud runners.** §9's three builds used an AMD EPYC 9V45 on shared virtual machines, an older GCC version than §6 and different operating-system images, so their results cannot be set directly against §7's to isolate the effect of AVX-512. 5 of their 990 single-document and 8 of their 90 streaming results did not converge. Linux/GCC lost 17 of its 330 AVX-512 single-document results, most of them on Google Maps and Twitter, against 2 for the Linux/GCC build of §7.
 - **The thresholds were tuned on this suite.** *T* was selected by sweeping {2, 4, 8, 16} on the full-size benchmarks, before the wrap gate, the key trail and the small documents were added, and MSVC was not swept. The wrap count of 2, the trail capacity of 16 and the direction score's limits (engage at 4, saturate at 8) were not swept.
 - **Comma-separated streams still walk each document up front.** The local boundary rule in §8.2 only holds for whitespace-delimited streams, so comma mode finds each document's end with a depth walk before handing it out, and the caller then walks the same structurals again (§8.2 gives the cost). The rule also assumes the input is valid: inside a malformed container, two adjacent values with no separator would be split into separate documents, and the reader would then report the errors. Reverse reads still pay a walk from the first key to the end of the object when the stream advances, the same walk an up-front boundary pass would pay when handing the document out.
 - **Streams were compared unthreaded and fresh only.** simdjson can run stage 1 for the next window on a second thread; Jsonifier has no threaded mode, so §8 compares both single-threaded. The streaming tests also have no reused-output variant.
@@ -936,11 +935,11 @@ A schema-free, tape-driven parser can match simdjson On Demand on its home groun
 - zero-copy strings with a fixed-slot arena;
 - a SIMD field index that is only built once an object has shown it needs one.
 
-Across 1,650 single-document results on five builds, covering full-size and small documents, each read into both freshly allocated and reused output objects, Jsonifier won 1,600, tied 12 and lost 38. On reverse reads it won 395 of 400 at both sizes, and on Windows/MSVC it lost 1 of its 330 single-document results, minified Marine IK read in order. Reusing the output objects speeds up both libraries and leaves the verdicts largely unchanged (799-8-18 fresh, 801-4-20 reused). The main remaining targets are the float-heavy documents (Canada and Marine IK, with 27 of the 38 losses), small documents in general, and the String POD test on Linux/Clang.
+Across 1,650 single-document results on five builds, covering full-size and small documents, each read into both freshly allocated and reused output objects, Jsonifier won 1,607, tied 9 and lost 34. On reverse reads it won 398 of 400 at both sizes, and on Windows/MSVC it lost 2 of its 330 single-document results, both minified Marine IK Small read sparse. Reusing the output objects speeds up both libraries and leaves the verdicts largely unchanged (801-7-17 fresh, 806-2-17 reused). The main remaining targets are the number-heavy documents (CitmCatalog, Canada and Marine IK, with 19 of the 34 losses), small documents on macOS/Clang, and the String POD test on Linux/Clang.
 
-The design also carries over to streams. Because each streamed document is an ordinary `generic::generic_document<false>` bound to the parser's shared cursor, `iterateMany` needed no new reading machinery, only windowing and document boundaries. Letting the reader's own cursor report where each document ended removes the up-front boundary pass for whitespace-delimited streams. Across 150 streaming results, Jsonifier won 148 and lost 2, and it won all 120 corpus record-stream results. Both losses are the Amazon Cellphones streams under MSVC, the main remaining streaming target.
+The design also carries over to streams. Because each streamed document is an ordinary `generic::generic_document<false>` bound to the parser's shared cursor, `iterateMany` needed no new reading machinery, only windowing and document boundaries. Letting the reader's own cursor report where each document ended removes the up-front boundary pass for whitespace-delimited streams. Across 150 streaming results, Jsonifier won 149 and tied 1, and it won all 120 corpus record-stream results. The one non-win is Stream Formats Small (NDJSON) on macOS/GCC, a tie.
 
-The lead holds against simdjson's own AVX-512 kernel. On three AVX-512 builds, Jsonifier won 927 of 990 single-document results, tied 17 and lost 46, won 238 of 240 reverse results and lost none, and won 76 of 90 streaming results; a wider stage 1 does not shorten simdjson's rescans. On those builds the targets are in-order reads under GCC, where Google Maps, Twitter and Github Events hold 20 of its 22 losses, and Apache Builds under MSVC, which holds 10 of that build's 14.
+The lead holds against simdjson's own AVX-512 kernel. On three AVX-512 builds, Jsonifier won 945 of 990 single-document results, tied 7 and lost 38, won all 240 reverse results, and won 81 of 90 streaming results; a wider stage 1 does not shorten simdjson's rescans. On those builds the targets are in-order reads under Clang and GCC, which hold 20 of their 29 losses, and sparse reads of Apache Builds and Discord under MSVC, which hold 8 of that build's 9.
 
 The main engineering lesson is in §5: an index over the whole document made the target workload 2.1–2.4x *slower*. Make the in-order read cost nothing, and only pay for an index on objects whose access pattern shows it is needed.
 

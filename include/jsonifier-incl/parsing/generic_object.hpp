@@ -435,16 +435,12 @@ namespace jsonifier::generic {
 
 		JSONIFIER_INLINE void settle() const noexcept {
 			if (doc->depth != depth) [[unlikely]] {
-				settleOutline();
-			}
-		}
-
-		JSONIFIER_NOINLINE void settleOutline() const noexcept {
-			if (doc->depth > depth) {
-				doc->finishToDepth(depth);
-			}
-			if (doc->depth != depth) {
-				rewind();
+				if (doc->depth > depth) {
+					doc->finishToDepth(depth);
+				}
+				if (doc->depth != depth) {
+					rewind();
+				}
 			}
 		}
 
