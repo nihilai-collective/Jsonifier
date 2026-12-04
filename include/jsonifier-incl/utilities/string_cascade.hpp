@@ -488,14 +488,88 @@ namespace jsonifier::internal {
 		}
 	};
 
+#if JSONIFIER_AVX512
+	using cascade_widest_range = make_ascending_range<startIndex, startIndex + 1>;
+
+	struct cascade_masked_tail {
+		using lane = cascade_lanes<64>;
+
+		JSONIFIER_INLINE static uint64_t keep(const uint64_t count) noexcept {
+			return _bzhi_u64(std::numeric_limits<uint64_t>::max(), static_cast<uint32_t>(count));
+		}
+
+		JSONIFIER_INLINE static simd_register_t<64> load(read_buffer_ptr src, const uint64_t keepMask) noexcept {
+			return _mm512_maskz_loadu_epi8(keepMask, src);
+		}
+
+		JSONIFIER_INLINE static void store(write_buffer_ptr dst, const uint64_t keepMask, const simd_register_t<64> values) noexcept {
+			_mm512_mask_storeu_epi8(dst, keepMask, values);
+		}
+
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> exact(read_buffer_ptr src, read_buffer_ptr contentEnd, write_buffer_ptr dst, utf8_validation_state& state) noexcept {
+			const simd_register_t<64> slashes{ lane::template splat<uint_c_v<'\\'>>() };
+			const simd_register_t<64> quotes{ lane::template splat<uint_c_v<'"'>>() };
+			const simd_register_t<64> spaces{ lane::template splat<0x20>() };
+			cascade_validator<64> validator{ state };
+			while (src < contentEnd) {
+				const uint64_t remaining{ static_cast<uint64_t>(contentEnd - src) };
+				const uint64_t keepMask{ keep(remaining) };
+				const simd_register_t<64> values{ load(src, keepMask) };
+				validator.checkRegister(values);
+				const uint64_t stopMask{ lane::stops(values, quotes, slashes, spaces) & keepMask };
+				if (stopMask == 0) {
+					store(dst, keepMask, values);
+					validator.flush();
+					return state.error ? nullptr : dst + remaining;
+				}
+				const uint64_t offset{ static_cast<uint64_t>(std::countr_zero(stopMask)) };
+				store(dst, keep(offset), values);
+				src += offset;
+				dst += offset;
+				if (validator.hardErrors() || !cascade_unescaper::impl(src, contentEnd, dst)) [[unlikely]] {
+					return nullptr;
+				}
+				validator.reset();
+			}
+			validator.flush();
+			return state.error ? nullptr : dst;
+		}
+
+		JSONIFIER_INLINE static read_buffer_ptr closingQuote(read_buffer_ptr openQuote, read_buffer_ptr bound) noexcept {
+			const uint64_t keepMask{ keep(static_cast<uint64_t>(bound - openQuote)) };
+			const uint64_t quoteMask{ lane::bits(simd::opCmpEqRaw(load(openQuote, keepMask), lane::template splat<uint_c_v<'"'>>())) & keepMask };
+			return openQuote + (std::bit_width(quoteMask) - 1);
+		}
+
+		JSONIFIER_INLINE static bool span(read_buffer_ptr src, const uint64_t remaining, utf8_validation_state& state) noexcept {
+			const simd_register_t<64> values{ load(src, keep(remaining)) };
+			if (!state.prevIncomplete && _mm512_movepi8_mask(values) == 0) {
+				return true;
+			}
+			cascade_validator<64> validator{ state };
+			validator.checkRegister(values);
+			validator.flush();
+			return !state.error && !state.prevIncomplete;
+		}
+	};
+#endif
+
 	struct string_cascade {
 		template<typename loader = cascade_bounded_loader>
-		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> exactImpl(read_buffer_ptr src, read_buffer_ptr contentEnd, read_buffer_ptr docEnd, write_buffer_ptr dst) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> exactImpl(read_buffer_ptr src, read_buffer_ptr contentEnd, [[maybe_unused]] read_buffer_ptr docEnd,
+			write_buffer_ptr dst) noexcept {
 			utf8_validation_state state{};
+#if JSONIFIER_AVX512
+			if (!string_parse_executor<cascade_exact_step, cascade_widest_range>::impl(src, contentEnd, dst, state)) [[unlikely]] {
+				return nullptr;
+			}
+			return cascade_masked_tail::exact(src, contentEnd, dst, state);
+#else
 			if (!string_parse_executor<cascade_exact_step, cascade_range>::impl(src, contentEnd, dst, state)) [[unlikely]] {
 				return nullptr;
 			}
 			return cascade_exact_tail<loader>::impl(src, contentEnd, docEnd, dst, state);
+#endif
 		}
 
 		JSONIFIER_INLINE static cascade_status openTail(read_buffer_ptr& src, read_buffer_ptr docEnd, write_buffer_ptr& dst, utf8_validation_state& state) noexcept {
@@ -574,10 +648,17 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> findClosingQuote(read_buffer_ptr openQuote, read_buffer_ptr bound) noexcept {
 			read_buffer_ptr close{};
+#if JSONIFIER_AVX512
+			if (!string_parse_executor<cascade_closing_quote_step, cascade_widest_range>::impl(openQuote, bound, close)) {
+				return close;
+			}
+			return cascade_masked_tail::closingQuote(openQuote, bound);
+#else
 			if (!string_parse_executor<cascade_closing_quote_step, cascade_range>::impl(openQuote, bound, close)) {
 				return close;
 			}
 			return cascade_closing_quote_swar::impl(openQuote, bound);
+#endif
 		}
 	};
 
@@ -740,16 +821,25 @@ namespace jsonifier::internal {
 	};
 
 	struct cascade_span_validator {
-		JSONIFIER_INLINE static bool impl(read_buffer_ptr src, read_buffer_ptr srcEnd, read_buffer_ptr docEnd) noexcept {
-			using lane = cascade_lanes<16>;
+		JSONIFIER_INLINE static bool impl(read_buffer_ptr src, read_buffer_ptr srcEnd, [[maybe_unused]] read_buffer_ptr docEnd) noexcept {
 			utf8_validation_state state{};
+#if JSONIFIER_AVX512
+			if (!string_parse_executor<cascade_span_step, cascade_widest_range>::impl(src, srcEnd, state)) [[unlikely]] {
+				return false;
+			}
+#else
 			if (!string_parse_executor<cascade_span_step, cascade_range>::impl(src, srcEnd, state)) [[unlikely]] {
 				return false;
 			}
+#endif
 			const uint64_t remaining{ static_cast<uint64_t>(srcEnd - src) };
 			if (remaining == 0) {
 				return !state.prevIncomplete;
 			}
+#if JSONIFIER_AVX512
+			return cascade_masked_tail::span(src, remaining, state);
+#else
+			using lane = cascade_lanes<16>;
 			if (!state.prevIncomplete && cascade_swar_window::impl<cascade_bounded_loader>(src, docEnd, remaining).highs == 0) {
 				return true;
 			}
@@ -757,6 +847,7 @@ namespace jsonifier::internal {
 			validator.checkRegister(lane::keepThrough(cascade_guarded_load<16>::impl(src, docEnd), remaining - 1, lane::indices(), lane::template splat<0x20>()));
 			validator.flush();
 			return !state.error && !state.prevIncomplete;
+#endif
 		}
 	};
 
