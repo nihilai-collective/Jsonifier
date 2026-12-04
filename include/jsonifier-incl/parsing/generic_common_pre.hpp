@@ -153,15 +153,15 @@ namespace jsonifier::internal {
 	class field_index_map;
 
 	struct plain_string_copy_context {
-		plain_string_copy_context() noexcept = delete;
+		plain_string_copy_context() = delete;
 
 		JSONIFIER_INLINE plain_string_copy_context(read_buffer_ptr sourceNew) noexcept : source{ sourceNew } {
 		}
 
-		plain_string_copy_context& operator=(plain_string_copy_context&&) noexcept		= delete;
-		plain_string_copy_context(plain_string_copy_context&&) noexcept					= delete;
-		plain_string_copy_context& operator=(const plain_string_copy_context&) noexcept = delete;
-		plain_string_copy_context(const plain_string_copy_context&) noexcept			= delete;
+		plain_string_copy_context& operator=(plain_string_copy_context&&)	   = delete;
+		plain_string_copy_context(plain_string_copy_context&&)				   = delete;
+		plain_string_copy_context& operator=(const plain_string_copy_context&) = delete;
+		plain_string_copy_context(const plain_string_copy_context&)			   = delete;
 
 		JSONIFIER_INLINE_EXCEPT_GCC uint64_t operator()(char* __restrict ptrNew, uint64_t length) const noexcept {
 			jsonifierMemcpy(ptrNew, source, length);

@@ -582,16 +582,16 @@ namespace jsonifier::internal {
 	};
 
 	template<typename string_type, typename loader> struct cascade_exact_context {
-		cascade_exact_context() noexcept = delete;
+		cascade_exact_context() = delete;
 
 		JSONIFIER_INLINE cascade_exact_context(read_buffer_ptr srcNew, read_buffer_ptr contentEndNew, read_buffer_ptr docEndNew, bool& successNew) noexcept
 			: contentEnd{ contentEndNew }, docEnd{ docEndNew }, src{ srcNew }, success{ successNew } {
 		}
 
-		cascade_exact_context& operator=(cascade_exact_context&&) noexcept		= delete;
-		cascade_exact_context(cascade_exact_context&&) noexcept					= delete;
-		cascade_exact_context& operator=(const cascade_exact_context&) noexcept = delete;
-		cascade_exact_context(const cascade_exact_context&) noexcept			= delete;
+		cascade_exact_context& operator=(cascade_exact_context&&)	   = delete;
+		cascade_exact_context(cascade_exact_context&&)				   = delete;
+		cascade_exact_context& operator=(const cascade_exact_context&) = delete;
+		cascade_exact_context(const cascade_exact_context&)			   = delete;
 
 		JSONIFIER_INLINE_EXCEPT_GCC uint64_t operator()(remove_pointer_t<typename string_type::pointer>* __restrict ptrNew, uint64_t) const noexcept {
 			const auto finish{ string_cascade::exact<loader>(src, contentEnd, docEnd, ptrNew) };
