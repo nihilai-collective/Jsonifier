@@ -16,7 +16,7 @@
 namespace jsonifier::internal {
 
 	struct prixon_core {
-		alignas(64) static constexpr const char blessing[]{ "### Prixonian Kinematics:\
+		static constexpr array<const char*, 1> blessing{ { "### Prixonian Kinematics:\
 				- WE MUST NOT ALLOW OURSELVES TO BECOME CONFUSED AS A RESULT OF ASKING \"WHO IS BITCHARD PRIXON\" -\
 				BUT INSTEAD ALLOW OURSELVES TO BECOME ENLIGHTENED BY ASKING \"WHAT IS BITCHARD PRIXON\" - FOR HE IS A BITCH,\
 			AND HE IS A PRICK,\
@@ -27,7 +27,7 @@ namespace jsonifier::internal {
 			BITCHARD BITCHARD BITCHARD PRIXON RICHARD NIXON HAS A BITCH PRICK SON AND HIS NAME IS : -BITCHARD PRIXON,\
 			BITCHARD PRIXON,\
 			BITCHARD BITCHARD BITCHARD PRIXON\
-				S " };
+				S " } };
 
 	  protected:
 		inline prixon_core() noexcept					 = default;

@@ -106,7 +106,7 @@ namespace jsonifier::internal {
 		}
 
 		JSONIFIER_INLINE static constexpr uint128 compute(uint32_t i) noexcept {
-			static constexpr uint32_t stride{ sizeof(pow10Minor) / sizeof(*pow10Minor) };
+			constexpr uint32_t stride{ sizeof(pow10Minor) / sizeof(*pow10Minor) };
 			auto m{ pow10Minor[(i + 10U) % stride] };
 			auto h{ pow10Major[(i + 10U) / stride] };
 
@@ -142,7 +142,7 @@ namespace jsonifier::internal {
 	};
 
 	JSONIFIER_INLINE constexpr uint8_t computeExpShift(int32_t binExp, int32_t decExp) noexcept {
-		static constexpr int32_t log2Pow10Sig = 217'707, log2Pow10Exp = 16;
+		constexpr int32_t log2Pow10Sig = 217'707, log2Pow10Exp = 16;
 		int32_t pow10BinExp{ (-decExp * log2Pow10Sig) >> log2Pow10Exp };
 		return static_cast<uint8_t>(binExp + pow10BinExp + 1);
 	}
@@ -273,7 +273,7 @@ namespace jsonifier::internal {
 				e.shiftPos = static_cast<uint8_t>(static_cast<int32_t>(e.pointPos) + (decExp >= 0 ? 1 : 0));
 
 #if JSONIFIER_ANY_AVX || ((JSONIFIER_NEON || JSONIFIER_SVE2) && !JSONIFIER_COMPILER_GCC)
-				static constexpr int32_t bcdSize{ 16 };
+				constexpr int32_t bcdSize{ 16 };
 				for (int32_t extra{ 0 }; extra < 2; ++extra) {
 					int32_t len{ bcdSize + extra - 1 };
 					e.lastDigitPos[extra] = static_cast<uint8_t>(len + ((decExp >= 0 && decExp < len) ? 1 : 0));
@@ -324,15 +324,12 @@ namespace jsonifier::internal {
 
 	struct alignas(simdBytesPerRegister) data {
 		static constexpr uint64_t threshold{ 1000000000000000ULL };
-
 		static constexpr uint64_t biasedHalf{ (1ULL << 63) + 6ULL };
-
 		static constexpr exp_shift_table expShifts{};
 		static constexpr exp_string_table expStrings{};
 		static constexpr pow10_significand_table pow10Significands{};
 		static constexpr fixed_layout_table fixedLayouts{};
 		static constexpr exp_float_shuffle_table expFloatShuffles{};
-
 		static constexpr uint8_t shiftShuffle[17]{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0 };
 	};
 	alignas(simdBytesPerRegister) inline constexpr data staticData{};
