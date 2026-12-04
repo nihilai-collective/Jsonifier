@@ -165,20 +165,22 @@ namespace jsonifier::internal {
 			if (*src != uint_c_v<'\\'> || srcEnd - src < 2) [[unlikely]] {
 				return false;
 			}
-			if (src[1] == uint_c_v<'u'>) {
-				return handleUnicodeCodePoint<read_buffer_ptr>(src, dst, srcEnd);
-			}
-			uint8_t decoded{ static_cast<uint8_t>(escapeMap[src[1]]) };
-			*dst = decoded;
-			++dst;
-			src += 2;
-			while (decoded != 0 && srcEnd - src >= 2 && *src == uint_c_v<'\\'> && src[1] != uint_c_v<'u'>) {
-				decoded = static_cast<uint8_t>(escapeMap[src[1]]);
-				*dst	= decoded;
+			do {
+				if (src[1] == uint_c_v<'u'>) {
+					if (!handleUnicodeCodePoint<read_buffer_ptr>(src, dst, srcEnd)) [[unlikely]] {
+						return false;
+					}
+					continue;
+				}
+				const uint8_t decoded{ static_cast<uint8_t>(escapeMap[src[1]]) };
+				if (decoded == 0) [[unlikely]] {
+					return false;
+				}
+				*dst = decoded;
 				++dst;
 				src += 2;
-			}
-			return decoded != 0;
+			} while (srcEnd - src >= 2 && *src == uint_c_v<'\\'>);
+			return true;
 		}
 	};
 
