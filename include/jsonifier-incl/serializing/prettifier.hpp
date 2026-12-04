@@ -22,17 +22,17 @@ namespace jsonifier::internal {
 	};
 
 	template<prettify_options options, typename prettifier_type> struct prettify_context_ro {
-		prettify_context_ro() = delete;
+		prettify_context_ro() noexcept = delete;
 
 		JSONIFIER_INLINE prettify_context_ro(prettifier_type& prettifierNew, write_structural_index_ptr iterNew, write_structural_index_ptr endStructuralNew,
 			read_buffer_ptr dataPtrNew, read_buffer_ptr rootIterNew, read_buffer_ptr endIterNew) noexcept
 			: endStructural{ endStructuralNew }, iter{ iterNew }, prettifier{ prettifierNew }, rootIter{ rootIterNew }, dataPtr{ dataPtrNew }, endIter{ endIterNew } {
 		}
 
-		prettify_context_ro& operator=(prettify_context_ro&&)	   = delete;
-		prettify_context_ro(prettify_context_ro&&)				   = delete;
-		prettify_context_ro& operator=(const prettify_context_ro&) = delete;
-		prettify_context_ro(const prettify_context_ro&)			   = delete;
+		prettify_context_ro& operator=(prettify_context_ro&&) noexcept		= delete;
+		prettify_context_ro(prettify_context_ro&&) noexcept					= delete;
+		prettify_context_ro& operator=(const prettify_context_ro&) noexcept = delete;
+		prettify_context_ro(const prettify_context_ro&) noexcept			= delete;
 
 		JSONIFIER_INLINE_EXCEPT_GCC uint64_t operator()(char* __restrict ptrNew, uint64_t) noexcept {
 			const auto index{ prettifier.template impl<options>(iter, endStructural, dataPtr, std::bit_cast<write_buffer_ptr>(ptrNew), rootIter, endIter) };

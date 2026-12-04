@@ -27,10 +27,10 @@ namespace jsonifier::internal {
 			}
 		}
 
-		byte_alloc_buffer& operator=(byte_alloc_buffer&&)	   = delete;
-		byte_alloc_buffer(byte_alloc_buffer&&)				   = delete;
-		byte_alloc_buffer& operator=(const byte_alloc_buffer&) = delete;
-		byte_alloc_buffer(const byte_alloc_buffer&)			   = delete;
+		byte_alloc_buffer& operator=(byte_alloc_buffer&&) noexcept		= delete;
+		byte_alloc_buffer(byte_alloc_buffer&&) noexcept					= delete;
+		byte_alloc_buffer& operator=(const byte_alloc_buffer&) noexcept = delete;
+		byte_alloc_buffer(const byte_alloc_buffer&) noexcept			= delete;
 
 		JSONIFIER_INLINE operator bool() const noexcept {
 			return capacity > 0 && values;
@@ -101,8 +101,7 @@ namespace jsonifier::internal {
 			return *this;
 		}
 
-		template<serialize_options options, typename value_type>
-		JSONIFIER_INLINE static void serializeAndWrite(value_type& value, write_buffer_ptr start, uint64_t& indent) noexcept {
+		template<serialize_options options, typename value_type> JSONIFIER_INLINE static void serializeAndWrite(value_type& value, write_buffer_ptr start, uint64_t& indent) noexcept {
 			const write_buffer_ptr end{ serialize<options>::impl(value, start, indent) };
 			write(start, static_cast<uint64_t>(end - start));
 		}
@@ -179,8 +178,7 @@ namespace jsonifier::internal {
 	#pragma clang diagnostic pop
 #endif
 
-	template<basic_stream_types basic_stream_type, uint64_t size>
-	JSONIFIER_INLINE basic_stream_type& operator<<(basic_stream_type& os, const string_literal<size>& input) noexcept {
+	template<basic_stream_types basic_stream_type, uint64_t size> JSONIFIER_INLINE basic_stream_type& operator<<(basic_stream_type& os, const string_literal<size>& input) noexcept {
 		os.write(input.data(), input.size());
 		return os;
 	}

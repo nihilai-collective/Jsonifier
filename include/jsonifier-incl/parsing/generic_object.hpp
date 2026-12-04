@@ -68,8 +68,6 @@ namespace jsonifier::generic {
 #endif
 		static constexpr uint32_t wrapThreshold{ 2 };
 		static constexpr uint32_t trailCapacity{ 16 };
-		static constexpr uint32_t seenCapacity{ 48 };
-		static constexpr uint32_t seenOverflow{ seenCapacity + 1 };
 
 		JSONIFIER_INLINE generic_object() noexcept = default;
 
@@ -125,8 +123,7 @@ namespace jsonifier::generic {
 			value found{ error_code };
 			if (error_code == parse_statuses::success) [[likely]] {
 				settle();
-				seenCount = seenOverflow;
-				found	  = expectedField(key);
+				found = expectedField(key);
 				if (found.error_code == parse_statuses::no_such_field) [[unlikely]] {
 					found = indexedField(key);
 				}
@@ -142,7 +139,7 @@ namespace jsonifier::generic {
 			value found{ error_code };
 			if (error_code == parse_statuses::success) [[likely]] {
 				settle();
-				found = scanFields<false, true>(key, doc->tapeEnd);
+				found = scanFields<false>(key, doc->tapeEnd);
 				if (found.error_code == parse_statuses::no_such_field) [[unlikely]] {
 					found = escapeAwareRetryOutline(key, doc->cursor);
 				}
@@ -241,16 +238,7 @@ namespace jsonifier::generic {
 			}
 		}
 
-		JSONIFIER_INLINE bool seenKeysClean() const noexcept {
-			for (uint32_t x{ 0 }; x < seenCount; ++x) {
-				if (doc->keyHasEscape(doc->tape + seenKeys[x])) {
-					return false;
-				}
-			}
-			return true;
-		}
-
-		template<bool escapeAware, bool tracked = false> JSONIFIER_INLINE value scanFields(string_view key, internal::read_structural_index_ptr stop) noexcept {
+		template<bool escapeAware> JSONIFIER_INLINE value scanFields(string_view key, internal::read_structural_index_ptr stop) noexcept {
 			document_state* const state = doc;
 			internal::read_structural_index_ptr cursor{ state->cursor };
 			internal::read_structural_index_ptr tapeEnd{ state->tapeEnd };
@@ -259,26 +247,11 @@ namespace jsonifier::generic {
 			if (cursor < stop && state->template charAt<internal::uint_c_v<','>>(cursor)) {
 				++cursor;
 			}
-			if constexpr (tracked) {
-				if (seenCount != seenOverflow && (seenCount == 0 ? cursor != open + 1 : cursor <= state->tape + seenKeys[seenCount - 1])) [[unlikely]] {
-					seenCount = seenOverflow;
-				}
-			}
 			while (cursor < stop) {
 				const uint8_t current{ state->charAt(cursor) };
 				if (current != internal::uint_c_v<'"'> || cursor + 1 >= tapeEnd || !state->template charAt<internal::uint_c_v<':'>>(cursor + 1)) [[unlikely]] {
 					status = current == internal::uint_c_v<'}'> ? parse_statuses::no_such_field : parse_statuses::unexpected_token;
-					if constexpr (tracked) {
-						coveredToEnd = seenCount != seenOverflow && current == internal::uint_c_v<'}'>;
-					}
 					break;
-				}
-				if constexpr (tracked) {
-					if (seenCount < seenCapacity) [[likely]] {
-						seenKeys[seenCount++] = static_cast<uint32_t>(cursor - state->tape);
-					} else {
-						seenCount = seenOverflow;
-					}
 				}
 				bool matched{};
 				if constexpr (escapeAware) {
@@ -299,9 +272,6 @@ namespace jsonifier::generic {
 				const uint8_t separator{ state->charAt(cursor) };
 				if (separator != internal::uint_c_v<','>) [[unlikely]] {
 					status = separator == internal::uint_c_v<'}'> ? parse_statuses::no_such_field : parse_statuses::unexpected_token;
-					if constexpr (tracked) {
-						coveredToEnd = seenCount != seenOverflow && separator == internal::uint_c_v<'}'>;
-					}
 					break;
 				}
 				++cursor;
@@ -432,9 +402,6 @@ namespace jsonifier::generic {
 		}
 
 		JSONIFIER_NOINLINE value escapeAwareRetryOutline(string_view key, internal::read_structural_index_ptr restorePoint) noexcept {
-			if (!escapeFree && coveredToEnd && seenCount != seenOverflow) {
-				escapeFree = seenKeysClean();
-			}
 			if (!escapeFree && restorePoint < doc->tapeEnd && doc->template charAt<internal::uint_c_v<'}'>>(restorePoint)) {
 				internal::read_buffer_ptr spanStart{ doc->root + *open };
 				escapeFree = !internal::memchar<'\\', uint8_t>::impl(spanStart, static_cast<uint64_t>(doc->root + *restorePoint - spanStart));
@@ -482,13 +449,10 @@ namespace jsonifier::generic {
 		document_state* doc{};
 		uint64_t depth{};
 		uint32_t skippedKeys{};
-		uint32_t seenCount{};
 		uint32_t trailCount{};
 		uint32_t wrapCount{};
-		uint32_t seenKeys[seenCapacity];
 		uint8_t trailBytes[trailCapacity * sizeof(uint32_t)];
 		parse_statuses error_code{ parse_statuses::success };
-		bool coveredToEnd{};
 		bool trailComplete{};
 		bool trailOverflow{};
 		bool indexEarned{};

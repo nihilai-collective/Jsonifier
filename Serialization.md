@@ -55,10 +55,10 @@ template<serialize_options options, typename value_type> struct serialize_writer
 	JSONIFIER_INLINE serialize_writer_ro(value_type& __restrict objectNew) noexcept : object{ objectNew } {
 	}
 
-	serialize_writer_ro& operator=(const serialize_writer_ro&) = delete;
-	serialize_writer_ro& operator=(serialize_writer_ro&&) = delete;
-	serialize_writer_ro(const serialize_writer_ro&) = delete;
-	serialize_writer_ro(serialize_writer_ro&&) = delete;
+	serialize_writer_ro& operator=(const serialize_writer_ro&) noexcept = delete;
+	serialize_writer_ro& operator=(serialize_writer_ro&&) noexcept		= delete;
+	serialize_writer_ro(const serialize_writer_ro&) noexcept			= delete;
+	serialize_writer_ro(serialize_writer_ro&&) noexcept					= delete;
 
 	value_type& __restrict object;
 };
