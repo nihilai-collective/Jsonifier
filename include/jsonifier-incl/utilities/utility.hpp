@@ -11,11 +11,7 @@
 
 namespace jsonifier::internal {
 
-	template<char valueNew> struct uint_c {
-		static constexpr uint8_t value{ static_cast<uint8_t>(valueNew) };
-	};
-
-	template<char valueNew> inline constexpr uint8_t uint_c_v{ uint_c<valueNew>::value };
+	template<char valueNew> inline constexpr uint8_t uint_c_v{ static_cast<uint8_t>(valueNew) };
 
 	template<typename value_type> using base_t = remove_cvref_t<value_type>;
 
