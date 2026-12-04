@@ -36,16 +36,18 @@ namespace jsonifier {
 
 namespace jsonifier::internal {
 
+	struct endl_t;
+
 	template<typename context_type>
 	concept structural_context_types = std::same_as<typename context_type::template_iterator_type, unrestrict_t<write_structural_index_ptr>>;
 
 	enum class stream_targets : uint8_t;
 
-	template<uint64_t bufferSize, stream_targets stream_target> struct basic_stream;
+	template<stream_targets stream_target> struct basic_stream;
 
 	template<typename value_type> struct is_basic_stream : std::false_type {};
 
-	template<uint64_t bufferSize, stream_targets stream_target> struct is_basic_stream<basic_stream<bufferSize, stream_target>> : std::true_type {};
+	template<stream_targets stream_target> struct is_basic_stream<basic_stream<stream_target>> : std::true_type {};
 
 	template<typename value_type>
 	concept basic_stream_types = is_basic_stream<remove_cvref_t<value_type>>::value;
@@ -481,5 +483,10 @@ namespace jsonifier::internal {
 
 	template<typename value_type>
 	concept prettify_buffer_types = string_types<value_type> || std::is_convertible_v<value_type, write_buffer_ptr>;
+
+	template<typename value_type>
+	concept stream_direct_types = error_reportable_types<value_type> || string_types<value_type> || char_types<value_type> ||
+		( std::is_array_v<std::remove_cvref_t<value_type>> && std::same_as<std::remove_cv_t<std::remove_all_extents_t<std::remove_cvref_t<value_type>>>, char> ) ||
+		std::same_as<std::remove_cvref_t<value_type>, endl_t>;
 
 }

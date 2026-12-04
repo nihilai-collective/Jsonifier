@@ -10,8 +10,16 @@
 
 namespace jsonifier::internal {
 
-	template<internal::number_shapes shape, typename number_type> struct number_array_shaped_loop {
+	template<internal::number_shapes shape, typename number_type> struct profiled_array_reader {
+#if JSONIFIER_COMPILER_CLANG
+	#pragma clang diagnostic push
+	#pragma clang diagnostic ignored "-Wexit-time-destructors"
+	#pragma clang diagnostic ignored "-Wglobal-constructors"
+#endif
 		static thread_local inline std::vector<number_type> numberScratch{};
+#if JSONIFIER_COMPILER_CLANG
+	#pragma clang diagnostic pop
+#endif
 
 		JSONIFIER_INLINE static unrestrict_t<internal::read_buffer_ptr> parseNumber(number_type& value, internal::read_buffer_ptr valueStart, internal::read_buffer_ptr valueEnd,
 			internal::read_buffer_ptr docEnd) noexcept {
@@ -188,9 +196,9 @@ namespace jsonifier::generic {
 			static constexpr uint64_t shortFractionSliceLimit{ 10 };
 			const uint64_t firstSliceLength{ position + 1 < state->tapeEnd ? static_cast<uint64_t>(*(position + 1) - *position) : shortFractionSliceLimit + 1 };
 			if (firstSliceLength <= shortFractionSliceLimit) {
-				return internal::number_array_shaped_loop<internal::number_shapes::short_fraction, float_type>::impl(state, position, depth, out);
+				return internal::profiled_array_reader<internal::number_shapes::short_fraction, float_type>::impl(state, position, depth, out);
 			}
-			return internal::number_array_shaped_loop<internal::number_shapes::general, float_type>::impl(state, position, depth, out);
+			return internal::profiled_array_reader<internal::number_shapes::general, float_type>::impl(state, position, depth, out);
 		}
 
 		template<internal::integer_types integer_type> [[nodiscard]] JSONIFIER_INLINE parse_statuses getIntegers(std::vector<integer_type>& out) const noexcept {
@@ -211,10 +219,10 @@ namespace jsonifier::generic {
 				return parse_statuses::success;
 			}
 			internal::read_buffer_ptr const firstValueEnd{ position + 1 < state->tapeEnd ? state->root + *(position + 1) : state->end };
-			if (internal::integer_shape_detector::impl(state->root + *position, firstValueEnd) == internal::number_shapes::short_integer) {
-				return internal::number_array_shaped_loop<internal::number_shapes::short_integer, integer_type>::impl(state, position, depth, out);
+			if (internal::integer_shape_profiler::impl(state->root + *position, firstValueEnd) == internal::number_shapes::short_integer) {
+				return internal::profiled_array_reader<internal::number_shapes::short_integer, integer_type>::impl(state, position, depth, out);
 			}
-			return internal::number_array_shaped_loop<internal::number_shapes::general, integer_type>::impl(state, position, depth, out);
+			return internal::profiled_array_reader<internal::number_shapes::general, integer_type>::impl(state, position, depth, out);
 		}
 
 		[[nodiscard]] JSONIFIER_INLINE parse_statuses rawJson(string_view& out) const noexcept {

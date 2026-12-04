@@ -17,6 +17,7 @@
 #include <jsonifier-incl/simd/avx.hpp>
 #include <jsonifier-incl/simd/bit_ops.hpp>
 #include <jsonifier-incl/utilities/simd_digits.hpp>
+#include <jsonifier-incl/utilities/i_to_str.hpp>
 
 namespace jsonifier::internal {
 
@@ -51,7 +52,7 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE static sig_type toBits(float_type value) noexcept {
 			sig_type bits;
-			pow2MemcpyWrapper<sizeof(value)>(&bits, &value);
+			pow2_memcpy::impl<sizeof(value)>(&bits, &value);
 			return bits;
 		}
 
@@ -342,51 +343,31 @@ namespace jsonifier::internal {
 	};
 
 	[[maybe_unused]] JSONIFIER_INLINE bcd_result toBcd8(uint64_t abcdefgh) noexcept {
-		if constexpr (!JSONIFIER_ANY_SIMD) {
-			uint64_t abcdEfgh{ abcdefgh + neg10k * ((abcdefgh * div10kSig) >> div10kExp) };
-			uint64_t abCdEfGh{ abcdEfgh + neg100 * (((abcdEfgh * div100Sig) >> div100Exp) & 0x7f0000007fULL) };
-			uint64_t aBCDEFGH{ abCdEfGh + neg10 * (((abCdEfGh * div10Sig) >> div10Exp) & 0xf000f000f000fULL) };
-			uint64_t bcd{ isBigEndian ? aBCDEFGH : std::byteswap(aBCDEFGH) };
-			return { bcd, countTrailingNonzeros(bcd) };
-		} else {
-			[[maybe_unused]] const auto* d{ &staticData };
-			JSONIFIER_ASM(("" : "+r"(d)));
-
-#if JSONIFIER_NEON || JSONIFIER_SVE2
-			uint64_t abcdEfgh64{ abcdefgh + neg10k * ((abcdefgh * div10kSig) >> div10kExp) };
-			int32x4_t abcdEfgh{ vcombine_s32(vreinterpret_s32_u64(vcreate_u64(abcdEfgh64)), vdup_n_s32(0)) };
-			uint8x16_t digits128{ toBcd4x4(abcdEfgh) };
-			uint8x8_t digits{ vget_low_u8(digits128) };
-			uint64_t bcd{ vget_lane_u64(vreinterpret_u64_u8(vrev64_u8(digits)), 0) };
-			return { bcd, countTrailingNonzeros(bcd) };
-#elif JSONIFIER_ANY_AVX
-			uint64_t abcdEfgh{ abcdefgh + neg10k * ((abcdefgh * div10kSig) >> div10kExp) };
-			uint64_t unshuffledBcd{ static_cast<uint64_t>(_mm_cvtsi128_si64(toBcd4x4(_mm_set_epi64x(0, static_cast<int64_t>(abcdEfgh))))) };
-			int32_t len{ unshuffledBcd != 0ULL ? 8 - static_cast<int32_t>(simd::countrZeroUnsafe(unshuffledBcd)) / 8 : 0 };
-			return { std::byteswap(unshuffledBcd), len };
+		uint64_t abcdEfgh{ abcdefgh + neg10k * ((abcdefgh * div10kSig) >> div10kExp) };
+#if !JSONIFIER_ANY_SIMD
+		uint64_t abCdEfGh{ abcdEfgh + neg100 * (((abcdEfgh * div100Sig) >> div100Exp) & 0x7f0000007fULL) };
+		uint64_t aBCDEFGH{ abCdEfGh + neg10 * (((abCdEfGh * div10Sig) >> div10Exp) & 0xf000f000f000fULL) };
+		uint64_t bcd{ isBigEndian ? aBCDEFGH : std::byteswap(aBCDEFGH) };
+		return { bcd, countTrailingNonzeros(bcd) };
+#else
+		uint64_t unshuffledBcd{ simd::getLane64(toBcd4x4(simd::setValue<jsonifier_simd_int_128>(abcdEfgh))) };
+		int32_t len{ unshuffledBcd != 0ULL ? 8 - static_cast<int32_t>(simd::countrZeroUnsafe(unshuffledBcd)) / 8 : 0 };
+		return { std::byteswap(unshuffledBcd), len };
 #endif
-		}
 	}
 
 	template<int32_t numBits> struct dec_digits {
-#if JSONIFIER_NEON || JSONIFIER_SVE2
-		uint8x16_t unshuffled;
-#elif JSONIFIER_ANY_AVX
-		__m128i unshuffled;
-#endif
+		jsonifier_simd_int_128 unshuffled;
 		uint64_t digits;
 		int32_t numDigits;
 	};
 
 	template<> struct dec_digits<64> {
-#if JSONIFIER_NEON || JSONIFIER_SVE2
-		using digits_type = uint16x8_t;
-#elif JSONIFIER_ANY_AVX
-		using digits_type = __m128i;
+#if JSONIFIER_ANY_AVX || JSONIFIER_NEON || JSONIFIER_SVE2
+		using digits_type = jsonifier_simd_int_128;
 #else
 		using digits_type = uint128;
 #endif
-
 		digits_type digits;
 		int32_t numDigits;
 	};
@@ -404,23 +385,23 @@ namespace jsonifier::internal {
 		return { { hiBcd.bcd + zeros, loBcd.bcd + zeros }, 8 + loBcd.len };
 #elif JSONIFIER_NEON || JSONIFIER_SVE2
 		auto unshuffledDigits{ toUnshuffledDigits(value) };
-		uint8x16_t digits{ vrev64q_u8(unshuffledDigits) };
+		jsonifier_simd_int_128 digits{ vrev64q_u8(unshuffledDigits) };
 		uint16x8_t str{ vaddq_u16(vreinterpretq_u16_u8(digits), vreinterpretq_u16_s8(vdupq_n_s8('0'))) };
 		uint16x8_t isNotZero{ vreinterpretq_u16_u8(vcgtzq_s8(vreinterpretq_s8_u8(digits))) };
 		uint64_t nonzeroMask{ vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(isNotZero, 4U)), 0) };
-		return { str, 16 - (clz(nonzeroMask) >> 2) };
+		return { vreinterpretq_u8_u16(str), 16 - (clz(nonzeroMask) >> 2) };
 #else
 		const uint64_t quotient{ div100Million(value) };
 		uint32_t hi{ static_cast<uint32_t>(quotient) };
 		uint32_t lo{ static_cast<uint32_t>(value - quotient * 100'000'000ULL) };
 
-		const __m128i div10k{ simd::gatherValues<jsonifier_simd_int_128>(&bcdData.div10k) };
-		const __m128i neg10kLocal{ simd::gatherValues<jsonifier_simd_int_128>(&bcdData.neg10k) };
-		__m128i x{ _mm_set_epi64x(static_cast<int64_t>(hi), static_cast<int64_t>(lo)) };
-		__m128i y{ _mm_add_epi64(x, _mm_mul_epu32(neg10kLocal, _mm_srli_epi64(_mm_mul_epu32(x, div10k), div10kExp))) };
+		const jsonifier_simd_int_128 div10k{ simd::gatherValues<jsonifier_simd_int_128>(&bcdData.div10k) };
+		const jsonifier_simd_int_128 neg10kLocal{ simd::gatherValues<jsonifier_simd_int_128>(&bcdData.neg10k) };
+		jsonifier_simd_int_128 x{ _mm_set_epi64x(static_cast<int64_t>(hi), static_cast<int64_t>(lo)) };
+		jsonifier_simd_int_128 y{ _mm_add_epi64(x, _mm_mul_epu32(neg10kLocal, _mm_srli_epi64(_mm_mul_epu32(x, div10k), div10kExp))) };
 
-		__m128i bcd{ toBcd4x4(y) };
-		const __m128i zerosVal{ simd::gatherValues<jsonifier_simd_int_128>(&bcdData.zeros) };
+		jsonifier_simd_int_128 bcd{ toBcd4x4(y) };
+		const jsonifier_simd_int_128 zerosVal{ simd::gatherValues<jsonifier_simd_int_128>(&bcdData.zeros) };
 
 		uint64_t mask{ static_cast<uint64_t>(_mm_movemask_epi8(_mm_cmpgt_epi8(bcd, _mm_setzero_si128()))) };
 		int32_t len{ 16 - static_cast<int32_t>(ctz(mask)) };
@@ -432,20 +413,20 @@ namespace jsonifier::internal {
 	template<> JSONIFIER_INLINE dec_digits<32> toDigits<32>(uint64_t value) noexcept {
 #if JSONIFIER_ANY_AVX
 		uint64_t abcdEfgh{ value + neg10k * ((value * div10kSig) >> div10kExp) };
-		__m128i bcdXmm{ toBcd4x4(_mm_set_epi64x(0, static_cast<int64_t>(abcdEfgh))) };
+		jsonifier_simd_int_128 bcdXmm{ toBcd4x4(_mm_set_epi64x(0, static_cast<int64_t>(abcdEfgh))) };
 		uint64_t unshuffledBcd{ static_cast<uint64_t>(_mm_cvtsi128_si64(bcdXmm)) };
 		int32_t len{ unshuffledBcd != 0ULL ? 8 - static_cast<int32_t>(simd::countrZeroUnsafe(unshuffledBcd)) / 8 : 0 };
 		return { bcdXmm, std::byteswap(unshuffledBcd) + zeros, len };
 #elif JSONIFIER_NEON || JSONIFIER_SVE2
 		uint64_t abcdEfgh{ value + neg10k * ((value * div10kSig) >> div10kExp) };
 		int32x4_t input{ vcombine_s32(vreinterpret_s32_u64(vcreate_u64(abcdEfgh)), vdup_n_s32(0)) };
-		uint8x16_t unshuffled{ toBcd4x4(input) };
+		jsonifier_simd_int_128 unshuffled{ toBcd4x4(vreinterpretq_u8_s32(input)) };
 		uint64_t unshuffledBcd{ vget_lane_u64(vreinterpret_u64_u8(vget_low_u8(unshuffled)), 0) };
 		int32_t len{ unshuffledBcd != 0ULL ? 8 - static_cast<int32_t>(simd::countrZeroUnsafe(unshuffledBcd)) / 8 : 0 };
 		return { unshuffled, std::byteswap(unshuffledBcd) + zeros, len };
 #else
 		auto result{ toBcd8(value) };
-		return { result.bcd + zeros, result.len };
+		return { {}, result.bcd + zeros, result.len };
 #endif
 	}
 
@@ -455,15 +436,15 @@ namespace jsonifier::internal {
 		[[maybe_unused]] uint64_t tail{ expData | (static_cast<uint64_t>(prefix) << 32) };
 		auto entry{ staticData.expFloatShuffles.getEntry(dig.numDigits, hasLastDigit, hasExtraDigit) };
 #if JSONIFIER_ANY_AVX
-		__m128i ascii{ simd::opOr(dig.unshuffled, simd::gatherValues<jsonifier_simd_int_128>(&bcdData.zeros)) };
-		__m128i src{ _mm_insert_epi64(ascii, static_cast<int64_t>(tail), 1) };
-		__m128i shuffle{ simd::gatherValues<jsonifier_simd_int_128>(entry.shuffle) };
+		jsonifier_simd_int_128 ascii{ simd::opOr(dig.unshuffled, simd::gatherValues<jsonifier_simd_int_128>(&bcdData.zeros)) };
+		jsonifier_simd_int_128 src{ _mm_insert_epi64(ascii, static_cast<int64_t>(tail), 1) };
+		jsonifier_simd_int_128 shuffle{ simd::gatherValues<jsonifier_simd_int_128>(entry.shuffle) };
 		simd::storeU(simd::opShuffle(src, shuffle), buffer);
 #elif JSONIFIER_NEON || JSONIFIER_SVE2
-		uint8x16_t ascii{ vorrq_u8(dig.unshuffled, vdupq_n_u8(static_cast<uint8_t>('0'))) };
-		uint8x16_t src{ vreinterpretq_u8_u64(vsetq_lane_u64(tail, vreinterpretq_u64_u8(ascii), 1)) };
-		uint8x16_t shuffle{ vld1q_u8(entry.shuffle) };
-		uint8x16_t out{ vqtbl1q_u8(src, shuffle) };
+		jsonifier_simd_int_128 ascii{ vorrq_u8(dig.unshuffled, vdupq_n_u8(static_cast<uint8_t>('0'))) };
+		jsonifier_simd_int_128 src{ vreinterpretq_u8_u64(vsetq_lane_u64(tail, vreinterpretq_u64_u8(ascii), 1)) };
+		jsonifier_simd_int_128 shuffle{ vld1q_u8(entry.shuffle) };
+		jsonifier_simd_int_128 out{ vqtbl1q_u8(src, shuffle) };
 		vst1q_u8(std::bit_cast<write_buffer_ptr>(buffer), out);
 #endif
 		return buffer + entry.length;
@@ -475,23 +456,23 @@ namespace jsonifier::internal {
 
 	JSONIFIER_INLINE void writeDigits(write_buffer_ptr buffer, dec_digits<64>::digits_type digits, bool dropLeadingZero) noexcept {
 		if constexpr (!JSONIFIER_ANY_SIMD) {
-			pow2MemcpyWrapper<sizeof(digits)>(buffer, &digits);
-			pow2MemmoveWrapper<sizeof(digits)>(buffer, buffer + (dropLeadingZero ? 1 : 0));
+			pow2_memcpy::impl<sizeof(digits)>(buffer, &digits);
+			pow2_memmove::impl<sizeof(digits)>(buffer, buffer + (dropLeadingZero ? 1 : 0));
 			return;
 		}
 #if JSONIFIER_NEON || JSONIFIER_SVE2
-		uint8x16_t shuffle{ vld1q_u8(staticData.shiftShuffle + (dropLeadingZero ? 1 : 0)) };
-		uint8x16_t shifted{ vqtbl1q_u8(vreinterpretq_u8_u16(digits), shuffle) };
+		jsonifier_simd_int_128 shuffle{ vld1q_u8(staticData.shiftShuffle + (dropLeadingZero ? 1 : 0)) };
+		jsonifier_simd_int_128 shifted{ vqtbl1q_u8(digits, shuffle) };
 		vst1q_u8(std::bit_cast<write_buffer_ptr>(buffer), shifted);
 #elif JSONIFIER_ANY_AVX
-		__m128i shuffle{ simd::gatherValuesU<jsonifier_simd_int_128>(staticData.shiftShuffle + (dropLeadingZero ? 1 : 0)) };
+		jsonifier_simd_int_128 shuffle{ simd::gatherValuesU<jsonifier_simd_int_128>(staticData.shiftShuffle + (dropLeadingZero ? 1 : 0)) };
 		simd::storeU(simd::opShuffle(digits, shuffle), buffer);
 #endif
 	}
 
 	JSONIFIER_INLINE void writeDigits(write_buffer_ptr buffer, uint64_t digits, bool dropLeadingZero) noexcept {
-		pow2MemcpyWrapper<sizeof(digits)>(buffer, &digits);
-		pow2MemmoveWrapper<sizeof(digits)>(buffer, buffer + (dropLeadingZero ? 1 : 0));
+		pow2_memcpy::impl<sizeof(digits)>(buffer, &digits);
+		pow2_memmove::impl<sizeof(digits)>(buffer, buffer + (dropLeadingZero ? 1 : 0));
 	}
 
 	struct to_decimal_result {
@@ -501,6 +482,29 @@ namespace jsonifier::internal {
 		bool hasLastDigit;
 	};
 
+	template<typename uint_type> JSONIFIER_NOINLINE to_decimal_result toDecimalIrregular(uint_type binSig, int64_t binExp) noexcept {
+		static constexpr int32_t extraShift{ exp_shift_table::extraShift };
+		int32_t decExp{ computeDecExp(static_cast<int32_t>(binExp), false) };
+		uint8_t shift{ static_cast<uint8_t>(computeExpShift(static_cast<int32_t>(binExp), decExp + 1) + extraShift) };
+		uint128 pow10{ staticData.pow10Significands[-decExp - 1] };
+		uint128 p{ umul192Hi128(pow10.hi, pow10.lo, static_cast<uint64_t>(binSig) << shift) };
+
+		int64_t integral{ static_cast<int64_t>(p.hi >> extraShift) };
+		uint64_t fractional{ (p.hi << (64 - extraShift)) | (p.lo >> extraShift) };
+
+		uint64_t halfUlp{ pow10.hi >> (extraShift + 1 - static_cast<int32_t>(shift)) };
+		bool roundUp{ halfUlp > ~uint64_t(0ULL) - fractional };
+		bool roundDown{ (halfUlp >> 1) > fractional };
+		integral += (roundUp ? 1LL : 0LL);
+
+		int32_t digit{ static_cast<int32_t>(umul128AddHi64(fractional, 10ULL, (1ULL << 63) - 1ULL)) };
+		int32_t lo{ static_cast<int32_t>(umul128AddHi64(fractional - (halfUlp >> 1), 10ULL, ~uint64_t(0ULL))) };
+		if (digit < lo) {
+			digit = lo;
+		}
+		return { digit, integral, decExp, (static_cast<uint32_t>(roundUp) + static_cast<uint32_t>(roundDown)) == 0U };
+	}
+
 	template<typename float_type, typename uint_type> JSONIFIER_INLINE to_decimal_result toDecimal(uint_type binSig, int64_t rawExp, bool regular) noexcept {
 		using traits = float_traits<float_type>;
 		int64_t binExp{ rawExp - traits::expOffset };
@@ -508,25 +512,7 @@ namespace jsonifier::internal {
 		static constexpr int32_t extraShift{ exp_shift_table::extraShift };
 
 		if (!regular) [[unlikely]] {
-			int32_t decExp{ computeDecExp(static_cast<int32_t>(binExp), false) };
-			uint8_t shift{ static_cast<uint8_t>(computeExpShift(static_cast<int32_t>(binExp), decExp + 1) + extraShift) };
-			uint128 pow10{ staticData.pow10Significands[-decExp - 1] };
-			uint128 p{ umul192Hi128(pow10.hi, pow10.lo, static_cast<uint64_t>(binSig) << shift) };
-
-			int64_t integral{ static_cast<int64_t>(p.hi >> extraShift) };
-			uint64_t fractional{ (p.hi << (64 - extraShift)) | (p.lo >> extraShift) };
-
-			uint64_t halfUlp{ pow10.hi >> (extraShift + 1 - static_cast<int32_t>(shift)) };
-			bool roundUp{ halfUlp > ~uint64_t(0ULL) - fractional };
-			bool roundDown{ (halfUlp >> 1) > fractional };
-			integral += (roundUp ? 1LL : 0LL);
-
-			int32_t digit{ static_cast<int32_t>(umul128AddHi64(fractional, 10ULL, (1ULL << 63) - 1ULL)) };
-			int32_t lo{ static_cast<int32_t>(umul128AddHi64(fractional - (halfUlp >> 1), 10ULL, ~uint64_t(0ULL))) };
-			if (digit < lo) {
-				digit = lo;
-			}
-			return { digit, integral, decExp, (static_cast<uint32_t>(roundUp) + static_cast<uint32_t>(roundDown)) == 0U };
+			return toDecimalIrregular(binSig, binExp);
 		}
 
 		static constexpr uint64_t log102Sig{ 78'913ULL };
@@ -626,17 +612,29 @@ namespace jsonifier::internal {
 			*buffer = '-';
 			buffer += (traits::isNegative(bits) ? 1 : 0);
 
+			if constexpr (traits::numBits == 64) {
+				const uint64_t unbiasedExp{ static_cast<uint64_t>(binExp - traits::expBias) };
+				if (unbiasedExp < 27ULL && ((bits << (traits::numExpBits + 1)) << unbiasedExp) == 0ULL) {
+					const uint32_t magnitude{ static_cast<uint32_t>((binSig | traits::implicitBit) >> (static_cast<uint64_t>(traits::numSigBits) - unbiasedExp)) };
+					if (magnitude < 100'000'000U) {
+						buffer = digit_writer::writeBelow1e8(buffer, magnitude);
+						pow2_memcpy::impl<2>(buffer, ".0");
+						return buffer + 2;
+					}
+				}
+			}
+
 			const auto* d{ &staticData };
 			JSONIFIER_ASM(("" : "+r"(d)));
 
 			bool isNormal{ static_cast<uint32_t>(binExp - 1LL) < static_cast<uint32_t>(traits::expMask - 1) };
 			if (!isNormal) [[unlikely]] {
 				if (binExp != 0) {
-					pow2MemcpyWrapper<4>(buffer, binSig == 0ULL ? "inf" : "nan");
+					pow2_memcpy::impl<4>(buffer, binSig == 0ULL ? "inf" : "nan");
 					return buffer + 3;
 				}
 				if (binSig == 0ULL) {
-					pow2MemcpyWrapper<4>(buffer, "0.0");
+					pow2_memcpy::impl<4>(buffer, "0.0");
 					return buffer + 3;
 				}
 				return writeSubnormal(buffer, d, binSig);
@@ -661,7 +659,7 @@ namespace jsonifier::internal {
 			auto dig{ toDigits<traits::numBits>(static_cast<uint64_t>(decSig)) };
 			static constexpr int32_t bcdSize{ traits::numBits == 64 ? 16 : 8 };
 			if (decExp >= traits::minFixedDecExp && decExp <= traits::maxFixedDecExp) {
-				pow2MemcpyWrapper<8>(start, &zeros);
+				pow2_memcpy::impl<8>(start, &zeros);
 				uint8_t lastDigitChar{ static_cast<uint8_t>(static_cast<int32_t>('0') + (-static_cast<int32_t>(hasLastDigit) & decLastDigit)) };
 				int32_t numDigits{ hasLastDigit ? bcdSize : dig.numDigits - 1 };
 
@@ -676,11 +674,11 @@ namespace jsonifier::internal {
 				if constexpr (bcdSize == 16) {
 					const uint64_t extraIndex{ static_cast<uint64_t>(hasExtraDigit ? 1 : 0) };
 	#if JSONIFIER_ANY_AVX
-					__m128i shuffle{ simd::gatherValues<jsonifier_simd_int_128>(layout.shuffle[extraIndex]) };
+					jsonifier_simd_int_128 shuffle{ simd::gatherValues<jsonifier_simd_int_128>(layout.shuffle[extraIndex]) };
 					simd::storeU(simd::opShuffle(dig.digits, shuffle), buffer);
 					buffer[bcdSize] = static_cast<uint8_t>(_mm_extract_epi8(dig.digits, 15));
 	#else
-					const uint8x16_t digitBytes{ vreinterpretq_u8_u16(dig.digits) };
+					const jsonifier_simd_int_128 digitBytes{ dig.digits };
 					vst1q_u8(std::bit_cast<write_buffer_ptr>(buffer), vqtbl1q_u8(digitBytes, vld1q_u8(layout.shuffle[extraIndex])));
 					buffer[bcdSize] = vgetq_lane_u8(digitBytes, 15);
 	#endif
@@ -691,8 +689,8 @@ namespace jsonifier::internal {
 #elif JSONIFIER_NEON || JSONIFIER_SVE2
 				if constexpr (bcdSize == 16) {
 					const uint8_t skip{ static_cast<uint8_t>(hasExtraDigit ? 0 : 1) };
-					const uint8x16x2_t table{ { vreinterpretq_u8_u16(dig.digits), vdupq_n_u8(lastDigitChar) } };
-					const uint8x16_t iota{ vld1q_u8(d->shiftShuffle) };
+					const uint8x16x2_t table{ { dig.digits, vdupq_n_u8(lastDigitChar) } };
+					const jsonifier_simd_int_128 iota{ vld1q_u8(d->shiftShuffle) };
 					vst1q_u8(std::bit_cast<write_buffer_ptr>(buffer), vqtbl2q_u8(table, vaddq_u8(iota, vdupq_n_u8(skip))));
 					buffer[bcdSize - skip] = lastDigitChar;
 					const uint32_t pointPos{ layout.pointPos };
@@ -706,7 +704,7 @@ namespace jsonifier::internal {
 					writeDigits(buffer, dig.digits, !hasExtraDigit);
 					buffer[bcdSize + (hasExtraDigit ? 1 : 0) - 1] = lastDigitChar;
 					uint32_t pointPos{ layout.pointPos };
-					pow2MemmoveWrapper<static_cast<uint64_t>(bcdSize)>(start + layout.shiftPos, start + pointPos);
+					pow2_memmove::impl<static_cast<uint64_t>(bcdSize)>(start + layout.shiftPos, start + pointPos);
 					start[pointPos] = '.';
 					return buffer + layout.endPos[static_cast<uint64_t>(numDigits + (hasExtraDigit ? 1 : 0) - 1)];
 #if JSONIFIER_ANY_AVX || JSONIFIER_NEON || JSONIFIER_SVE2
@@ -718,7 +716,7 @@ namespace jsonifier::internal {
 				return writeExpFloatSimd(buffer, dig, decLastDigit, hasLastDigit, hasExtraDigit, expData);
 			} else {
 				buffer += (hasExtraDigit ? 1 : 0);
-				pow2MemcpyWrapper<bcdSize>(buffer, &dig.digits);
+				pow2_memcpy::impl<bcdSize>(buffer, &dig.digits);
 				buffer[bcdSize] = static_cast<uint8_t>(static_cast<int32_t>('0') + decLastDigit);
 				buffer += select(hasLastDigit ? 1ULL : 0ULL, bcdSize + 1, dig.numDigits);
 				start[0] = start[1];
@@ -730,7 +728,7 @@ namespace jsonifier::internal {
 				if constexpr (isBigEndian) {
 					expData = std::byteswap(expData);
 				}
-				pow2MemcpyWrapper<(traits::max_exponent10 >= 100 ? 8ULL : 4ULL)>(buffer, &expData);
+				pow2_memcpy::impl<(traits::max_exponent10 >= 100 ? 8ULL : 4ULL)>(buffer, &expData);
 				return buffer + len;
 			}
 		}

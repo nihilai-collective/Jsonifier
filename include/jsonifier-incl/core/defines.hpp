@@ -329,6 +329,14 @@
 	#define JSONIFIER_ASM(x)
 #endif
 
+#if !defined(JSONIFIER_CASCADE_OPEN_DESCENDING)
+	#if JSONIFIER_COMPILER_CLANG || JSONIFIER_COMPILER_GCC
+		#define JSONIFIER_CASCADE_OPEN_DESCENDING true
+	#else
+		#define JSONIFIER_CASCADE_OPEN_DESCENDING false
+	#endif
+#endif
+
 #if defined(JSONIFIER_USE_INT128)
 #elif defined(__SIZEOF_INT128__)
 	#define JSONIFIER_USE_INT128 1
@@ -342,6 +350,12 @@ template<typename... arg_types> inline void jsonifierFailMemcpyImpl(arg_types&&.
 		"the std library include you just added.");
 }
 
+template<typename... arg_types> inline void jsonifierFailMemsetImpl(arg_types&&...) noexcept {
+	static_assert(sizeof...(arg_types) == 0,
+		"Sorry, but un-constrained memset is banned in this library! Only use our public-facing include <jsonifier> in your code! Or, if you're inside our own headers, remove "
+		"the std library include you just added.");
+}
+
 template<typename... arg_types> inline void jsonifierFailMemmoveImpl(arg_types&&...) noexcept {
 	static_assert(sizeof...(arg_types) == 0,
 		"Sorry, but un-constrained memmove is banned in this library! Only use our public-facing include <jsonifier> in your code! Or, if you're inside our own headers, remove "
@@ -350,39 +364,64 @@ template<typename... arg_types> inline void jsonifierFailMemmoveImpl(arg_types&&
 
 namespace std {
 
-	template<typename... arg_types> inline void jsonifierFailMemmoveImpl(arg_types&&... args) noexcept {
-		::jsonifierFailMemmoveImpl(args...);
-	}
-
 	template<typename... arg_types> inline void jsonifierFailMemcpyImpl(arg_types&&... args) noexcept {
 		::jsonifierFailMemcpyImpl(args...);
+	}
+
+	template<typename... arg_types> inline void jsonifierFailMemsetImpl(arg_types&&... args) noexcept {
+		::jsonifierFailMemsetImpl(args...);
+	}
+
+	template<typename... arg_types> inline void jsonifierFailMemmoveImpl(arg_types&&... args) noexcept {
+		::jsonifierFailMemmoveImpl(args...);
 	}
 
 }
 
 namespace jsonifier::internal {
 
-	template<uint64_t size, typename value_type_01, typename value_type_02> JSONIFIER_INLINE void pow2MemmoveWrapper(value_type_01* dst, const value_type_02* src) noexcept {
-		static_assert(std::has_single_bit(size), "Sorry, but you can only memmove a power-of-2 size.");
-		alignas(size) uint8_t scratch[size];
-		std::memcpy(scratch, src, size);
-		std::memcpy(dst, scratch, size);
-	}
+	struct memcpy_wrapper {
+		template<typename value_type_01, typename value_type_02>
+		JSONIFIER_INLINE static void impl(value_type_01* __restrict dst, uint64_t size, const value_type_02* __restrict src) noexcept {
+			std::memcpy(dst, src, size);
+		}
+	};
 
-	template<typename value_type_01, typename value_type_02> JSONIFIER_INLINE void memmoveWrapper(value_type_01* dst, const value_type_02* src, uint64_t size) noexcept {
-		std::memmove(dst, src, size);
-	}
+	struct pow2_memcpy {
+		template<uint64_t size, typename value_type_01, typename value_type_02>
+		JSONIFIER_INLINE static void impl(value_type_01* __restrict dst, const value_type_02* __restrict src) noexcept {
+			static_assert(std::has_single_bit(size), "Sorry, but you can only memcpy a power-of-2 size.");
+			std::memcpy(dst, src, size);
+		}
+	};
 
-	template<typename value_type_01, typename value_type_02>
-	JSONIFIER_INLINE void memcpyWrapper(value_type_01* __restrict dst, const value_type_02* __restrict src, uint64_t size) noexcept {
-		std::memcpy(dst, src, size);
-	}
+	struct memset_wrapper {
+		template<std::byte value, typename value_type> JSONIFIER_INLINE static void impl(value_type* __restrict dst, uint64_t size) noexcept {
+			std::memset(dst, std::to_integer<int>(value), size);
+		}
+	};
 
-	template<uint64_t size, typename value_type_01, typename value_type_02>
-	JSONIFIER_INLINE void pow2MemcpyWrapper(value_type_01* __restrict dst, const value_type_02* __restrict src) noexcept {
-		static_assert(std::has_single_bit(size), "Sorry, but you can only memcpy a power-of-2 size.");
-		std::memcpy(dst, src, size);
-	}
+	struct pow2_memset {
+		template<std::byte value, uint64_t size, typename value_type> JSONIFIER_INLINE static void impl(value_type* __restrict dst) noexcept {
+			static_assert(std::has_single_bit(size), "Sorry, but you can only memset a power-of-2 size.");
+			std::memset(dst, std::to_integer<int>(value), size);
+		}
+	};
+
+	struct memmove_wrapper {
+		template<typename value_type_01, typename value_type_02> JSONIFIER_INLINE static void impl(value_type_01* dst, uint64_t size, const value_type_02* src) noexcept {
+			std::memmove(dst, src, size);
+		}
+	};
+
+	struct pow2_memmove {
+		template<uint64_t size, typename value_type_01, typename value_type_02> JSONIFIER_INLINE static void impl(value_type_01* dst, const value_type_02* src) noexcept {
+			static_assert(std::has_single_bit(size), "Sorry, but you can only memmove a power-of-2 size.");
+			alignas(size) uint8_t scratch[size];
+			std::memcpy(scratch, src, size);
+			std::memcpy(dst, scratch, size);
+		}
+	};
 
 }
 
@@ -391,3 +430,4 @@ namespace jsonifier::internal {
 #define dynamic_cast jsonifier::internal::banned_dynamic_cast
 #define memcpy(...) jsonifierFailMemcpyImpl(__VA_ARGS__)
 #define memmove(...) jsonifierFailMemmoveImpl(__VA_ARGS__)
+#define memset(...) jsonifierFailMemsetImpl(__VA_ARGS__)

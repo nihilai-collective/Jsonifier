@@ -665,7 +665,7 @@ namespace jsonifier::internal {
 			}
 		}
 
-		static unrestrict_t<read_buffer_ptr> finishParse(value_type& value, read_buffer_ptr iter, read_buffer_ptr end) noexcept {
+		JSONIFIER_NOINLINE static unrestrict_t<read_buffer_ptr> finishParse(value_type& value, read_buffer_ptr iter, read_buffer_ptr end) noexcept {
 			if (peekByte(iter, end) == uint_c_v<'.'>) [[unlikely]] {
 				++iter;
 				return parseFraction(value, iter, end);
@@ -744,7 +744,7 @@ namespace jsonifier::internal {
 
 		template<uint_types v_type> JSONIFIER_INLINE v_type load(read_buffer_ptr str) noexcept {
 			v_type chunk;
-			pow2MemcpyWrapper<sizeof(v_type)>(&chunk, str);
+			pow2_memcpy::impl<sizeof(v_type)>(&chunk, str);
 			return chunk;
 		}
 
@@ -1435,7 +1435,7 @@ namespace jsonifier::internal {
 			}
 		}
 
-		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> finishParse(value_type& value, read_buffer_ptr iter, read_buffer_ptr end) noexcept {
+		JSONIFIER_NOINLINE static unrestrict_t<read_buffer_ptr> finishParse(value_type& value, read_buffer_ptr iter, read_buffer_ptr end) noexcept {
 			if (peekByte(iter, end) == uint_c_v<'.'>) [[unlikely]] {
 				++iter;
 				return parseFraction(value, iter, end);
@@ -1642,7 +1642,7 @@ namespace jsonifier::internal {
 			}
 		}
 
-		inline static unrestrict_t<read_buffer_ptr> finishParse(value_type& value, read_buffer_ptr iter, read_buffer_ptr end) noexcept {
+		JSONIFIER_NOINLINE static unrestrict_t<read_buffer_ptr> finishParse(value_type& value, read_buffer_ptr iter, read_buffer_ptr end) noexcept {
 			if (peekByte(iter, end) == uint_c_v<'.'>) [[unlikely]] {
 				++iter;
 				return parseFraction(value, iter, end);

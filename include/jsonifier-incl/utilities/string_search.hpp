@@ -38,7 +38,7 @@ namespace jsonifier::internal {
 		static constexpr uint64_t maskBits{ sizeof(integer_type) * 8 };
 
 		JSONIFIER_INLINE static simd_type broadcast(uint8_t value) noexcept {
-			return simd::gatherValue<simd_type>(value);
+			return simd::setValues<simd_type>(value);
 		}
 
 		JSONIFIER_INLINE static simd_type load(read_buffer_ptr text) noexcept {
