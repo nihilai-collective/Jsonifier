@@ -314,11 +314,7 @@ namespace jsonifier::generic {
 			if (static_cast<uint64_t>(doc->end - valueStart) < atomSize) [[unlikely]] {
 				return false;
 			}
-			uint32_t comparison;
-			internal::pow2_memcpy::impl<4>(&comparison, valueStart);
-			if constexpr (std::endian::native == std::endian::big) {
-				comparison = std::byteswap(comparison);
-			}
+			uint32_t comparison{ internal::val_loader<uint32_t>::impl(valueStart) };
 			if constexpr (atomSize == 5) {
 				if (comparison != leadingWord || valueStart[4] != internal::uint_c_v<'e'>) [[unlikely]] {
 					return false;

@@ -74,7 +74,7 @@ namespace jsonifier::internal {
 
 #else
 
-	using jsonifier_simd_int_128 = internal::simd::simd_x;
+	using jsonifier_simd_int_128 = simd::simd_x;
 	using jsonifier_simd_int_256 = uint32_t;
 	using jsonifier_simd_int_512 = uint64_t;
 

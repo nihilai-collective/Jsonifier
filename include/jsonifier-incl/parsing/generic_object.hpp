@@ -420,9 +420,7 @@ namespace jsonifier::generic {
 		}
 
 		JSONIFIER_INLINE uint32_t trailEntry(uint32_t index) const noexcept {
-			uint32_t keyOffset;
-			internal::pow2_memcpy::impl<sizeof(uint32_t)>(&keyOffset, trailBytes + index * sizeof(uint32_t));
-			return keyOffset;
+			return internal::val_loader<uint32_t>::impl(trailBytes + index * sizeof(uint32_t));
 		}
 
 		JSONIFIER_INLINE uint32_t objectIndex() const noexcept {

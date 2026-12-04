@@ -75,12 +75,12 @@ namespace jsonifier::internal {
 			const uint64_t span{ static_cast<uint64_t>(*(iter + 1) - *iter) };
 			read_buffer_ptr keyStart{ root + *iter + 1 };
 			if (span == keySize + 2) [[likely]] {
-				return internal::comparison::compare(keyStart, key.data(), keySize);
+				return comparison::compare(keyStart, key.data(), keySize);
 			}
 			if constexpr (minified) {
 				return false;
 			} else {
-				return span > keySize + 2 && keyStart[keySize] == uint_c_v<'"'> && internal::comparison::compare(keyStart, key.data(), keySize);
+				return span > keySize + 2 && keyStart[keySize] == uint_c_v<'"'> && comparison::compare(keyStart, key.data(), keySize);
 			}
 		}
 
@@ -125,13 +125,7 @@ namespace jsonifier::internal {
 			read_buffer_ptr keyStart{ root + *iter + 1 };
 			char* unescaped{ arena->scratch() };
 			char* const finish{ string_cascade::exact(keyStart, string_cascade::findClosingQuote(keyStart - 1, root + *(iter + 1)), end, unescaped) };
-			return finish != nullptr && static_cast<uint64_t>(finish - unescaped) == key.size() && internal::comparison::compare(unescaped, key.data(), key.size());
-		}
-
-		template<typename word_type> JSONIFIER_INLINE static word_type loadWord(read_buffer_ptr source) noexcept {
-			word_type word;
-			pow2_memcpy::impl<sizeof(word_type)>(&word, source);
-			return word;
+			return finish != nullptr && static_cast<uint64_t>(finish - unescaped) == key.size() && comparison::compare(unescaped, key.data(), key.size());
 		}
 
 		template<uint8_t value> JSONIFIER_INLINE bool charAt(read_structural_index_ptr iter) const noexcept {

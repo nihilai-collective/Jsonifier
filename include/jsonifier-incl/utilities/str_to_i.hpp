@@ -742,16 +742,6 @@ namespace jsonifier::internal {
 			uint64_t digits;
 		};
 
-		template<uint_types v_type> JSONIFIER_INLINE v_type load(read_buffer_ptr str) noexcept {
-			v_type chunk;
-			pow2_memcpy::impl<sizeof(v_type)>(&chunk, str);
-			return chunk;
-		}
-
-		template<uint8_types v_type> JSONIFIER_INLINE v_type load(read_buffer_ptr str) noexcept {
-			return *str;
-		}
-
 		template<uint_types v_type> JSONIFIER_INLINE v_type mask(v_type raw) noexcept {
 			static constexpr v_type high{ repeatBytes<static_cast<uint8_t>(0x80), v_type> };
 			static constexpr v_type low{ repeatBytes<static_cast<uint8_t>(0x7F), v_type> };
@@ -803,7 +793,7 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 1ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint8_t s1{ load<uint8_t>(str) };
+				const uint8_t s1{ val_loader<uint8_t>::impl(str) };
 				if (incorrect(s1)) [[unlikely]] {
 					return { 0, 0 };
 				}
@@ -813,7 +803,7 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 2ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint16_t s2{ load<uint16_t>(str) };
+				const uint16_t s2{ val_loader<uint16_t>::impl(str) };
 				const uint16_t m2{ mask(s2) };
 				if (m2) [[unlikely]] {
 					return { 0, static_cast<uint64_t>(countZeros(m2) >> 3) };
@@ -824,8 +814,8 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 3ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint16_t s2{ load<uint16_t>(str) };
-				const uint8_t s1{ load<uint8_t>(str + 2) };
+				const uint16_t s2{ val_loader<uint16_t>::impl(str) };
+				const uint8_t s1{ val_loader<uint8_t>::impl(str + 2) };
 				const uint16_t m2{ mask(s2) };
 				if (m2) [[unlikely]] {
 					return { 0, static_cast<uint64_t>(countZeros(m2) >> 3) };
@@ -839,7 +829,7 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 4ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint32_t s4{ load<uint32_t>(str) };
+				const uint32_t s4{ val_loader<uint32_t>::impl(str) };
 				const uint32_t m4{ mask(s4) };
 				if (m4) [[unlikely]] {
 					return { 0, static_cast<uint64_t>(countZeros(m4) >> 3) };
@@ -850,8 +840,8 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 5ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint32_t s4{ load<uint32_t>(str) };
-				const uint8_t s1{ load<uint8_t>(str + 4) };
+				const uint32_t s4{ val_loader<uint32_t>::impl(str) };
+				const uint8_t s1{ val_loader<uint8_t>::impl(str + 4) };
 				const uint32_t m4{ mask(s4) };
 				if (m4) [[unlikely]] {
 					return { 0, static_cast<uint64_t>(countZeros(m4) >> 3) };
@@ -865,8 +855,8 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 6ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint32_t s4{ load<uint32_t>(str) };
-				const uint16_t s2{ load<uint16_t>(str + 4) };
+				const uint32_t s4{ val_loader<uint32_t>::impl(str) };
+				const uint16_t s2{ val_loader<uint16_t>::impl(str + 4) };
 				const uint32_t m4{ mask(s4) };
 				if (m4) [[unlikely]] {
 					return { 0, static_cast<uint64_t>(countZeros(m4) >> 3) };
@@ -881,9 +871,9 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 7ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint32_t s4{ load<uint32_t>(str) };
-				const uint16_t s2{ load<uint16_t>(str + 4) };
-				const uint8_t s1{ load<uint8_t>(str + 6) };
+				const uint32_t s4{ val_loader<uint32_t>::impl(str) };
+				const uint16_t s2{ val_loader<uint16_t>::impl(str + 4) };
+				const uint8_t s1{ val_loader<uint8_t>::impl(str + 6) };
 				const uint32_t m4{ mask(s4) };
 				if (m4) [[unlikely]] {
 					return { 0, static_cast<uint64_t>(countZeros(m4) >> 3) };
@@ -901,7 +891,7 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 8ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint64_t s8{ load<uint64_t>(str) };
+				const uint64_t s8{ val_loader<uint64_t>::impl(str) };
 				const uint64_t m8{ mask(s8) };
 				if (m8) [[unlikely]] {
 					return { 0, countZeros(m8) >> 3 };
@@ -912,8 +902,8 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 9ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint64_t s8{ load<uint64_t>(str) };
-				const uint8_t s1{ load<uint8_t>(str + 8) };
+				const uint64_t s8{ val_loader<uint64_t>::impl(str) };
+				const uint8_t s1{ val_loader<uint8_t>::impl(str + 8) };
 				const uint64_t m8{ mask(s8) };
 				if (m8) [[unlikely]] {
 					return { 0, countZeros(m8) >> 3 };
@@ -927,8 +917,8 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 10ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint64_t s8{ load<uint64_t>(str) };
-				const uint16_t s2{ load<uint16_t>(str + 8) };
+				const uint64_t s8{ val_loader<uint64_t>::impl(str) };
+				const uint16_t s2{ val_loader<uint16_t>::impl(str + 8) };
 				const uint64_t m8{ mask(s8) };
 				if (m8) [[unlikely]] {
 					return { 0, countZeros(m8) >> 3 };
@@ -943,9 +933,9 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 11ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint64_t s8{ load<uint64_t>(str) };
-				const uint16_t s2{ load<uint16_t>(str + 8) };
-				const uint8_t s1{ load<uint8_t>(str + 10) };
+				const uint64_t s8{ val_loader<uint64_t>::impl(str) };
+				const uint16_t s2{ val_loader<uint16_t>::impl(str + 8) };
+				const uint8_t s1{ val_loader<uint8_t>::impl(str + 10) };
 				const uint64_t m8{ mask(s8) };
 				if (m8) [[unlikely]] {
 					return { 0, countZeros(m8) >> 3 };
@@ -963,8 +953,8 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 12ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint64_t s8{ load<uint64_t>(str) };
-				const uint32_t s4{ load<uint32_t>(str + 8) };
+				const uint64_t s8{ val_loader<uint64_t>::impl(str) };
+				const uint32_t s4{ val_loader<uint32_t>::impl(str + 8) };
 				const uint64_t m8{ mask(s8) };
 				if (m8) [[unlikely]] {
 					return { 0, countZeros(m8) >> 3 };
@@ -979,9 +969,9 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 13ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint64_t s8{ load<uint64_t>(str) };
-				const uint32_t s4{ load<uint32_t>(str + 8) };
-				const uint8_t s1{ load<uint8_t>(str + 12) };
+				const uint64_t s8{ val_loader<uint64_t>::impl(str) };
+				const uint32_t s4{ val_loader<uint32_t>::impl(str + 8) };
+				const uint8_t s1{ val_loader<uint8_t>::impl(str + 12) };
 				const uint64_t m8{ mask(s8) };
 				if (m8) [[unlikely]] {
 					return { 0, countZeros(m8) >> 3 };
@@ -999,9 +989,9 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 14ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint64_t s8{ load<uint64_t>(str) };
-				const uint32_t s4{ load<uint32_t>(str + 8) };
-				const uint16_t s2{ load<uint16_t>(str + 12) };
+				const uint64_t s8{ val_loader<uint64_t>::impl(str) };
+				const uint32_t s4{ val_loader<uint32_t>::impl(str + 8) };
+				const uint16_t s2{ val_loader<uint16_t>::impl(str + 12) };
 				const uint64_t m8{ mask(s8) };
 				if (m8) [[unlikely]] {
 					return { 0, countZeros(m8) >> 3 };
@@ -1020,10 +1010,10 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 15ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint64_t s8{ load<uint64_t>(str) };
-				const uint32_t s4{ load<uint32_t>(str + 8) };
-				const uint16_t s2{ load<uint16_t>(str + 12) };
-				const uint8_t s1{ load<uint8_t>(str + 14) };
+				const uint64_t s8{ val_loader<uint64_t>::impl(str) };
+				const uint32_t s4{ val_loader<uint32_t>::impl(str + 8) };
+				const uint16_t s2{ val_loader<uint16_t>::impl(str + 12) };
+				const uint8_t s1{ val_loader<uint8_t>::impl(str + 14) };
 				const uint64_t m8{ mask(s8) };
 				if (m8) [[unlikely]] {
 					return { 0, countZeros(m8) >> 3 };
@@ -1047,8 +1037,8 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 16ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint64_t s8a{ load<uint64_t>(str) };
-				const uint64_t s8b{ load<uint64_t>(str + 8) };
+				const uint64_t s8a{ val_loader<uint64_t>::impl(str) };
+				const uint64_t s8b{ val_loader<uint64_t>::impl(str + 8) };
 				const uint64_t m8a{ mask(s8a) };
 				if (m8a) [[unlikely]] {
 					return { 0, countZeros(m8a) >> 3 };
@@ -1063,9 +1053,9 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 17ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint64_t s8a{ load<uint64_t>(str) };
-				const uint64_t s8b{ load<uint64_t>(str + 8) };
-				const uint8_t s1{ load<uint8_t>(str + 16) };
+				const uint64_t s8a{ val_loader<uint64_t>::impl(str) };
+				const uint64_t s8b{ val_loader<uint64_t>::impl(str + 8) };
+				const uint8_t s1{ val_loader<uint8_t>::impl(str + 16) };
 				const uint64_t m8a{ mask(s8a) };
 				if (m8a) [[unlikely]] {
 					return { 0, countZeros(m8a) >> 3 };
@@ -1083,9 +1073,9 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 18ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint64_t s8a{ load<uint64_t>(str) };
-				const uint64_t s8b{ load<uint64_t>(str + 8) };
-				const uint16_t s2{ load<uint16_t>(str + 16) };
+				const uint64_t s8a{ val_loader<uint64_t>::impl(str) };
+				const uint64_t s8b{ val_loader<uint64_t>::impl(str + 8) };
+				const uint16_t s2{ val_loader<uint16_t>::impl(str + 16) };
 				const uint64_t m8a{ mask(s8a) };
 				if (m8a) [[unlikely]] {
 					return { 0, countZeros(m8a) >> 3 };
@@ -1104,10 +1094,10 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 19ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint64_t s8a{ load<uint64_t>(str) };
-				const uint64_t s8b{ load<uint64_t>(str + 8) };
-				const uint16_t s2{ load<uint16_t>(str + 16) };
-				const uint8_t s1{ load<uint8_t>(str + 18) };
+				const uint64_t s8a{ val_loader<uint64_t>::impl(str) };
+				const uint64_t s8b{ val_loader<uint64_t>::impl(str + 8) };
+				const uint16_t s2{ val_loader<uint16_t>::impl(str + 16) };
+				const uint8_t s1{ val_loader<uint8_t>::impl(str + 18) };
 				const uint64_t m8a{ mask(s8a) };
 				if (m8a) [[unlikely]] {
 					return { 0, countZeros(m8a) >> 3 };
@@ -1131,9 +1121,9 @@ namespace jsonifier::internal {
 
 		template<integer_types v_type> struct parse_fixed<v_type, 20ULL> {
 			JSONIFIER_INLINE static parse_chunk_result<v_type> impl(read_buffer_ptr str) noexcept {
-				const uint64_t s8a{ load<uint64_t>(str) };
-				const uint64_t s8b{ load<uint64_t>(str + 8) };
-				const uint32_t s4{ load<uint32_t>(str + 16) };
+				const uint64_t s8a{ val_loader<uint64_t>::impl(str) };
+				const uint64_t s8b{ val_loader<uint64_t>::impl(str + 8) };
+				const uint32_t s4{ val_loader<uint32_t>::impl(str + 16) };
 				const uint64_t m8a{ mask(s8a) };
 				if (m8a) [[unlikely]] {
 					return { 0, countZeros(m8a) >> 3 };
@@ -1704,7 +1694,7 @@ namespace jsonifier::internal {
 			if (end - digitStart < static_cast<int64_t>(sizeof(uint64_t))) [[unlikely]] {
 				return integer_parser<value_type>::parseInt(value, iter, end);
 			}
-			const uint64_t word{ int_swar::load<uint64_t>(digitStart) };
+			const uint64_t word{ val_loader<uint64_t>::impl(digitStart) };
 			const uint64_t stops{ int_swar::mask(word) };
 			if (!stops) [[unlikely]] {
 				return integer_parser<value_type>::parseInt(value, iter, end);

@@ -11,8 +11,8 @@
 namespace jsonifier::internal {
 
 	// Sampled from Dr. Lemire's library, simdjson: https://github.com/simdjson/simdjson
-	consteval internal::array<int8_t, 256> genDepthDeltaTable() noexcept {
-		internal::array<int8_t, 256> returnValues{};
+	consteval array<int8_t, 256> genDepthDeltaTable() noexcept {
+		array<int8_t, 256> returnValues{};
 		for (auto& entry: returnValues) {
 			entry = 0;
 		}
@@ -27,7 +27,7 @@ namespace jsonifier::internal {
 
 	inline constexpr const int8_t* __restrict depthDeltaTable{ depthDeltaTableRaw.data() };
 
-	using array_type_table = internal::array<json_types, 256>;
+	using array_type_table = array<json_types, 256>;
 
 	consteval array_type_table genTypeTable() noexcept {
 		array_type_table returnValues{};
@@ -51,8 +51,8 @@ namespace jsonifier::internal {
 
 	inline constexpr const json_types* __restrict typeTable{ typeTableRaw.data() };
 
-	consteval internal::array<bool, 256> genSeperatorByteTable() noexcept {
-		internal::array<bool, 256> returnValues{};
+	consteval array<bool, 256> genSeperatorByteTable() noexcept {
+		array<bool, 256> returnValues{};
 		for (auto& entry: returnValues) {
 			entry = false;
 		}
@@ -68,8 +68,8 @@ namespace jsonifier::internal {
 
 	inline constexpr const bool* __restrict seperatorByteTable{ seperatorByteTableRaw.data() };
 
-	consteval internal::array<bool, 256ULL> genUtf8StringStopTable() noexcept {
-		internal::array<bool, 256ULL> returnValues{};
+	consteval array<bool, 256ULL> genUtf8StringStopTable() noexcept {
+		array<bool, 256ULL> returnValues{};
 		for (uint64_t x{ 0 }; x < 0x20; ++x) {
 			returnValues[x] = true;
 		}
@@ -82,8 +82,8 @@ namespace jsonifier::internal {
 
 	inline constexpr const bool* __restrict utf8StringStopTable{ utf8StringStopTableRaw.data() };
 
-	consteval internal::array<bool, 256ULL> genAsciiStringStopTable() noexcept {
-		internal::array<bool, 256ULL> returnValues{};
+	consteval array<bool, 256ULL> genAsciiStringStopTable() noexcept {
+		array<bool, 256ULL> returnValues{};
 		for (uint64_t x{ 0 }; x < 0x20; ++x) {
 			returnValues[x] = true;
 		}

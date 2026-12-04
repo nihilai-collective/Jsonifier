@@ -255,18 +255,6 @@ namespace jsonifier::internal {
 	alignas(64) inline constexpr uint64_t pow10Table[]{ 1ull, 10ull, 100ull, 1000ull, 10000ull, 100000ull, 1000000ull, 10000000ull, 100000000ull, 1000000000ull, 10000000000ull,
 		100000000000ull };
 
-	template<typename char_type> JSONIFIER_INLINE constexpr uint64_t read8ToU64(char_type const* chars) noexcept {
-		uint64_t val;
-		pow2_memcpy::impl<sizeof(uint64_t)>(&val, chars);
-		return val;
-	}
-
-	template<typename char_type> JSONIFIER_INLINE constexpr uint32_t read4ToU32(char_type const* chars) noexcept {
-		uint32_t val;
-		pow2_memcpy::impl<sizeof(uint32_t)>(&val, chars);
-		return val;
-	}
-
 	JSONIFIER_INLINE constexpr bool isMadeOfEightDigitsFast(uint64_t val) noexcept {
 		return !((((val + 0x4646464646464646) | (val - 0x3030303030303030)) & 0x8080808080808080));
 	}
@@ -292,12 +280,12 @@ namespace jsonifier::internal {
 	}
 
 	JSONIFIER_INLINE constexpr void loopParseIfEightDigits(uint8_t const* __restrict& p, uint8_t const* const pend, uint64_t& i) noexcept {
-		while (((pend - p) >= 8) && isMadeOfEightDigitsFast(read8ToU64(p))) {
-			i = i * 100000000 + parseEightDigitsUnrolled(read8ToU64(p));
+		while (((pend - p) >= 8) && isMadeOfEightDigitsFast(val_loader<uint64_t>::impl(p))) {
+			i = i * 100000000 + parseEightDigitsUnrolled(val_loader<uint64_t>::impl(p));
 			p += 8;
 		}
 		if ((pend - p) >= 4) {
-			uint32_t const val4{ read4ToU32(p) };
+			uint32_t const val4{ static_cast<uint32_t>(val_loader<uint32_t>::impl(p)) };
 			if (isMadeOfFourDigitsFast(val4)) {
 				i = i * 10000 + parseFourDigitsUnrolled(val4);
 				p += 4;
@@ -1167,7 +1155,7 @@ namespace jsonifier::internal {
 	}
 
 	template<typename char_types> JSONIFIER_INLINE constexpr void parseEightDigits(const char_types*& p, limb& value, uint64_t& counter, uint64_t& count) noexcept {
-		value = value * 100000000 + parseEightDigitsUnrolled(read8ToU64(p));
+		value = value * 100000000 + parseEightDigitsUnrolled(val_loader<uint64_t>::impl(p));
 		p += 8;
 		counter += 8;
 		count += 8;

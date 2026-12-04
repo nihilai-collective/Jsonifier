@@ -103,22 +103,24 @@ namespace jsonifier::internal {
 
 	struct cascade_swar {
 		JSONIFIER_NOINLINE static uint64_t copyLoad(read_buffer_ptr src, read_buffer_ptr docEnd) noexcept {
-			uint64_t value{};
+			uint8_t buffer[sizeof(uint64_t)]{};
 			const uint64_t available{ docEnd > src ? static_cast<uint64_t>(docEnd - src) : 0 };
-			memcpy_wrapper::impl(&value, available < sizeof(value) ? available : sizeof(value), src);
-			return value;
+			memcpy_wrapper::impl(buffer, available < sizeof(buffer) ? available : sizeof(buffer), src);
+			return val_loader<uint64_t>::impl(+buffer);
 		}
 
 		JSONIFIER_INLINE static uint64_t load(read_buffer_ptr src, read_buffer_ptr docEnd) noexcept {
 			if (static_cast<uint64_t>(docEnd - src) >= sizeof(uint64_t)) [[likely]] {
-				uint64_t value;
-				pow2_memcpy::impl<sizeof(value)>(&value, src);
+				uint64_t value{ val_loader<uint64_t>::impl(src) };
 				return value;
 			}
 			return copyLoad(src, docEnd);
 		}
 
-		JSONIFIER_INLINE static void store(const uint64_t value, write_buffer_ptr dst) noexcept {
+		JSONIFIER_INLINE static void store(uint64_t value, write_buffer_ptr dst) noexcept {
+			if constexpr (std::endian::native == std::endian::big) {
+				value = std::byteswap(value);
+			}
 			pow2_memcpy::impl<sizeof(value)>(dst, &value);
 		}
 
@@ -233,8 +235,7 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE static uint64_t swar(read_buffer_ptr src, read_buffer_ptr docEnd) noexcept {
 			if (direct<cascadeSwarBytes>(src, docEnd)) [[likely]] {
-				uint64_t value;
-				pow2_memcpy::impl<sizeof(value)>(&value, src);
+				uint64_t value{ val_loader<uint64_t>::impl(src) };
 				return value;
 			}
 			return cascade_swar::copyLoad(src, docEnd);
@@ -259,10 +260,8 @@ namespace jsonifier::internal {
 				const uint64_t word{ loader::swar(src, docEnd) };
 				return { word & cascadeSwarHighs & cascade_swar::below(remaining), cascade_swar::first(cascade_swar::stops(word) & cascade_swar::below(remaining)) };
 			}
-			uint64_t head;
-			uint64_t tail;
-			pow2_memcpy::impl<sizeof(head)>(&head, src);
-			pow2_memcpy::impl<sizeof(tail)>(&tail, src + remaining - cascadeSwarBytes);
+			const uint64_t head{ val_loader<uint64_t>::impl(src) };
+			const uint64_t tail{ val_loader<uint64_t>::impl(src + remaining - cascadeSwarBytes) };
 			const uint64_t highs{ (head | tail) & cascadeSwarHighs };
 			const uint64_t headStops{ cascade_swar::stops(head) };
 			if (headStops != 0) {
@@ -474,8 +473,7 @@ namespace jsonifier::internal {
 	struct cascade_closing_quote_swar {
 		JSONIFIER_INLINE static read_buffer_ptr impl(read_buffer_ptr openQuote, read_buffer_ptr bound) noexcept {
 			while (static_cast<uint64_t>(bound - openQuote) > cascadeSwarBytes) {
-				uint64_t word;
-				pow2_memcpy::impl<sizeof(word)>(&word, bound - cascadeSwarBytes);
+				uint64_t word{ val_loader<uint64_t>::impl(bound - cascadeSwarBytes) };
 				const uint64_t quotes{ cascade_swar::matchesExact<uint_c_v<'"'>>(word) };
 				if (quotes != 0) {
 					return bound - cascadeSwarBytes + ((std::bit_width(quotes) - 1) >> 3);
