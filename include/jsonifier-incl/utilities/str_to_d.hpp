@@ -270,13 +270,13 @@ namespace jsonifier::internal {
 
 	template<typename char_type> JSONIFIER_INLINE constexpr uint64_t read8ToU64(char_type const* chars) noexcept {
 		uint64_t val;
-		pow2MemcpyWrapper<sizeof(uint64_t)>(&val, chars);
+		pow2_memcpy::impl<sizeof(uint64_t)>(&val, chars);
 		return val;
 	}
 
 	template<typename char_type> JSONIFIER_INLINE constexpr uint32_t read4ToU32(char_type const* chars) noexcept {
 		uint32_t val;
-		pow2MemcpyWrapper<sizeof(uint32_t)>(&val, chars);
+		pow2_memcpy::impl<sizeof(uint32_t)>(&val, chars);
 		return val;
 	}
 
@@ -1093,7 +1093,7 @@ namespace jsonifier::internal {
 		static constexpr auto cmpZeros{ intCmpZeros<char_types> };
 		uint64_t val;
 		while (last - first >= cmpLength) {
-			pow2MemcpyWrapper<sizeof(uint64_t)>(&val, first);
+			pow2_memcpy::impl<sizeof(uint64_t)>(&val, first);
 			if (val != cmpZeros) {
 				return true;
 			}
@@ -1113,7 +1113,7 @@ namespace jsonifier::internal {
 		static constexpr auto cmpZeros{ intCmpZeros<char_types> };
 		uint64_t val;
 		while (last - first >= cmpLength) {
-			pow2MemcpyWrapper<sizeof(uint64_t)>(&val, first);
+			pow2_memcpy::impl<sizeof(uint64_t)>(&val, first);
 			if (val != cmpZeros) {
 				break;
 			}
@@ -1443,7 +1443,7 @@ namespace jsonifier::internal {
 		short_integer,
 	};
 
-	struct number_shape_detector {
+	struct float_shape_profiler {
 		static constexpr uint64_t longIntegerThreshold{ 6 };
 		static constexpr uint64_t shortFractionLimit{ 8 };
 
@@ -1474,7 +1474,7 @@ namespace jsonifier::internal {
 		}
 	};
 
-	struct integer_shape_detector {
+	struct integer_shape_profiler {
 		static constexpr uint64_t shortIntegerLimit{ 8 };
 
 		JSONIFIER_INLINE static number_shapes impl(read_buffer_ptr iter, read_buffer_ptr end) noexcept {
@@ -1503,6 +1503,37 @@ namespace jsonifier::internal {
 		bool negative{};
 		bool valid{};
 	};
+
+	JSONIFIER_NOINLINE void truncateMantissa(parsed_number& answer, read_buffer_ptr start, read_buffer_ptr end, int64_t digitCount, int64_t expNumber) noexcept {
+		while ((start != end) && ( *start == uint_c_v<'0'> || *start == uint_c_v<'.'> )) {
+			if (*start == uint_c_v<'0'>) {
+				--digitCount;
+			}
+			++start;
+		}
+		if (digitCount <= 19) {
+			return;
+		}
+		answer.tooManyDigits = true;
+		static constexpr uint64_t minNineteenDigitInteger{ 1000000000000000000 };
+		uint64_t mantissa{};
+		read_buffer_ptr iter{ answer.integer.ptr };
+		while ((mantissa < minNineteenDigitInteger) && (iter != answer.integer.end)) {
+			mantissa = mantissa * 10 + static_cast<uint64_t>(*iter - uint_c_v<'0'>);
+			++iter;
+		}
+		if (mantissa >= minNineteenDigitInteger) {
+			answer.exponent = answer.integer.end - iter + expNumber;
+		} else {
+			iter = answer.fraction.ptr;
+			while ((mantissa < minNineteenDigitInteger) && (iter != answer.fraction.end)) {
+				mantissa = mantissa * 10 + static_cast<uint64_t>(*iter - uint_c_v<'0'>);
+				++iter;
+			}
+			answer.exponent = answer.fraction.ptr - iter + expNumber;
+		}
+		answer.mantissa = mantissa;
+	}
 
 	template<number_shapes shape> JSONIFIER_INLINE parsed_number parseNumberString(read_buffer_ptr iter, read_buffer_ptr end) noexcept {
 		parsed_number answer{};
@@ -1605,37 +1636,11 @@ namespace jsonifier::internal {
 		answer.lastMatch = iter;
 		answer.valid	 = true;
 
-		if (digitCount > 19) [[unlikely]] {
-			read_buffer_ptr start{ startDigits };
-			while ((start != end) && ( *start == uint_c_v<'0'> || *start == uint_c_v<'.'> )) {
-				if (*start == uint_c_v<'0'>) {
-					--digitCount;
-				}
-				++start;
-			}
-			if (digitCount > 19) {
-				answer.tooManyDigits = true;
-				static constexpr uint64_t minNineteenDigitInteger{ 1000000000000000000 };
-				mantissa = 0;
-				iter	 = answer.integer.ptr;
-				while ((mantissa < minNineteenDigitInteger) && (iter != answer.integer.end)) {
-					mantissa = mantissa * 10 + static_cast<uint64_t>(*iter - uint_c_v<'0'>);
-					++iter;
-				}
-				if (mantissa >= minNineteenDigitInteger) {
-					exponent = endOfIntegerPart - iter + expNumber;
-				} else {
-					iter = answer.fraction.ptr;
-					while ((mantissa < minNineteenDigitInteger) && (iter != answer.fraction.end)) {
-						mantissa = mantissa * 10 + static_cast<uint64_t>(*iter - uint_c_v<'0'>);
-						++iter;
-					}
-					exponent = answer.fraction.ptr - iter + expNumber;
-				}
-			}
-		}
 		answer.exponent = exponent;
 		answer.mantissa = mantissa;
+		if (digitCount > 19) [[unlikely]] {
+			truncateMantissa(answer, startDigits, end, digitCount, expNumber);
+		}
 		return answer;
 	}
 

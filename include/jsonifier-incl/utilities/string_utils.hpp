@@ -87,7 +87,7 @@ namespace jsonifier::internal {
 		if (static_cast<int64_t>(lengthNew) > 0) {
 			const auto endIter{ string1 + lengthNew };
 			while (string1 < endIter) {
-				auto* newIter = char_comparison<'"', base_t<decltype(*string1)>>::memchar(string1, lengthNew);
+				auto* newIter = memchar<'"', base_t<decltype(*string1)>>::impl(string1, lengthNew);
 				if (newIter) {
 					string1	  = newIter;
 					lengthNew = static_cast<uint64_t>(endIter - string1);
@@ -244,7 +244,7 @@ namespace jsonifier::internal {
 
 	consteval array<array<char, 8ULL>, 256ULL> genEscapeTable() noexcept {
 		array<array<char, 8ULL>, 256ULL> returnValues{};
-		static constexpr char hex[]{ "0123456789ABCDEF" };
+		constexpr char hex[]{ "0123456789ABCDEF" };
 		for (uint64_t x{ 0 }; x < 32ULL; ++x) {
 			returnValues[x] = { { '\\', 'u', '0', '0', hex[x >> 4], hex[x & 0xF], '\0', 6 } };
 		}
@@ -277,9 +277,9 @@ namespace jsonifier::internal {
 				static constexpr integer_type laneMask{ static_cast<integer_type>(std::numeric_limits<integer_type>::max() >> (sizeof(integer_type) * 8 - laneBitCount)) };
 
 				const auto stringEndNew{ string1End - bytesProcessed };
-				const simd_type simdValues01{ simd::gatherValue<simd_type, '"'>() };
-				const simd_type simdValues02{ simd::gatherValue<simd_type, '\\'>() };
-				const simd_type simdValues03{ simd::gatherValue<simd_type, 0x20>() };
+				const simd_type simdValues01{ simd::setValues<simd_type, '"'>() };
+				const simd_type simdValues02{ simd::setValues<simd_type, '\\'>() };
+				const simd_type simdValues03{ simd::setValues<simd_type, 0x20>() };
 				while (string1Start <= stringEndNew) {
 					const simd_type simdValue{ simd::gatherValuesU<simd_type>(string1Start) };
 					const integer_type escapeMask{ escapeBits<integer_type>(simdValue, simdValues01, simdValues02, simdValues03) };
@@ -325,9 +325,9 @@ namespace jsonifier::internal {
 			using simd_type		  = typename simd_list_local::type::type;
 			static constexpr uint64_t bitsPerByte{ sizeof(integer_type) * 8 / 16 };
 			const simd_type simdValue{ simd::gatherValuesU<simd_type>(string1End - 16) };
-			const simd_type simdValues01{ simd::gatherValue<simd_type, '"'>() };
-			const simd_type simdValues02{ simd::gatherValue<simd_type, '\\'>() };
-			const simd_type simdValues03{ simd::gatherValue<simd_type, 0x20>() };
+			const simd_type simdValues01{ simd::setValues<simd_type, '"'>() };
+			const simd_type simdValues02{ simd::setValues<simd_type, '\\'>() };
+			const simd_type simdValues03{ simd::setValues<simd_type, 0x20>() };
 			const integer_type escapeMask{ static_cast<integer_type>(
 				escapeBits<integer_type>(simdValue, simdValues01, simdValues02, simdValues03) >> (bitsPerByte * (16 - remaining))) };
 			if (escapeMask == 0) [[likely]] {
@@ -338,7 +338,7 @@ namespace jsonifier::internal {
 			return escapeLane<bitsPerByte>(string1Start, string1End, string2, escapeMask);
 		}
 
-		template<uint64_t bitsPerByte, typename basic_iterator01, typename basic_iterator02, typename integer_type> JSONIFIER_NOINLINE static basic_iterator02 escapeLane(
+		template<uint64_t bitsPerByte, typename basic_iterator01, typename basic_iterator02, typename integer_type> JSONIFIER_INLINE static basic_iterator02 escapeLane(
 			basic_iterator01& string1Start, const basic_iterator01 laneEnd, basic_iterator02 string2, integer_type escapeMask) noexcept {
 			while (escapeMask != 0) {
 				const uint64_t runLength{ simd::postCmpTzcntUnsafe(escapeMask) };
@@ -346,7 +346,7 @@ namespace jsonifier::internal {
 				string2 += runLength;
 				string1Start += runLength;
 				const auto& entry{ escapeTable[static_cast<uint8_t>(*string1Start)] };
-				pow2MemcpyWrapper<8>(string2, entry.data());
+				pow2_memcpy::impl<8>(string2, entry.data());
 				string2 += static_cast<uint8_t>(entry[7]);
 				++string1Start;
 				escapeMask = static_cast<integer_type>(static_cast<integer_type>(escapeMask >> (bitsPerByte * runLength)) >> bitsPerByte);
@@ -370,7 +370,7 @@ namespace jsonifier::internal {
 				const uint8_t nextChar{ static_cast<uint8_t>(*string1Start) };
 				const auto& entry{ escapeTable[nextChar] };
 				if (const uint8_t escapeSize = static_cast<uint8_t>(entry[7]); escapeSize) {
-					pow2MemcpyWrapper<8>(string2, entry.data());
+					pow2_memcpy::impl<8>(string2, entry.data());
 					string2 += escapeSize;
 				} else {
 					*string2 = nextChar;
@@ -384,8 +384,8 @@ namespace jsonifier::internal {
 		JSONIFIER_INLINE static basic_iterator02 swarFinish(basic_iterator01& string1Start, const basic_iterator01 string1End, basic_iterator02 string2) noexcept {
 			while (string1End - string1Start >= 8) {
 				uint64_t word;
-				pow2MemcpyWrapper<8>(&word, string1Start);
-				pow2MemcpyWrapper<8>(string2, &word);
+				pow2_memcpy::impl<8>(&word, string1Start);
+				pow2_memcpy::impl<8>(string2, &word);
 				if constexpr (std::endian::native == std::endian::big) {
 					word = std::byteswap(word);
 				}
@@ -399,7 +399,7 @@ namespace jsonifier::internal {
 				string1Start += offset;
 				string2 += offset;
 				const auto& entry{ escapeTable[static_cast<uint8_t>(*string1Start)] };
-				pow2MemcpyWrapper<8>(string2, entry.data());
+				pow2_memcpy::impl<8>(string2, entry.data());
 				string2 += static_cast<uint8_t>(entry[7]);
 				++string1Start;
 			}
@@ -409,12 +409,12 @@ namespace jsonifier::internal {
 			}
 			if constexpr (std::endian::native == std::endian::little) {
 				uint64_t word;
-				pow2MemcpyWrapper<8>(&word, string1End - 8);
+				pow2_memcpy::impl<8>(&word, string1End - 8);
 				const uint64_t shift{ (8 - remaining) * 8 };
 				word >>= shift;
 				const uint64_t flags{ flagMask(word) & (~uint64_t{ 0 } >> shift) };
 				if (!flags) {
-					pow2MemcpyWrapper<8>(string2, &word);
+					pow2_memcpy::impl<8>(string2, &word);
 					string1Start = string1End;
 					return string2 + remaining;
 				}
@@ -429,9 +429,9 @@ namespace jsonifier::internal {
 			using simd_type		  = typename simd_list_local::type::type;
 			static constexpr uint64_t bitsPerByte{ sizeof(integer_type) * 8 / 16 };
 			const simd_type simdValue{ loadPageSafe16<simd_type>(&*string1Start) };
-			const simd_type simdValues01{ simd::gatherValue<simd_type, '"'>() };
-			const simd_type simdValues02{ simd::gatherValue<simd_type, '\\'>() };
-			const simd_type simdValues03{ simd::gatherValue<simd_type, 0x20>() };
+			const simd_type simdValues01{ simd::setValues<simd_type, '"'>() };
+			const simd_type simdValues02{ simd::setValues<simd_type, '\\'>() };
+			const simd_type simdValues03{ simd::setValues<simd_type, 0x20>() };
 			const integer_type lengthMask{ static_cast<integer_type>((uint64_t{ 1 } << (bitsPerByte * length)) - 1) };
 			const integer_type escapeMask{ static_cast<integer_type>(escapeBits<integer_type>(simdValue, simdValues01, simdValues02, simdValues03) & lengthMask) };
 			if (escapeMask == 0) [[likely]] {
@@ -448,9 +448,9 @@ namespace jsonifier::internal {
 			using integer_type	  = typename simd_list_local::integer_type;
 			using simd_type		  = typename simd_list_local::type::type;
 			static constexpr uint64_t bytesProcessed{ simd_list_local::bytesProcessed };
-			const simd_type simdValues01{ simd::gatherValue<simd_type, '"'>() };
-			const simd_type simdValues02{ simd::gatherValue<simd_type, '\\'>() };
-			const simd_type simdValues03{ simd::gatherValue<simd_type, 0x20>() };
+			const simd_type simdValues01{ simd::setValues<simd_type, '"'>() };
+			const simd_type simdValues02{ simd::setValues<simd_type, '\\'>() };
+			const simd_type simdValues03{ simd::setValues<simd_type, 0x20>() };
 			const simd_type head{ simd::gatherValuesU<simd_type>(string1Start) };
 			const simd_type tail{ simd::gatherValuesU<simd_type>(string1Start + (length - bytesProcessed)) };
 			const integer_type escapeMask{ static_cast<integer_type>(
@@ -468,30 +468,30 @@ namespace jsonifier::internal {
 			if (length >= 4) {
 				uint32_t lo;
 				uint32_t hi;
-				pow2MemcpyWrapper<4>(&lo, string1Start);
-				pow2MemcpyWrapper<4>(&hi, string1Start + length - 4);
+				pow2_memcpy::impl<4>(&lo, string1Start);
+				pow2_memcpy::impl<4>(&hi, string1Start + length - 4);
 				uint64_t word{ static_cast<uint64_t>(lo) | (static_cast<uint64_t>(hi) << 32) };
 				if constexpr (std::endian::native == std::endian::big) {
 					word = std::byteswap(word);
 				}
 				if (!flagMask(word)) {
-					pow2MemcpyWrapper<4>(string2, &lo);
-					pow2MemcpyWrapper<4>(string2 + length - 4, &hi);
+					pow2_memcpy::impl<4>(string2, &lo);
+					pow2_memcpy::impl<4>(string2 + length - 4, &hi);
 					string1Start += length;
 					return string2 + length;
 				}
 			} else if (length >= 2) {
 				uint16_t lo;
 				uint16_t hi;
-				pow2MemcpyWrapper<2>(&lo, string1Start);
-				pow2MemcpyWrapper<2>(&hi, string1Start + length - 2);
+				pow2_memcpy::impl<2>(&lo, string1Start);
+				pow2_memcpy::impl<2>(&hi, string1Start + length - 2);
 				uint64_t word{ static_cast<uint64_t>(lo) | (static_cast<uint64_t>(hi) << 16) | 0x8080808000000000ULL };
 				if constexpr (std::endian::native == std::endian::big) {
 					word = std::byteswap(word);
 				}
 				if (!flagMask(word)) {
-					pow2MemcpyWrapper<2>(string2, &lo);
-					pow2MemcpyWrapper<2>(string2 + length - 2, &hi);
+					pow2_memcpy::impl<2>(string2, &lo);
+					pow2_memcpy::impl<2>(string2 + length - 2, &hi);
 					string1Start += length;
 					return string2 + length;
 				}
@@ -517,7 +517,7 @@ namespace jsonifier::internal {
 			const unaligned_uint64* sourceNew{ static_cast<const unaligned_uint64*>(source) };
 			const uint64_t values[2]{ sourceNew[0], sourceNew[1] };
 			simd_type result;
-			pow2MemcpyWrapper<16>(&result, values);
+			pow2_memcpy::impl<16>(&result, values);
 			return result;
 		}
 #else
@@ -531,7 +531,7 @@ namespace jsonifier::internal {
 			const auto stringEnd{ stringStart + length };
 			while (stringEnd - stringStart >= 8) {
 				uint64_t word;
-				pow2MemcpyWrapper<8>(&word, stringStart);
+				pow2_memcpy::impl<8>(&word, stringStart);
 				if (!flagMask(word)) {
 					requiredSize += 8;
 				} else {
@@ -588,11 +588,11 @@ namespace jsonifier::internal {
 		JSONIFIER_INLINE static void copyUpTo16(basic_iterator02 destination, basic_iterator01 source, uint64_t length) noexcept {
 			using value_type = remove_cvref_t<decltype(*destination)>;
 			if (length >= 8) {
-				pow2MemcpyWrapper<8>(destination, source);
-				pow2MemcpyWrapper<8>(destination + length - 8, source + length - 8);
+				pow2_memcpy::impl<8>(destination, source);
+				pow2_memcpy::impl<8>(destination + length - 8, source + length - 8);
 			} else if (length >= 4) {
-				pow2MemcpyWrapper<4>(destination, source);
-				pow2MemcpyWrapper<4>(destination + length - 4, source + length - 4);
+				pow2_memcpy::impl<4>(destination, source);
+				pow2_memcpy::impl<4>(destination + length - 4, source + length - 4);
 			} else if (length > 0) {
 				destination[0]			 = static_cast<value_type>(source[0]);
 				destination[length >> 1] = static_cast<value_type>(source[length >> 1]);
@@ -637,7 +637,7 @@ namespace jsonifier::internal {
 		static_assert(stringNew.size() == 4, "Sorry, but please only use a string with a length of 4 in this function!");
 		static constexpr auto stringInt{ getStringAsInt<string>() };
 		integer_type sourceVal;
-		pow2MemcpyWrapper<string.size()>(&sourceVal, src);
+		pow2_memcpy::impl<string.size()>(&sourceVal, src);
 		return !static_cast<bool>(sourceVal ^ stringInt);
 	}
 

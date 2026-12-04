@@ -147,7 +147,7 @@ namespace jsonifier::internal {
 					case static_cast<uint64_t>(colon): {
 						static constexpr char valuesNew[3]{ ':', options.indentChar };
 						static constexpr uint16_t colonIndentChar{ pack_values<string_literal{ valuesNew }>::value };
-						pow2MemcpyWrapper<2>(&outBuffer[status.index], &colonIndentChar);
+						pow2_memcpy::impl<2>(&outBuffer[status.index], &colonIndentChar);
 						status.index += 2;
 						++iter;
 						break;
@@ -194,7 +194,7 @@ namespace jsonifier::internal {
 					}
 					case static_cast<uint64_t>(null): {
 						static constexpr uint32_t nullV{ pack_values<string_literal{ "null" }>::value };
-						pow2MemcpyWrapper<4>(&outBuffer[status.index], &nullV);
+						pow2_memcpy::impl<4>(&outBuffer[status.index], &nullV);
 						status.index += 4;
 						++iter;
 						break;
@@ -202,12 +202,12 @@ namespace jsonifier::internal {
 					case static_cast<uint64_t>(boolean): {
 						if (stringRootIter[*iter] == uint_c_v<'f'>) {
 							static constexpr uint64_t falseV{ pack_values<string_literal{ "false" }>::value };
-							pow2MemcpyWrapper<8>(&outBuffer[status.index], &falseV);
+							pow2_memcpy::impl<8>(&outBuffer[status.index], &falseV);
 							status.index += 5;
 							++iter;
 						} else {
 							static constexpr uint32_t trueV{ pack_values<string_literal{ "true" }>::value };
-							pow2MemcpyWrapper<4>(&outBuffer[status.index], &trueV);
+							pow2_memcpy::impl<4>(&outBuffer[status.index], &trueV);
 							status.index += 4;
 							++iter;
 						}

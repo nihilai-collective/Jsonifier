@@ -204,7 +204,7 @@ namespace jsonifier::generic {
 						return value{ parse_statuses::no_such_field };
 					}
 					const uint32_t keyOffset{ static_cast<uint32_t>(cursor - state->tape) };
-					internal::pow2MemcpyWrapper<sizeof(uint32_t)>(trailBytes + trailCount * sizeof(uint32_t), &keyOffset);
+					internal::pow2_memcpy::impl<sizeof(uint32_t)>(trailBytes + trailCount * sizeof(uint32_t), &keyOffset);
 					++trailCount;
 					if (state->template keyMatches<minified>(cursor, key)) {
 						return trailHit(cursor, resumePoint, resumed);
@@ -406,6 +406,10 @@ namespace jsonifier::generic {
 		}
 
 		JSONIFIER_NOINLINE value escapeAwareRetryOutline(string_view key, internal::read_structural_index_ptr restorePoint) noexcept {
+			if (!escapeFree && restorePoint < doc->tapeEnd && doc->template charAt<internal::uint_c_v<'}'>>(restorePoint)) {
+				internal::read_buffer_ptr spanStart{ doc->root + *open };
+				escapeFree = !internal::memchar<'\\', uint8_t>::impl(spanStart, static_cast<uint64_t>(doc->root + *restorePoint - spanStart));
+			}
 			return escapeAwareRetry(key, restorePoint);
 		}
 
@@ -421,7 +425,7 @@ namespace jsonifier::generic {
 
 		JSONIFIER_INLINE uint32_t trailEntry(uint32_t index) const noexcept {
 			uint32_t keyOffset;
-			internal::pow2MemcpyWrapper<sizeof(uint32_t)>(&keyOffset, trailBytes + index * sizeof(uint32_t));
+			internal::pow2_memcpy::impl<sizeof(uint32_t)>(&keyOffset, trailBytes + index * sizeof(uint32_t));
 			return keyOffset;
 		}
 

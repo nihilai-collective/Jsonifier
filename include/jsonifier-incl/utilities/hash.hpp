@@ -148,7 +148,7 @@ namespace jsonifier::internal {
 			{
 				uint64_t chunk64{};
 				while (length >= 8) {
-					pow2MemcpyWrapper<8>(&chunk64, value);
+					pow2_memcpy::impl<8>(&chunk64, value);
 					seed64 ^= chunk64 * 0x9E3779B185EBCA87ull;
 					value += 8;
 					length -= 8;
@@ -157,7 +157,7 @@ namespace jsonifier::internal {
 
 			if (length >= 4) {
 				uint32_t chunk32{};
-				pow2MemcpyWrapper<4>(&chunk32, value);
+				pow2_memcpy::impl<4>(&chunk32, value);
 				seed64 ^= static_cast<uint64_t>(chunk32 * 0x9E3779B185EBCA87ull);
 				value += 4;
 				length -= 4;
@@ -165,7 +165,7 @@ namespace jsonifier::internal {
 
 			if (length >= 2) {
 				uint16_t chunk16{};
-				pow2MemcpyWrapper<2>(&chunk16, value);
+				pow2_memcpy::impl<2>(&chunk16, value);
 				seed64 ^= static_cast<uint64_t>(chunk16 * 0x9E3779B185EBCA87ull);
 				value += 2;
 				length -= 2;

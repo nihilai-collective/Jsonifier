@@ -431,7 +431,7 @@ namespace jsonifier::internal {
 			static constexpr uint64_t sizeToCopy{ sizeof(uint64_t) };
 			static constexpr uint64_t offset{ index * sizeof(uint64_t) };
 			if (static_cast<int64_t>(remainingLength) > 0) {
-				pow2MemcpyWrapper<sizeToCopy>(bufferPtr + offset, ptr);
+				pow2_memcpy::impl<sizeToCopy>(bufferPtr + offset, ptr);
 				remainingLength -= sizeToCopy;
 				return true;
 			} else {
@@ -466,7 +466,7 @@ namespace jsonifier::internal {
 			bufferPtr += advance;
 			const uint64_t remaining{ totalIndent - capped };
 			if (remaining) [[unlikely]] {
-				std::memset(bufferPtr, indentChar, remaining);
+				jsonifierMemset<static_cast<std::byte>(indentChar)>(bufferPtr, remaining);
 				bufferPtr += remaining;
 			}
 		}
@@ -520,7 +520,7 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE static void blit(write_buffer_ptr& bufferPtr) noexcept {
 			if constexpr (isScalar) {
-				pow2MemcpyWrapper<lengthToCopy>(bufferPtr, &value);
+				pow2_memcpy::impl<lengthToCopy>(bufferPtr, &value);
 			} else {
 				jsonifierMemcpy(bufferPtr, value.data(), lengthToCopy);
 			}
@@ -620,7 +620,7 @@ namespace jsonifier::internal {
 				*bufferPtr = '}';
 				++bufferPtr;
 			} else {
-				pow2MemcpyWrapper<emptyObject.lengthToCopy>(bufferPtr, &emptyObject.value);
+				pow2_memcpy::impl<emptyObject.lengthToCopy>(bufferPtr, &emptyObject.value);
 				bufferPtr += emptyObject.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -648,7 +648,7 @@ namespace jsonifier::internal {
 				++bufferPtr;
 			}
 			if constexpr (options.prettify) {
-				pow2MemcpyWrapper<colonSpace.lengthToCopy>(bufferPtr, &colonSpace.value);
+				pow2_memcpy::impl<colonSpace.lengthToCopy>(bufferPtr, &colonSpace.value);
 				bufferPtr += colonSpace.lengthToAdvance;
 			} else {
 				*bufferPtr = ':';
@@ -688,10 +688,181 @@ namespace jsonifier::internal {
 				*bufferPtr = '}';
 				++bufferPtr;
 			} else {
-				pow2MemcpyWrapper<emptyObject.lengthToCopy>(bufferPtr, &emptyObject.value);
+				pow2_memcpy::impl<emptyObject.lengthToCopy>(bufferPtr, &emptyObject.value);
 				bufferPtr += emptyObject.lengthToAdvance;
 			}
 			return bufferPtr;
+		}
+	};
+
+	template<typename value_type, serialize_options options> struct array_value_writer {
+		template<typename value_type_new>
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr bufferPtr, value_type_new&& value, uint64_t indent) noexcept {
+			return serialize<options>::impl(std::forward<value_type_new>(value), bufferPtr, indent);
+		}
+	};
+
+#if JSONIFIER_COMPILER_CLANG
+	#pragma clang diagnostic push
+	#pragma clang diagnostic ignored "-Wfloat-equal"
+#elif JSONIFIER_COMPILER_GCC
+	#pragma GCC diagnostic push
+	#pragma GCC diagnostic ignored "-Wfloat-equal"
+#endif
+	template<float_types value_type, serialize_options options> struct array_value_writer<value_type, options> {
+		static constexpr uint64_t maxDecimals{ 9 };
+		static constexpr double minFixedValue{ 1e-4 };
+		static constexpr double maxWholeValue{ 1e15 };
+		static constexpr double maxScaledValue{ 1125899906842624.0 };
+		static constexpr double disabledLimit{ -1.0 };
+		static constexpr double scales[maxDecimals + 1]{ 1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9 };
+		static constexpr uint64_t powers[maxDecimals + 1]{ 1ull, 10ull, 100ull, 1000ull, 10000ull, 100000ull, 1000000ull, 10000000ull, 100000000ull, 1000000000ull };
+
+		double limit{ maxWholeValue };
+		double scale{ 1.0 };
+		uint64_t power{ 1 };
+		bool profiled{};
+
+		JSONIFIER_INLINE static bool inFixedRange(const double magnitude, const double limitNew) noexcept {
+			return magnitude < limitNew && (magnitude >= minFixedValue || magnitude == 0.0);
+		}
+
+		JSONIFIER_INLINE static bool exactWhole(const double magnitude, const double limitNew, uint64_t& scaled) noexcept {
+			if (!inFixedRange(magnitude, limitNew)) {
+				return false;
+			}
+			scaled = static_cast<uint64_t>(magnitude);
+			return static_cast<double>(scaled) == magnitude;
+		}
+
+		JSONIFIER_INLINE static bool exactAt(const double magnitude, const double scaleNew, const double limitNew, uint64_t& scaled) noexcept {
+			if (!inFixedRange(magnitude, limitNew)) {
+				return false;
+			}
+			scaled = static_cast<uint64_t>(magnitude * scaleNew + 0.5);
+			return static_cast<double>(scaled) / scaleNew == magnitude;
+		}
+
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeExact(write_buffer_ptr bufferPtr, const double value, const double magnitude, const uint64_t scaled,
+			const uint64_t powerNew) noexcept {
+			const uint64_t whole{ static_cast<uint64_t>(magnitude) };
+			const uint64_t fraction{ scaled - whole * powerNew };
+			*bufferPtr = '-';
+			bufferPtr += std::bit_cast<uint64_t>(value) >> 63;
+			bufferPtr = to_chars<uint64_t>::impl(bufferPtr, whole);
+			if (fraction == 0) {
+				bufferPtr[0] = '.';
+				bufferPtr[1] = '0';
+				return bufferPtr + 2;
+			}
+			write_buffer_ptr point{ bufferPtr };
+			bufferPtr = to_chars<uint64_t>::impl(bufferPtr, fraction + powerNew);
+			*point	  = '.';
+			return bufferPtr;
+		}
+
+		JSONIFIER_INLINE static bool writable(const double magnitude, const uint64_t scaled, const uint64_t powerNew) noexcept {
+			const uint64_t fraction{ scaled - static_cast<uint64_t>(magnitude) * powerNew };
+			return fraction == 0 || fraction % 10 != 0;
+		}
+
+		JSONIFIER_INLINE unrestrict_t<write_buffer_ptr> profile(write_buffer_ptr bufferPtr, const value_type original, const double value, const double magnitude) noexcept {
+			profiled = true;
+			uint64_t scaled{};
+			if (!exactAt(magnitude, scales[maxDecimals], maxScaledValue / scales[maxDecimals], scaled)) {
+				limit = disabledLimit;
+				return to_chars<value_type>::impl(bufferPtr, original);
+			}
+			uint64_t fraction{ scaled - static_cast<uint64_t>(magnitude) * powers[maxDecimals] };
+			uint64_t decimals{ maxDecimals };
+			while (fraction != 0 && fraction % 10 == 0) {
+				fraction /= 10;
+				scaled /= 10;
+				--decimals;
+			}
+			scale = scales[decimals];
+			limit = maxScaledValue / scale;
+			power = powers[decimals];
+			return writeExact(bufferPtr, value, magnitude, scaled, power);
+		}
+
+		JSONIFIER_INLINE unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr bufferPtr, const value_type original, uint64_t) noexcept {
+			const double value{ static_cast<double>(original) };
+			if constexpr (sizeof(value_type) > sizeof(double)) {
+				if (static_cast<value_type>(value) != original) {
+					return to_chars<value_type>::impl(bufferPtr, original);
+				}
+			}
+			const double magnitude{ value < 0.0 ? -value : value };
+			uint64_t scaled{};
+			if (power == 1) {
+				if (exactWhole(magnitude, limit, scaled)) [[likely]] {
+					return writeExact(bufferPtr, value, magnitude, scaled, 1);
+				}
+			} else if (exactAt(magnitude, scale, limit, scaled) && writable(magnitude, scaled, power)) [[likely]] {
+				return writeExact(bufferPtr, value, magnitude, scaled, power);
+			}
+			if (!profiled) {
+				return profile(bufferPtr, original, value, magnitude);
+			}
+			return to_chars<value_type>::impl(bufferPtr, original);
+		}
+	};
+#if JSONIFIER_COMPILER_CLANG
+	#pragma clang diagnostic pop
+#elif JSONIFIER_COMPILER_GCC
+	#pragma GCC diagnostic pop
+#endif
+
+	template<integer_types value_type, serialize_options options> struct array_value_writer<value_type, options> {
+		using unsigned_type = std::make_unsigned_t<value_type>;
+
+		static constexpr uint64_t widthLimits[4]{ 100ull, 10000ull, 100000000ull, ~0ull };
+
+		uint64_t limit{ widthLimits[0] };
+		uint32_t widthClass{ 0 };
+		bool profiled{ false };
+
+		JSONIFIER_INLINE unrestrict_t<write_buffer_ptr> writeClass(write_buffer_ptr bufferPtr, const bool negative, const uint64_t magnitude) const noexcept {
+			*bufferPtr = '-';
+			bufferPtr += static_cast<uint64_t>(negative);
+			switch (widthClass) {
+				case 0: {
+					return digit_writer::writeOneOrTwo(bufferPtr, static_cast<uint32_t>(magnitude));
+				}
+				case 1: {
+					return digit_writer::writeOneToFour(bufferPtr, static_cast<uint32_t>(magnitude));
+				}
+				case 2: {
+					return digit_writer::writeBelow1e8(bufferPtr, static_cast<uint32_t>(magnitude));
+				}
+				default: {
+					return to_chars<uint64_t>::impl(bufferPtr, magnitude);
+				}
+			}
+		}
+
+		JSONIFIER_INLINE unrestrict_t<write_buffer_ptr> profile(write_buffer_ptr bufferPtr, const bool negative, const uint64_t magnitude) noexcept {
+			profiled   = true;
+			widthClass = magnitude < widthLimits[1] ? 1U : magnitude < widthLimits[2] ? 2U : 3U;
+			limit	   = widthLimits[widthClass];
+			return writeClass(bufferPtr, negative, magnitude);
+		}
+
+		JSONIFIER_INLINE unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr bufferPtr, const value_type value, uint64_t) noexcept {
+			bool negative{ false };
+			uint64_t magnitude{ static_cast<unsigned_type>(value) };
+			if constexpr (std::is_signed_v<value_type>) {
+				negative  = value < 0;
+				magnitude = negative ? static_cast<uint64_t>(unsigned_type{ 0 } - static_cast<unsigned_type>(value)) : magnitude;
+			}
+			if (magnitude < limit) [[likely]] {
+				return writeClass(bufferPtr, negative, magnitude);
+			}
+			if (!profiled) {
+				return profile(bufferPtr, negative, magnitude);
+			}
+			return serialize<options>::impl(value, bufferPtr, 0);
 		}
 	};
 
@@ -701,6 +872,22 @@ namespace jsonifier::internal {
 		using close_indent = indent_table<"\n", options.indentChar, options.indentSize>;
 
 		static constexpr char_blitter<"[]"> emptyArray{};
+		static constexpr uint64_t predictorMinSize{ 8 };
+
+		template<typename writer_type, typename iterator_type> JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeElements(writer_type& writer, iterator_type iter,
+			write_buffer_ptr bufferPtr, const uint64_t newSize, const uint64_t innerIndent) noexcept {
+			bufferPtr = writer.impl(bufferPtr, iter[0], innerIndent);
+			for (uint64_t index{ 1 }; index != newSize; ++index) {
+				if constexpr (options.prettify) {
+					comma_indent::blitWithOverflow(bufferPtr, innerIndent);
+				} else {
+					*bufferPtr = ',';
+					++bufferPtr;
+				}
+				bufferPtr = writer.impl(bufferPtr, iter[static_cast<int64_t>(index)], innerIndent);
+			}
+			return bufferPtr;
+		}
 
 		template<typename value_type_new>
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(value_type_new&& __restrict value, write_buffer_ptr bufferPtr, uint64_t indent) noexcept {
@@ -715,24 +902,26 @@ namespace jsonifier::internal {
 				}
 
 				auto iter{ getBeginIterVec(value) };
-				bufferPtr = serialize<options>::impl(iter[0], bufferPtr, innerIndent);
-				for (uint64_t index{ 1 }; index != newSize; ++index) {
-					if constexpr (options.prettify) {
-						comma_indent::blitWithOverflow(bufferPtr, innerIndent);
+				using element_type = remove_cvref_t<decltype(iter[0])>;
+				if constexpr (number_types<element_type>) {
+					if (newSize >= predictorMinSize) {
+						array_value_writer<element_type, options> writer{};
+						bufferPtr = writeElements(writer, iter, bufferPtr, newSize, innerIndent);
 					} else {
-						*bufferPtr = ',';
-						++bufferPtr;
+						array_value_writer<void, options> writer{};
+						bufferPtr = writeElements(writer, iter, bufferPtr, newSize, innerIndent);
 					}
-					bufferPtr = serialize<options>::impl(iter[static_cast<int64_t>(index)], bufferPtr, innerIndent);
+				} else {
+					array_value_writer<void, options> writer{};
+					bufferPtr = writeElements(writer, iter, bufferPtr, newSize, innerIndent);
 				}
-
 				if constexpr (options.prettify) {
 					close_indent::blitWithOverflow(bufferPtr, indent);
 				}
 				*bufferPtr = ']';
 				++bufferPtr;
 			} else {
-				pow2MemcpyWrapper<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
+				pow2_memcpy::impl<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
 				bufferPtr += emptyArray.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -778,7 +967,7 @@ namespace jsonifier::internal {
 				*bufferPtr = ']';
 				++bufferPtr;
 			} else {
-				pow2MemcpyWrapper<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
+				pow2_memcpy::impl<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
 				bufferPtr += emptyArray.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -816,7 +1005,7 @@ namespace jsonifier::internal {
 				*bufferPtr = ']';
 				++bufferPtr;
 			} else {
-				pow2MemcpyWrapper<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
+				pow2_memcpy::impl<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
 				bufferPtr += emptyArray.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -867,7 +1056,7 @@ namespace jsonifier::internal {
 				*bufferPtr = ']';
 				++bufferPtr;
 			} else {
-				pow2MemcpyWrapper<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
+				pow2_memcpy::impl<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
 				bufferPtr += emptyArray.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -887,7 +1076,7 @@ namespace jsonifier::internal {
 				*bufferPtr = '"';
 				++bufferPtr;
 			} else {
-				pow2MemcpyWrapper<emptyString.lengthToCopy>(bufferPtr, &emptyString.value);
+				pow2_memcpy::impl<emptyString.lengthToCopy>(bufferPtr, &emptyString.value);
 				bufferPtr += emptyString.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -902,13 +1091,13 @@ namespace jsonifier::internal {
 			++bufferPtr;
 			if constexpr (sizeof(char_type) == 1) {
 				const char_escape_entry& entry{ charEscapeEntries[static_cast<uint8_t>(value)] };
-				pow2MemcpyWrapper<8>(bufferPtr, entry.values);
+				pow2_memcpy::impl<8>(bufferPtr, entry.values);
 				bufferPtr += entry.size;
 			} else {
 				const uint32_t codePoint{ static_cast<uint32_t>(static_cast<std::make_unsigned_t<char_type>>(value)) };
 				if (codePoint < 0x80) {
 					const char_escape_entry& entry{ charEscapeEntries[codePoint] };
-					pow2MemcpyWrapper<8>(bufferPtr, entry.values);
+					pow2_memcpy::impl<8>(bufferPtr, entry.values);
 					bufferPtr += entry.size;
 				} else if (codePoint < 0x800) {
 					bufferPtr[0] = static_cast<uint8_t>(0xC0 | (codePoint >> 6));
@@ -982,14 +1171,14 @@ namespace jsonifier::internal {
 #if JSONIFIER_COMPILER_GCC
 			static constexpr uint64_t trueState{ falseVInt - trueVInt };
 			if (static_cast<bool>(value)) {
-				pow2MemcpyWrapper<8>(bufferPtr, &trueState);
+				pow2_memcpy::impl<8>(bufferPtr, &trueState);
 				return bufferPtr + 4;
 			}
-			pow2MemcpyWrapper<8>(bufferPtr, &falseVInt);
+			pow2_memcpy::impl<8>(bufferPtr, &falseVInt);
 			return bufferPtr + 5;
 #else
 			const uint64_t state{ falseVInt - (value * trueVInt) };
-			pow2MemcpyWrapper<8>(bufferPtr, &state);
+			pow2_memcpy::impl<8>(bufferPtr, &state);
 			return bufferPtr + (5 - value);
 #endif
 		}
@@ -1002,7 +1191,7 @@ namespace jsonifier::internal {
 				return serialize<options>::impl(*value, bufferPtr, indent);
 			} else {
 				static constexpr char_blitter<"null"> nullV{};
-				pow2MemcpyWrapper<nullV.lengthToCopy>(bufferPtr, &nullV.value);
+				pow2_memcpy::impl<nullV.lengthToCopy>(bufferPtr, &nullV.value);
 				return bufferPtr + nullV.lengthToAdvance;
 			}
 		}
@@ -1045,7 +1234,7 @@ namespace jsonifier::internal {
 				}
 				default: {
 					static constexpr char_blitter<"null"> nullV{};
-					pow2MemcpyWrapper<nullV.lengthToCopy>(bufferPtr, &nullV.value);
+					pow2_memcpy::impl<nullV.lengthToCopy>(bufferPtr, &nullV.value);
 					return bufferPtr + nullV.lengthToAdvance;
 				}
 			}
@@ -1055,7 +1244,7 @@ namespace jsonifier::internal {
 	template<skip_or_always_null_types value_type, serialize_options options> struct serialize_impl<value_type, options> {
 		template<typename value_type_new> JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(value_type_new&&, write_buffer_ptr bufferPtr, uint64_t) noexcept {
 			static constexpr char_blitter<"null"> nullV{};
-			pow2MemcpyWrapper<nullV.lengthToCopy>(bufferPtr, &nullV.value);
+			pow2_memcpy::impl<nullV.lengthToCopy>(bufferPtr, &nullV.value);
 			return bufferPtr + nullV.lengthToAdvance;
 		}
 	};

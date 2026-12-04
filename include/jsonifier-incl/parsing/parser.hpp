@@ -73,7 +73,7 @@ namespace jsonifier::internal {
 				return reportError<parse_statuses::invalid_bool_value>(rootIter, rootIter, endIter);
 			}
 			uint32_t comparison;
-			pow2MemcpyWrapper<4>(&comparison, rootIter);
+			pow2_memcpy::impl<4>(&comparison, rootIter);
 			if constexpr (std::endian::native == std::endian::big) {
 				comparison = std::byteswap(comparison);
 			}
@@ -149,18 +149,7 @@ namespace jsonifier::internal {
 			}
 			++rootIter;
 			if (close < rootIter || *close != uint_c_v<'"'>) [[unlikely]] {
-				for (auto* scan = rootIter; scan < endIter; ++scan) {
-					if (*scan == uint_c_v<'"'>) {
-						return reportError<parse_statuses::unfinished_input>(beginIter, scan, endIter);
-					}
-					if (static_cast<uint8_t>(*scan) < 0x20u) {
-						return reportError<parse_statuses::invalid_string_characters>(beginIter, scan, endIter);
-					}
-					if (*scan == uint_c_v<'\\'>) {
-						++scan;
-					}
-				}
-				return reportError<parse_statuses::unexpected_end_of_input>(beginIter, rootIter, endIter);
+				return reportUnterminatedString(beginIter, rootIter, endIter);
 			}
 			if (!assignExactString<cascade_page_safe_loader>(object, rootIter, close, endIter)) [[unlikely]] {
 				return reportError<parse_statuses::invalid_string_characters>(beginIter, rootIter, endIter);
@@ -222,6 +211,21 @@ namespace jsonifier::internal {
 		template<parse_statuses status> JSONIFIER_NOINLINE bool reportError(const auto* rootIter, const auto* errorIter, const auto* endIter) {
 			derivedRef.lastError = error::constructError<status_classes::parsing, status>(rootIter, errorIter, endIter);
 			return false;
+		}
+
+		JSONIFIER_NOINLINE bool reportUnterminatedString(const auto* beginIter, const auto* rootIter, const auto* endIter) {
+			for (auto* scan = rootIter; scan < endIter; ++scan) {
+				if (*scan == uint_c_v<'"'>) {
+					return reportError<parse_statuses::unfinished_input>(beginIter, scan, endIter);
+				}
+				if (static_cast<uint8_t>(*scan) < 0x20u) {
+					return reportError<parse_statuses::invalid_string_characters>(beginIter, scan, endIter);
+				}
+				if (*scan == uint_c_v<'\\'>) {
+					++scan;
+				}
+			}
+			return reportError<parse_statuses::unexpected_end_of_input>(beginIter, rootIter, endIter);
 		}
 
 		template<parse_options options, typename value_type> JSONIFIER_INLINE bool parseRootNumber(value_type& object, auto* rootIter, auto* valueIter, const auto* endIter) {

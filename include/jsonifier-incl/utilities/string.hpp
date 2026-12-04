@@ -154,7 +154,7 @@ namespace jsonifier {
 				reserve(sizeVal + newSize);
 			}
 
-			internal::memmoveWrapper(dataVal + posNew + newSize, dataVal + posNew, (sizeVal - posNew) * sizeof(value_type));
+			internal::jsonifierMemmove(dataVal + posNew + newSize, dataVal + posNew, (sizeVal - posNew) * sizeof(value_type));
 			std::copy(start.operator->(), start.operator->() + newSize, dataVal + posNew);
 			sizeVal += newSize;
 			allocator::construct(&dataVal[sizeVal], value_type{});
@@ -303,7 +303,7 @@ namespace jsonifier {
 				reserve((sizeVal + 1) * 2);
 			}
 			const auto newSize{ sizeVal - positionNew };
-			internal::memmoveWrapper(dataVal + positionNew + 1, dataVal + positionNew, newSize * sizeof(value_type));
+			internal::jsonifierMemmove(dataVal + positionNew + 1, dataVal + positionNew, newSize * sizeof(value_type));
 			allocator::construct(&dataVal[positionNew], toInsert);
 			++sizeVal;
 		}
@@ -471,23 +471,27 @@ namespace jsonifier {
 
 		JSONIFIER_INLINE void reserve(size_type capacityNew) {
 			if (capacityNew > capacityVal) [[likely]] {
-				pointer newPtr{ allocator::allocate(capacityNew + 1) };
-				try {
-					if (dataVal) [[likely]] {
-						if (sizeVal > 0) [[likely]] {
-							std::uninitialized_move(dataVal, dataVal + sizeVal, newPtr);
-						}
-						allocator::deallocate(dataVal, capacityVal + 1);
+				reserveOutline(capacityNew);
+			}
+		}
+
+		JSONIFIER_NOINLINE void reserveOutline(size_type capacityNew) {
+			pointer newPtr{ allocator::allocate(capacityNew + 1) };
+			try {
+				if (dataVal) [[likely]] {
+					if (sizeVal > 0) [[likely]] {
+						std::uninitialized_move(dataVal, dataVal + sizeVal, newPtr);
 					}
-					capacityVal = capacityNew;
-					dataVal		= newPtr;
-					if (dataVal) {
-						allocator::construct(&dataVal[sizeVal], value_type{});
-					}
-				} catch (...) {
-					allocator::deallocate(newPtr, capacityNew + 1);
-					throw;
+					allocator::deallocate(dataVal, capacityVal + 1);
 				}
+				capacityVal = capacityNew;
+				dataVal		= newPtr;
+				if (dataVal) {
+					allocator::construct(&dataVal[sizeVal], value_type{});
+				}
+			} catch (...) {
+				allocator::deallocate(newPtr, capacityNew + 1);
+				throw;
 			}
 		}
 

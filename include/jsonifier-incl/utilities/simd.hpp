@@ -52,7 +52,7 @@ namespace jsonifier::internal {
 		template<uint64_t offset> JSONIFIER_INLINE static void step(write_buffer_ptr dst, read_buffer_ptr src, uint64_t remaining, const jsonifier_simd_int_t lanes,
 			const jsonifier_simd_int_t spaces) noexcept {
 			const uint64_t lanesLeft{ remaining > offset ? std::min<uint64_t>(remaining - offset, simdBytesPerRegister) : 0 };
-			const jsonifier_simd_int_t keep{ simd::opCmpLtRaw(lanes, simd::gatherValue<jsonifier_simd_int_t>(static_cast<uint8_t>(lanesLeft))) };
+			const jsonifier_simd_int_t keep{ simd::opCmpLtRaw(lanes, simd::setValues<jsonifier_simd_int_t>(static_cast<uint8_t>(lanesLeft))) };
 			const jsonifier_simd_int_t data{ simd::gatherValuesU<jsonifier_simd_int_t>(src + offset) };
 			simd::storeU(simd::opXor(spaces, simd::opAnd(simd::opXor(data, spaces), keep)), dst + offset);
 		}
@@ -70,13 +70,13 @@ namespace jsonifier::internal {
 		static constexpr uint64_t pageSize{ 4096 };
 
 		template<uint64_t paddedBytes> JSONIFIER_INLINE static void buildInPlace(write_buffer_ptr dst, read_buffer_ptr src, uint64_t remaining) noexcept {
-			const jsonifier_simd_int_t spaces{ simd::gatherValue<jsonifier_simd_int_t, 0x20>() };
+			const jsonifier_simd_int_t spaces{ simd::setValues<jsonifier_simd_int_t, 0x20>() };
 			const jsonifier_simd_int_t lanes{ simd::gatherValues<jsonifier_simd_int_t>(+laneIndices) };
 			tail_block_steps<make_integer_sequence<(paddedBytes + simdBytesPerRegister - 1) / simdBytesPerRegister>>::impl(dst, src, remaining, lanes, spaces);
 		}
 
 		template<uint64_t paddedBytes> JSONIFIER_INLINE static void buildByCopy(write_buffer_ptr dst, read_buffer_ptr src, uint64_t remaining) noexcept {
-			std::memset(dst + remaining, static_cast<uint8_t>(0x20), paddedBytes - remaining);
+			jsonifierMemsetUpTo<static_cast<std::byte>(0x20), paddedBytes>(dst + remaining, paddedBytes - remaining);
 			jsonifierMemcpyUpTo<paddedBytes - 1>(dst, src, remaining);
 		}
 
@@ -236,9 +236,9 @@ namespace jsonifier::internal {
 			if constexpr (registerCount > 1) {
 				inVals.template set<1>(simd::gatherValuesU<simd_type>(blockPtr + registerBytes));
 			}
-			rope.template nextScalar<registerBytes, registerCount>(inVals, simd::gatherValue<simd_type, '\\'>(), simd::gatherValue<simd_type, '"'>());
+			rope.template nextScalar<registerBytes, registerCount>(inVals, simd::setValues<simd_type, '\\'>(), simd::setValues<simd_type, '"'>());
 			const uint64_t op = simd::scalar_op_collector<registerBytes, registerCount>::impl(inVals, simd::gatherValues<simd_type>(simd::opArray<registerBytes>.data()),
-				simd::gatherValue<simd_type, 0x20>());
+				simd::setValues<simd_type, 0x20>());
 			uint64_t whitespace{};
 			if constexpr (!minified) {
 				whitespace = simd::pod_ws_collector<registerBytes, registerCount>::impl(inVals, simd::gatherValues<simd_type>(simd::whitespaceArray<registerBytes>.data()));
@@ -329,10 +329,10 @@ namespace jsonifier::internal {
 			simd::rope_detector<rope_block>::prevScalar	   = 0;
 			simd::rope_detector<rope_block>::nextIsEscaped = 0;
 
-			const jsonifier_simd_int_t bsRegister{ simd::gatherValue<jsonifier_simd_int_t, '\\'>() };
-			const jsonifier_simd_int_t quoteRegister{ simd::gatherValue<jsonifier_simd_int_t, '"'>() };
+			const jsonifier_simd_int_t bsRegister{ simd::setValues<jsonifier_simd_int_t, '\\'>() };
+			const jsonifier_simd_int_t quoteRegister{ simd::setValues<jsonifier_simd_int_t, '"'>() };
 			const jsonifier_simd_int_t opTable{ simd::gatherValues<jsonifier_simd_int_t>(simd::opArray<simdBytesPerRegister>.data()) };
-			const jsonifier_simd_int_t spaceMask{ simd::gatherValue<jsonifier_simd_int_t, 0x20>() };
+			const jsonifier_simd_int_t spaceMask{ simd::setValues<jsonifier_simd_int_t, 0x20>() };
 
 			if constexpr (minified) {
 				resetImpl<minified>(bsRegister, quoteRegister, opTable, spaceMask);
@@ -681,10 +681,10 @@ namespace jsonifier::internal {
 
 			string_block_reader_locals::reset(rootIter, stringLength);
 
-			const jsonifier_simd_int_t bsRegister{ simd::gatherValue<jsonifier_simd_int_t, '\\'>() };
-			const jsonifier_simd_int_t quoteRegister{ simd::gatherValue<jsonifier_simd_int_t, '"'>() };
+			const jsonifier_simd_int_t bsRegister{ simd::setValues<jsonifier_simd_int_t, '\\'>() };
+			const jsonifier_simd_int_t quoteRegister{ simd::setValues<jsonifier_simd_int_t, '"'>() };
 			const jsonifier_simd_int_t opTable{ simd::gatherValues<jsonifier_simd_int_t>(simd::opArray<simdBytesPerRegister>.data()) };
-			const jsonifier_simd_int_t spaceMask{ simd::gatherValue<jsonifier_simd_int_t, 0x20>() };
+			const jsonifier_simd_int_t spaceMask{ simd::setValues<jsonifier_simd_int_t, 0x20>() };
 
 			if constexpr (minified) {
 				resetImpl<minified>(bsRegister, quoteRegister, opTable, spaceMask);

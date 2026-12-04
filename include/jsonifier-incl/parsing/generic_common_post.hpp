@@ -77,7 +77,7 @@ namespace jsonifier::generic {
 	}
 
 	template<bool minified> JSONIFIER_INLINE bool generic_value<minified>::unescapePointerToken(string_view& token, string& unescapedToken) noexcept {
-		if (!internal::char_comparison<'~', char>::memchar(token.data(), token.size())) {
+		if (!internal::memchar<'~', char>::impl(token.data(), token.size())) {
 			return true;
 		}
 		unescapedToken.clear();
@@ -197,7 +197,7 @@ namespace jsonifier::generic {
 				current = value{ parse_statuses::invalid_json_pointer };
 			} else {
 				++position;
-				const char* slash = internal::char_comparison<'/', char>::memchar(position, static_cast<uint64_t>(pointerEnd - position));
+				const char* slash = internal::memchar<'/', char>::impl(position, static_cast<uint64_t>(pointerEnd - position));
 				const char* tokenEnd{ slash ? slash : pointerEnd };
 				current	 = current.pointerStep(string_view{ position, static_cast<uint64_t>(tokenEnd - position) }, unescapedToken);
 				position = tokenEnd;
