@@ -406,10 +406,6 @@ namespace jsonifier::generic {
 		}
 
 		JSONIFIER_NOINLINE value escapeAwareRetryOutline(string_view key, internal::read_structural_index_ptr restorePoint) noexcept {
-			if (!escapeFree && restorePoint < doc->tapeEnd && doc->template charAt<internal::uint_c_v<'}'>>(restorePoint)) {
-				internal::read_buffer_ptr spanStart{ doc->root + *open };
-				escapeFree = !internal::memchar<'\\', uint8_t>::impl(spanStart, static_cast<uint64_t>(doc->root + *restorePoint - spanStart));
-			}
 			return escapeAwareRetry(key, restorePoint);
 		}
 

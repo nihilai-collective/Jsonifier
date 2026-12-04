@@ -9,7 +9,11 @@
 #include <jsonifier-incl/utilities/string_utils.hpp>
 
 #if !defined(JSONIFIER_CASCADE_OPEN_DESCENDING)
-	#define JSONIFIER_CASCADE_OPEN_DESCENDING 0
+	#if JSONIFIER_COMPILER_CLANG
+		#define JSONIFIER_CASCADE_OPEN_DESCENDING 0
+	#else
+		#define JSONIFIER_CASCADE_OPEN_DESCENDING 1
+	#endif
 #endif
 
 namespace jsonifier::internal {
