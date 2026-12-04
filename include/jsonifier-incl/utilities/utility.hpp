@@ -11,11 +11,7 @@
 
 namespace jsonifier::internal {
 
-	template<char valueNew> struct uint_c {
-		static constexpr uint8_t value{ static_cast<uint8_t>(valueNew) };
-	};
-
-	template<char valueNew> inline constexpr uint8_t uint_c_v{ uint_c<valueNew>::value };
+	template<char valueNew> inline constexpr uint8_t uint_c_v{ static_cast<uint8_t>(valueNew) };
 
 	template<typename value_type> using base_t = remove_cvref_t<value_type>;
 
@@ -251,7 +247,7 @@ namespace jsonifier::internal {
 
 	template<auto multiple, typename value_type = decltype(multiple)> JSONIFIER_INLINE constexpr value_type roundDownToMultiple(value_type value) noexcept {
 		if constexpr ((multiple & (multiple - 1)) == 0) {
-			static constexpr auto notMulSub1{ ~(multiple - 1) };
+			constexpr auto notMulSub1{ ~(multiple - 1) };
 			return value & notMulSub1;
 		} else {
 			if constexpr (std::is_signed_v<value_type>) {
@@ -264,8 +260,8 @@ namespace jsonifier::internal {
 
 	template<auto multiple, typename value_type = decltype(multiple)> JSONIFIER_INLINE constexpr value_type roundUpToMultiple(value_type value) noexcept {
 		if constexpr ((multiple & (multiple - 1)) == 0) {
-			static constexpr auto mulSub1{ multiple - 1 };
-			static constexpr auto notMulSub1{ ~mulSub1 };
+			constexpr auto mulSub1{ multiple - 1 };
+			constexpr auto notMulSub1{ ~mulSub1 };
 			return (value + static_cast<value_type>(mulSub1)) & static_cast<value_type>(notMulSub1);
 		} else {
 			const auto remainder{ value % multiple };
@@ -305,6 +301,32 @@ namespace jsonifier::internal {
 		}
 		return returnVal;
 	}
+
+	template<uint_types value_type> struct val_loader {
+		static constexpr uint64_t typeSize{ sizeof(value_type) };
+		template<typename char_type>
+			requires(sizeof(char_type) == 1 && integral_types<char_type>)
+		JSONIFIER_INLINE static constexpr value_type impl(const char_type* chars) noexcept {
+			if constexpr (typeSize == 1) {
+				return static_cast<value_type>(static_cast<uint8_t>(*chars));
+			} else {
+				if consteval {
+					value_type value{};
+					for (size_t index = 0; index < typeSize; ++index) {
+						value |= static_cast<value_type>(static_cast<uint8_t>(chars[index])) << (index * 8);
+					}
+					return value;
+				} else {
+					value_type value;
+					pow2_memcpy::impl<typeSize>(&value, chars);
+					if constexpr (std::endian::native == std::endian::big) {
+						value = std::byteswap(value);
+					}
+					return value;
+				}
+			}
+		}
+	};
 
 	template<typename value_type> struct digit_sizes;
 
@@ -587,7 +609,6 @@ namespace jsonifier::internal {
 	}
 
 }
-
 #include <jsonifier-incl/containers/tuple.hpp>
 
 namespace jsonifier::internal::simd {
@@ -605,5 +626,4 @@ namespace jsonifier::internal::simd {
 		type_holder<32, simd_type_wrapper<avx_types::m256>, uint32_t, std::numeric_limits<uint32_t>::max()>,
 		type_holder<16, simd_type_wrapper<avx_types::m128>, uint16_t, std::numeric_limits<uint16_t>::max()>>;
 #endif
-
 }

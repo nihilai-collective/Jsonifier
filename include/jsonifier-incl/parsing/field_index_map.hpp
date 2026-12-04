@@ -66,11 +66,11 @@ namespace jsonifier::internal {
 				return mix64(longKeyHash(keyData, keyLength) ^ (static_cast<uint64_t>(objectIndex) << 32), mixMultiplier);
 			}
 			if (keyLength >= 8) {
-				low	 = loadWord<uint64_t>(keyData);
-				high = loadWord<uint64_t>(keyData + keyLength - 8);
+				low	 = val_loader<uint64_t>::impl(keyData);
+				high = val_loader<uint64_t>::impl(keyData + keyLength - 8);
 			} else if (keyLength >= 4) {
-				low	 = loadWord<uint32_t>(keyData);
-				high = loadWord<uint32_t>(keyData + keyLength - 4);
+				low	 = val_loader<uint32_t>::impl(keyData);
+				high = val_loader<uint32_t>::impl(keyData + keyLength - 4);
 			} else if (keyLength > 0) {
 				low = static_cast<uint64_t>(static_cast<uint8_t>(keyData[0])) | (static_cast<uint64_t>(static_cast<uint8_t>(keyData[keyLength >> 1])) << 8) |
 					(static_cast<uint64_t>(static_cast<uint8_t>(keyData[keyLength - 1])) << 16);
@@ -147,12 +147,6 @@ namespace jsonifier::internal {
 			}
 		}
 
-		template<typename word_type> JSONIFIER_INLINE static uint64_t loadWord(read_buffer_ptr source) noexcept {
-			word_type word;
-			pow2_memcpy::impl<sizeof(word_type)>(&word, source);
-			return static_cast<uint64_t>(word);
-		}
-
 		JSONIFIER_INLINE static uint64_t longKeyHash(read_buffer_ptr keyData, uint64_t keyLength) noexcept {
 			static constexpr uint64_t c1{ 0x87c37b91114253d5ull };
 			static constexpr uint64_t c2{ 0x4cf5ad432745937full };
@@ -160,8 +154,8 @@ namespace jsonifier::internal {
 			uint64_t h2{ hashSeed };
 			const uint64_t nblocks{ keyLength / 16 };
 			for (uint64_t block{ 0 }; block < nblocks; ++block) {
-				uint64_t k1{ loadWord<uint64_t>(keyData + block * 16) };
-				uint64_t k2{ loadWord<uint64_t>(keyData + block * 16 + 8) };
+				uint64_t k1{ val_loader<uint64_t>::impl(keyData + block * 16) };
+				uint64_t k2{ val_loader<uint64_t>::impl(keyData + block * 16 + 8) };
 				k1 *= c1;
 				k1 = rotl64(k1, 31);
 				k1 *= c2;
@@ -180,8 +174,8 @@ namespace jsonifier::internal {
 			const uint64_t tailLength{ keyLength & 15 };
 			if (tailLength != 0) {
 				read_buffer_ptr tail{ keyData + keyLength - 16 };
-				uint64_t k1{ loadWord<uint64_t>(tail) };
-				uint64_t k2{ loadWord<uint64_t>(tail + 8) };
+				uint64_t k1{ val_loader<uint64_t>::impl(tail) };
+				uint64_t k2{ val_loader<uint64_t>::impl(tail + 8) };
 				k1 *= c1;
 				k1 = rotl64(k1, 31);
 				k1 *= c2;

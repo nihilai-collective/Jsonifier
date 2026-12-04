@@ -255,9 +255,7 @@ namespace jsonifier::generic {
 				}
 				bool matched{};
 				if constexpr (escapeAware) {
-					const bool hasEscape{ state->keyHasEscape(cursor) };
-					escapedKeySeen |= hasEscape;
-					matched = hasEscape && state->unescapedKeyMatches(cursor, key);
+					matched = static_cast<uint64_t>(*(cursor + 1) - *cursor) > key.size() + 2 && state->keyHasEscape(cursor) && state->unescapedKeyMatches(cursor, key);
 				} else {
 					matched = state->template keyMatches<minified>(cursor, key);
 				}
@@ -395,11 +393,9 @@ namespace jsonifier::generic {
 				doc->cursor = restorePoint;
 				return value{ parse_statuses::no_such_field };
 			}
-			doc->cursor	   = open + 1;
-			escapedKeySeen = false;
+			doc->cursor = open + 1;
 			value found{ scanFields<true>(key, doc->tapeEnd) };
 			if (found.error_code == parse_statuses::no_such_field) {
-				escapeFree	= !escapedKeySeen;
 				doc->cursor = restorePoint;
 			}
 			return found;
@@ -424,9 +420,7 @@ namespace jsonifier::generic {
 		}
 
 		JSONIFIER_INLINE uint32_t trailEntry(uint32_t index) const noexcept {
-			uint32_t keyOffset;
-			internal::pow2_memcpy::impl<sizeof(uint32_t)>(&keyOffset, trailBytes + index * sizeof(uint32_t));
-			return keyOffset;
+			return internal::val_loader<uint32_t>::impl(trailBytes + index * sizeof(uint32_t));
 		}
 
 		JSONIFIER_INLINE uint32_t objectIndex() const noexcept {
@@ -457,7 +451,6 @@ namespace jsonifier::generic {
 		uint32_t wrapCount{};
 		uint8_t trailBytes[trailCapacity * sizeof(uint32_t)];
 		parse_statuses error_code{ parse_statuses::success };
-		bool escapedKeySeen{};
 		bool trailComplete{};
 		bool trailOverflow{};
 		bool indexEarned{};

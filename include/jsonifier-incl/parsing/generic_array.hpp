@@ -10,7 +10,7 @@
 
 namespace jsonifier::internal {
 
-	template<internal::number_shapes shape, typename number_type> struct profiled_array_reader {
+	template<number_shapes shape, typename number_type> struct profiled_array_reader {
 #if JSONIFIER_COMPILER_CLANG
 	#pragma clang diagnostic push
 	#pragma clang diagnostic ignored "-Wexit-time-destructors"
@@ -21,42 +21,42 @@ namespace jsonifier::internal {
 	#pragma clang diagnostic pop
 #endif
 
-		JSONIFIER_INLINE static unrestrict_t<internal::read_buffer_ptr> parseNumber(number_type& value, internal::read_buffer_ptr valueStart, internal::read_buffer_ptr valueEnd,
-			internal::read_buffer_ptr docEnd) noexcept {
-			if constexpr (internal::float_types<number_type>) {
-				return internal::float_parser<number_type>::template parseFloat<shape>(value, valueStart, valueEnd);
-			} else if constexpr (shape == internal::number_shapes::short_integer) {
-				return internal::short_integer_parser<number_type>::parseInt(value, valueStart, docEnd);
+		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> parseNumber(number_type& value, read_buffer_ptr valueStart, read_buffer_ptr valueEnd,
+			read_buffer_ptr docEnd) noexcept {
+			if constexpr (float_types<number_type>) {
+				return float_parser<number_type>::template parseFloat<shape>(value, valueStart, valueEnd);
+			} else if constexpr (shape == number_shapes::short_integer) {
+				return short_integer_parser<number_type>::parseInt(value, valueStart, docEnd);
 			} else {
-				return internal::integer_parser<number_type>::parseInt(value, valueStart, valueEnd);
+				return integer_parser<number_type>::parseInt(value, valueStart, valueEnd);
 			}
 		}
 
-		JSONIFIER_INLINE static generic::parse_statuses impl(internal::document_state* doc, internal::read_structural_index_ptr position, uint64_t depth,
+		JSONIFIER_INLINE static generic::parse_statuses impl(document_state* doc, read_structural_index_ptr position, uint64_t depth,
 			std::vector<number_type>& out) noexcept {
-			internal::read_buffer_ptr root{ doc->root };
-			internal::read_buffer_ptr docEnd{ doc->end };
-			internal::read_structural_index_ptr tapeEnd{ doc->tapeEnd };
+			read_buffer_ptr root{ doc->root };
+			read_buffer_ptr docEnd{ doc->end };
+			read_structural_index_ptr tapeEnd{ doc->tapeEnd };
 			std::vector<number_type>& scratch{ numberScratch };
 			scratch.clear();
 			while (position + 1 < tapeEnd) {
-				internal::read_buffer_ptr valueStart{ root + *position };
-				internal::read_buffer_ptr valueEnd{ root + *(position + 1) };
-				if (internal::typeTable[*valueStart] != json_types::number) [[unlikely]] {
+				read_buffer_ptr valueStart{ root + *position };
+				read_buffer_ptr valueEnd{ root + *(position + 1) };
+				if (typeTable[*valueStart] != json_types::number) [[unlikely]] {
 					doc->cursor = position;
 					return generic::parse_statuses::incorrect_type;
 				}
-				internal::read_buffer_ptr parsedEnd{ parseNumber(scratch.emplace_back(), valueStart, valueEnd, docEnd) };
-				if (!parsedEnd || (parsedEnd != valueEnd && !internal::validPostPrimitiveTable[static_cast<uint64_t>(*parsedEnd)])) [[unlikely]] {
+				read_buffer_ptr parsedEnd{ parseNumber(scratch.emplace_back(), valueStart, valueEnd, docEnd) };
+				if (!parsedEnd || (parsedEnd != valueEnd && !validPostPrimitiveTable[static_cast<uint64_t>(*parsedEnd)])) [[unlikely]] {
 					doc->cursor = position;
 					return generic::parse_statuses::invalid_number_value;
 				}
 				const uint8_t separator{ *valueEnd };
-				if (separator == internal::uint_c_v<','>) [[likely]] {
+				if (separator == uint_c_v<','>) [[likely]] {
 					position += 2;
 					continue;
 				}
-				if (separator == internal::uint_c_v<']'>) [[likely]] {
+				if (separator == uint_c_v<']'>) [[likely]] {
 					out.assign(scratch.begin(), scratch.end());
 					doc->cursor = position + 2;
 					doc->depth	= depth - 1;

@@ -15,7 +15,7 @@ namespace jsonifier::internal {
 
 	template<typename integer_sequence_type> struct add_tape_values;
 
-	template<uint64_t arraySize> static constexpr bool supportedLaneCount{ arraySize == 1 || arraySize == 2 || arraySize == 4 || arraySize == 8 };
+	template<uint64_t arraySize> inline constexpr bool supportedLaneCount{ arraySize == 1 || arraySize == 2 || arraySize == 4 || arraySize == 8 };
 
 	template<uint64_t arraySize> JSONIFIER_INLINE array<uint64_t, arraySize> laneOffsets(const array<uint64_t, arraySize>& __restrict cnts) {
 		static_assert(supportedLaneCount<arraySize>, "laneOffsets supports 1, 2, 4, or 8 lanes.");

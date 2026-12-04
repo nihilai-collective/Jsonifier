@@ -173,11 +173,7 @@ namespace jsonifier::internal {
 				return reject<parse_statuses::invalid_bool_value>(iter, context);
 			}
 
-			uint32_t comparison;
-			pow2_memcpy::impl<4>(&comparison, iter);
-			if constexpr (std::endian::native == std::endian::big) {
-				comparison = std::byteswap(comparison);
-			}
+			uint32_t comparison{ val_loader<uint32_t>::impl(iter) };
 			iter += 4;
 			if (comparison == trueVal) {
 				value = true;
@@ -353,11 +349,7 @@ namespace jsonifier::internal {
 			if (context.endIter - iter < 4) [[unlikely]] {
 				return reject<parse_statuses::invalid_null_value>(iter, context);
 			}
-			uint32_t comparison;
-			pow2_memcpy::impl<4>(&comparison, iter);
-			if constexpr (std::endian::native == std::endian::big) {
-				comparison = std::byteswap(comparison);
-			}
+			uint32_t comparison{ val_loader<uint32_t>::impl(iter) };
 			iter += 4;
 			if (comparison == nullVal) [[likely]] {
 				return true;
@@ -515,16 +507,6 @@ namespace jsonifier::internal {
 		}
 	};
 
-	struct ws_tracker {
-		inline ~ws_tracker() noexcept {
-			cout << "Fail: " << fail << endl;
-			cout << "Pass: " << pass << endl;
-		}
-
-		uint64_t pass{};
-		uint64_t fail{};
-	};
-
 	template<parse_options parseOpts>
 		requires(!parseOpts.minified)
 	struct json_cursor<parseOpts, unrestrict_t<read_buffer_ptr>> {
@@ -556,11 +538,7 @@ namespace jsonifier::internal {
 				return reject<parse_statuses::invalid_bool_value>(iter, context);
 			}
 
-			uint32_t comparison;
-			pow2_memcpy::impl<4>(&comparison, iter);
-			if constexpr (std::endian::native == std::endian::big) {
-				comparison = std::byteswap(comparison);
-			}
+			uint32_t comparison{ val_loader<uint32_t>::impl(iter) };
 			iter += 4;
 			if (comparison == trueVal) {
 				value = true;
@@ -617,8 +595,7 @@ namespace jsonifier::internal {
 				iterLocal += 16;
 			}
 			while (remaining > 8) {
-				uint64_t chunk;
-				pow2_memcpy::impl<8>(&chunk, iterLocal);
+				uint64_t chunk{ val_loader<uint64_t>::impl(iterLocal) };
 				const uint64_t diff{ chunk ^ fill };
 				if (diff) {
 					return setTag(iterLocal + (simd::countrZeroUnsafe(diff) >> 3), indent_result_types::fail);
@@ -636,8 +613,7 @@ namespace jsonifier::internal {
 					break;
 				}
 				case static_cast<uint64_t>(ws_sizes::eq_2): {
-					uint16_t chunk;
-					pow2_memcpy::impl<2>(&chunk, iterLocal);
+					uint16_t chunk{ val_loader<uint16_t>::impl(iterLocal) };
 					const uint16_t diff{ static_cast<uint16_t>(chunk ^ static_cast<uint16_t>(fill)) };
 					if (diff) {
 						return setTag(iterLocal + (simd::countrZeroUnsafe(diff) >> 3), indent_result_types::fail);
@@ -658,8 +634,7 @@ namespace jsonifier::internal {
 					break;
 				}
 				case static_cast<uint64_t>(ws_sizes::eq_4): {
-					uint32_t chunk;
-					pow2_memcpy::impl<4>(&chunk, iterLocal);
+					uint32_t chunk{ val_loader<uint32_t>::impl(iterLocal) };
 					const uint32_t diff{ chunk ^ static_cast<uint32_t>(fill) };
 					if (diff) {
 						return setTag(iterLocal + (simd::countrZeroUnsafe(diff) >> 3), indent_result_types::fail);
@@ -680,8 +655,7 @@ namespace jsonifier::internal {
 					break;
 				}
 				case static_cast<uint64_t>(ws_sizes::eq_8): {
-					uint64_t chunk;
-					pow2_memcpy::impl<8>(&chunk, iterLocal);
+					uint64_t chunk{ val_loader<uint64_t>::impl(iterLocal) };
 					const uint64_t diff{ chunk ^ fill };
 					if (diff) {
 						return setTag(iterLocal + (simd::countrZeroUnsafe(diff) >> 3), indent_result_types::fail);
@@ -731,8 +705,7 @@ namespace jsonifier::internal {
 		template<typename context_type> JSONIFIER_INLINE static bool tryFusedCommaIndent(read_buffer_ptr& iter, uint64_t depth, context_type& context) noexcept {
 			const uint64_t predicted{ context.indentSize * depth };
 			if (predicted < 14 && static_cast<uint64_t>(context.endIter - iter) >= 16) [[likely]] {
-				uint16_t lead;
-				pow2_memcpy::impl<2>(&lead, iter);
+				uint16_t lead{ val_loader<uint16_t>::impl(iter) };
 				const jsonifier_simd_int_128 charValue{ setValues<jsonifier_simd_int_128>(context.wsChar) };
 				const jsonifier_simd_int_128 iterValues{ gatherValuesU<jsonifier_simd_int_128>(iter) };
 				const uint32_t wsMask{ static_cast<uint32_t>(static_cast<uint16_t>(opCmpEq(charValue, iterValues))) };
@@ -922,8 +895,7 @@ namespace jsonifier::internal {
 					? static_cast<uint16_t>(static_cast<uint16_t>(':') | (static_cast<uint16_t>(' ') << 8))
 					: static_cast<uint16_t>((static_cast<uint16_t>(':') << 8) | static_cast<uint16_t>(' ')) };
 			if (context.endIter - iter >= 2) [[likely]] {
-				uint16_t chunk;
-				pow2_memcpy::impl<2>(&chunk, iter);
+				uint16_t chunk{ val_loader<uint16_t>::impl(iter) };
 				if (chunk == colonSpace) [[likely]] {
 					iter += 2;
 					return true;
@@ -993,11 +965,7 @@ namespace jsonifier::internal {
 			if (context.endIter - iter < 4) [[unlikely]] {
 				return reject<parse_statuses::invalid_null_value>(iter, context);
 			}
-			uint32_t comparison;
-			pow2_memcpy::impl<4>(&comparison, iter);
-			if constexpr (std::endian::native == std::endian::big) {
-				comparison = std::byteswap(comparison);
-			}
+			uint32_t comparison{ val_loader<uint32_t>::impl(iter) };
 			iter += 4;
 			if (comparison == nullVal) [[likely]] {
 				return true;
@@ -1350,11 +1318,7 @@ namespace jsonifier::internal {
 			if (context.stringEnd - ptr < 4) {
 				return reject<parse_statuses::invalid_null_value>(iter, context);
 			}
-			uint32_t comparison;
-			pow2_memcpy::impl<4>(&comparison, ptr);
-			if constexpr (std::endian::native == std::endian::big) {
-				comparison = std::byteswap(comparison);
-			}
+			uint32_t comparison{ val_loader<uint32_t>::impl(ptr) };
 			if (comparison == nullVal) [[likely]] {
 				++iter;
 				return true;
@@ -1455,11 +1419,7 @@ namespace jsonifier::internal {
 				return reject<parse_statuses::invalid_bool_value>(iter, context);
 			}
 
-			uint32_t comparison;
-			pow2_memcpy::impl<4>(&comparison, ptr);
-			if constexpr (std::endian::native == std::endian::big) {
-				comparison = std::byteswap(comparison);
-			}
+			uint32_t comparison{ val_loader<uint32_t>::impl(ptr) };
 			if (comparison == trueVal) {
 				value = true;
 				++iter;

@@ -96,11 +96,11 @@ namespace jsonifier::internal {
 					static constexpr auto highBits{ repeatByte<0x80, uint64_t>() };
 					static constexpr auto lowBits{ repeatByte<0x01, uint64_t>() };
 					uint64_t simdValue;
-					pow2_memcpy::impl<sizeof(uint64_t)>(&simdValue, data);
-					const auto chunk{ simdValue ^ valueNew };
-					auto next{ ((chunk - lowBits) & ~chunk) & highBits };
+					pow2_memcpy::template impl<nBytes>(&simdValue, data);
+					const uint64_t chunk{ static_cast<uint64_t>(simdValue ^ valueNew) };
+					uint64_t next{ static_cast<uint64_t>(((chunk - lowBits) & ~chunk) & highBits) };
 					if (next) {
-						next = simd::countrZeroUnsafe(static_cast<uint64_t>(next)) >> 3u;
+						next = simd::countrZeroUnsafe(next) >> 3u;
 						data += next;
 						return data;
 					} else {
@@ -116,11 +116,11 @@ namespace jsonifier::internal {
 					static constexpr auto highBits{ repeatByte<0x80, uint32_t>() };
 					static constexpr auto lowBits{ repeatByte<0x01, uint32_t>() };
 					uint32_t simdValue;
-					pow2_memcpy::impl<sizeof(uint32_t)>(&simdValue, data);
-					const auto chunk{ simdValue ^ valueNew };
-					auto next{ ((chunk - lowBits) & ~chunk) & highBits };
+					pow2_memcpy::template impl<nBytes>(&simdValue, data);
+					const uint32_t chunk{ static_cast<uint32_t>(simdValue ^ valueNew) };
+					uint32_t next{ static_cast<uint32_t>(((chunk - lowBits) & ~chunk) & highBits) };
 					if (next) {
-						next = static_cast<uint32_t>(simd::countrZeroUnsafe(static_cast<uint32_t>(next)) >> 3u);
+						next = static_cast<uint32_t>(simd::countrZeroUnsafe(next) >> 3u);
 						data += next;
 						return data;
 					} else {
@@ -136,11 +136,11 @@ namespace jsonifier::internal {
 					static constexpr auto highBits{ repeatByte<0x80, uint16_t>() };
 					static constexpr auto lowBits{ repeatByte<0x01, uint16_t>() };
 					uint16_t simdValue;
-					pow2_memcpy::impl<sizeof(uint16_t)>(&simdValue, data);
-					const auto chunk{ simdValue ^ valueNew };
-					auto next{ ((chunk - lowBits) & ~chunk) & highBits };
+					pow2_memcpy::template impl<nBytes>(&simdValue, data);
+					const uint16_t chunk{ static_cast<uint16_t>(simdValue ^ valueNew) };
+					uint16_t next{ static_cast<uint16_t>(((chunk - lowBits) & ~chunk) & highBits) };
 					if (next) {
-						next = static_cast<int32_t>(simd::countrZeroUnsafe(static_cast<uint16_t>(next)) >> 3u);
+						next = static_cast<uint16_t>(simd::countrZeroUnsafe(next) >> 3u);
 						data += next;
 						return data;
 					} else {
@@ -218,8 +218,8 @@ namespace jsonifier::internal {
 				static constexpr uint64_t nBytes{ sizeof(uint64_t) };
 				if (lengthNew >= nBytes) {
 					uint64_t v1, v2;
-					pow2_memcpy::impl<nBytes>(&v1, lhs);
-					pow2_memcpy::impl<nBytes>(&v2, rhs);
+					pow2_memcpy::template impl<nBytes>(&v1, lhs);
+					pow2_memcpy::template impl<nBytes>(&v2, rhs);
 					if ((v1 ^ v2) != 0) {
 						return false;
 					}
@@ -232,8 +232,8 @@ namespace jsonifier::internal {
 				static constexpr uint64_t nBytes{ sizeof(uint32_t) };
 				if (lengthNew >= nBytes) {
 					uint32_t v1, v2;
-					pow2_memcpy::impl<nBytes>(&v1, lhs);
-					pow2_memcpy::impl<nBytes>(&v2, rhs);
+					pow2_memcpy::template impl<nBytes>(&v1, lhs);
+					pow2_memcpy::template impl<nBytes>(&v2, rhs);
 					if ((v1 ^ v2) != 0) {
 						return false;
 					}
@@ -246,8 +246,8 @@ namespace jsonifier::internal {
 				static constexpr uint64_t nBytes{ sizeof(uint16_t) };
 				if (lengthNew >= nBytes) {
 					uint16_t v1, v2;
-					pow2_memcpy::impl<nBytes>(&v1, lhs);
-					pow2_memcpy::impl<nBytes>(&v2, rhs);
+					pow2_memcpy::template impl<nBytes>(&v1, lhs);
+					pow2_memcpy::template impl<nBytes>(&v2, rhs);
 					if ((v1 ^ v2) != 0) {
 						return false;
 					}
@@ -292,11 +292,7 @@ namespace jsonifier::internal {
 			using int_type = convert_length_to_int_t<string.length>;
 			int_type returnValues{};
 			for (uint64_t x{ 0 }; x < string.length; ++x) {
-				if constexpr (std::endian::native == std::endian::little) {
-					returnValues |= static_cast<int_type>(static_cast<uint64_t>(static_cast<uint8_t>(string[x])) << ((x % 8) * 8));
-				} else {
-					returnValues |= static_cast<int_type>(static_cast<uint64_t>(static_cast<uint8_t>(string[x])) << (((sizeof(int_type) - 1 - (x % 8))) * 8));
-				}
+				returnValues |= static_cast<int_type>(static_cast<uint64_t>(static_cast<uint8_t>(string[x])) << ((x % 8) * 8));
 			}
 			return returnValues;
 		}
@@ -404,8 +400,7 @@ namespace jsonifier::internal {
 			static constexpr auto stringLiteral{ stringNew };
 			static constexpr auto newCount{ stringLiteral.size() };
 			static constexpr uint16_t valuesNew{ pack_values<stringLiteral>::value };
-			uint16_t l;
-			pow2_memcpy::impl<2>(&l, str);
+			uint16_t l{ val_loader<uint16_t>::impl(str) };
 			return !(l ^ valuesNew) ? str + newCount : nullptr;
 		}
 	};
@@ -418,9 +413,8 @@ namespace jsonifier::internal {
 			static constexpr auto hiString{ stringLiteral.template substr<1, 2>() };
 			static constexpr uint16_t loValuesNew{ pack_values<loString>::value };
 			static constexpr uint16_t hiValuesNew{ pack_values<hiString>::value };
-			uint16_t lo, hi;
-			pow2_memcpy::impl<2>(&lo, str);
-			pow2_memcpy::impl<2>(&hi, str + 1);
+			const uint16_t lo{ val_loader<uint16_t>::impl(str) };
+			const uint16_t hi{ val_loader<uint16_t>::impl(str + 1) };
 			return !((lo ^ loValuesNew) | (hi ^ hiValuesNew)) ? str + newCount : nullptr;
 		}
 	};
@@ -430,8 +424,7 @@ namespace jsonifier::internal {
 			static constexpr auto stringLiteral{ stringNew };
 			static constexpr auto newCount{ stringLiteral.size() };
 			static constexpr uint32_t valuesNew{ pack_values<stringLiteral>::value };
-			uint32_t l;
-			pow2_memcpy::impl<4>(&l, str);
+			uint32_t l{ val_loader<uint32_t>::impl(str) };
 			return !(l ^ valuesNew) ? str + newCount : nullptr;
 		}
 	};
@@ -444,9 +437,8 @@ namespace jsonifier::internal {
 			static constexpr auto hiString{ stringLiteral.template substr<1, 4>() };
 			static constexpr uint32_t loValuesNew{ pack_values<loString>::value };
 			static constexpr uint32_t hiValuesNew{ pack_values<hiString>::value };
-			uint32_t lo, hi;
-			pow2_memcpy::impl<4>(&lo, str);
-			pow2_memcpy::impl<4>(&hi, str + 1);
+			const uint32_t lo{ val_loader<uint32_t>::impl(str) };
+			const uint32_t hi{ val_loader<uint32_t>::impl(str + 1) };
 			return !((lo ^ loValuesNew) | (hi ^ hiValuesNew)) ? str + newCount : nullptr;
 		}
 	};
@@ -459,9 +451,8 @@ namespace jsonifier::internal {
 			static constexpr auto hiString{ stringLiteral.template substr<2, 4>() };
 			static constexpr uint32_t loValuesNew{ pack_values<loString>::value };
 			static constexpr uint32_t hiValuesNew{ pack_values<hiString>::value };
-			uint32_t lo, hi;
-			pow2_memcpy::impl<4>(&lo, str);
-			pow2_memcpy::impl<4>(&hi, str + 2);
+			const uint32_t lo{ val_loader<uint32_t>::impl(str) };
+			const uint32_t hi{ val_loader<uint32_t>::impl(str + 2) };
 			return !((lo ^ loValuesNew) | (hi ^ hiValuesNew)) ? str + newCount : nullptr;
 		}
 	};
@@ -474,9 +465,8 @@ namespace jsonifier::internal {
 			static constexpr auto hiString{ stringLiteral.template substr<3, 4>() };
 			static constexpr uint32_t loValuesNew{ pack_values<loString>::value };
 			static constexpr uint32_t hiValuesNew{ pack_values<hiString>::value };
-			uint32_t lo, hi;
-			pow2_memcpy::impl<4>(&lo, str);
-			pow2_memcpy::impl<4>(&hi, str + 3);
+			const uint32_t lo{ val_loader<uint32_t>::impl(str) };
+			const uint32_t hi{ val_loader<uint32_t>::impl(str + 3) };
 			return !((lo ^ loValuesNew) | (hi ^ hiValuesNew)) ? str + newCount : nullptr;
 		}
 	};
@@ -486,8 +476,7 @@ namespace jsonifier::internal {
 			static constexpr auto stringLiteral{ stringNew };
 			static constexpr auto newCount{ stringLiteral.size() };
 			static constexpr uint64_t valuesNew{ pack_values<stringLiteral>::value };
-			uint64_t l;
-			pow2_memcpy::impl<8>(&l, str);
+			uint64_t l{ val_loader<uint64_t>::impl(str) };
 			return !(l ^ valuesNew) ? str + newCount : nullptr;
 		}
 	};
@@ -503,17 +492,14 @@ namespace jsonifier::internal {
 			using tail_type = convert_length_to_int_t<tailBytes>;
 			static constexpr auto tailString{ stringLiteral.template substr<newCount - tailBytes, tailBytes>() };
 			static constexpr tail_type tailValuesNew{ pack_values<tailString>::value };
-			uint64_t lo;
-			tail_type tail;
-			pow2_memcpy::impl<8>(&lo, str);
-			pow2_memcpy::impl<tailBytes>(&tail, str + newCount - tailBytes);
+			const uint64_t lo{ val_loader<uint64_t>::impl(str) };
+			const tail_type tail{ val_loader<tail_type>::impl(str + newCount - tailBytes) };
 			return !((lo ^ loValuesNew) | static_cast<uint64_t>(static_cast<tail_type>(tail ^ tailValuesNew))) ? str + newCount : nullptr;
 #else
 			static constexpr auto hiString{ stringLiteral.template substr<newCount - 8, 8>() };
 			static constexpr uint64_t hiValuesNew{ pack_values<hiString>::value };
-			uint64_t lo, hi;
-			pow2_memcpy::impl<8>(&lo, str);
-			pow2_memcpy::impl<8>(&hi, str + newCount - 8);
+			const uint64_t lo{ val_loader<uint64_t>::impl(str) };
+			const uint64_t hi{ val_loader<uint64_t>::impl(str + newCount - 8) };
 			return !((lo ^ loValuesNew) | (hi ^ hiValuesNew)) ? str + newCount : nullptr;
 #endif
 		}

@@ -383,12 +383,8 @@ namespace jsonifier::internal {
 		template<typename basic_iterator01, typename basic_iterator02>
 		JSONIFIER_INLINE static basic_iterator02 swarFinish(basic_iterator01& string1Start, const basic_iterator01 string1End, basic_iterator02 string2) noexcept {
 			while (string1End - string1Start >= 8) {
-				uint64_t word;
-				pow2_memcpy::impl<8>(&word, string1Start);
-				pow2_memcpy::impl<8>(string2, &word);
-				if constexpr (std::endian::native == std::endian::big) {
-					word = std::byteswap(word);
-				}
+				const uint64_t word{ val_loader<uint64_t>::impl(string1Start) };
+				pow2_memcpy::impl<8>(string2, string1Start);
 				const uint64_t flags{ flagMask(word) };
 				if (!flags) {
 					string1Start += 8;
@@ -408,8 +404,7 @@ namespace jsonifier::internal {
 				return string2;
 			}
 			if constexpr (std::endian::native == std::endian::little) {
-				uint64_t word;
-				pow2_memcpy::impl<8>(&word, string1End - 8);
+				uint64_t word{ val_loader<uint64_t>::impl(string1End - 8) };
 				const uint64_t shift{ (8 - remaining) * 8 };
 				word >>= shift;
 				const uint64_t flags{ flagMask(word) & (~uint64_t{ 0 } >> shift) };
@@ -466,32 +461,22 @@ namespace jsonifier::internal {
 		template<typename basic_iterator01, typename basic_iterator02>
 		JSONIFIER_INLINE static basic_iterator02 smallImpl(basic_iterator01& string1Start, const uint64_t length, basic_iterator02 string2) noexcept {
 			if (length >= 4) {
-				uint32_t lo;
-				uint32_t hi;
-				pow2_memcpy::impl<4>(&lo, string1Start);
-				pow2_memcpy::impl<4>(&hi, string1Start + length - 4);
+				const uint32_t lo{ val_loader<uint32_t>::impl(string1Start) };
+				const uint32_t hi{ val_loader<uint32_t>::impl(string1Start + length - 4) };
 				uint64_t word{ static_cast<uint64_t>(lo) | (static_cast<uint64_t>(hi) << 32) };
-				if constexpr (std::endian::native == std::endian::big) {
-					word = std::byteswap(word);
-				}
 				if (!flagMask(word)) {
-					pow2_memcpy::impl<4>(string2, &lo);
-					pow2_memcpy::impl<4>(string2 + length - 4, &hi);
+					pow2_memcpy::impl<4>(string2, string1Start);
+					pow2_memcpy::impl<4>(string2 + length - 4, string1Start + length - 4);
 					string1Start += length;
 					return string2 + length;
 				}
 			} else if (length >= 2) {
-				uint16_t lo;
-				uint16_t hi;
-				pow2_memcpy::impl<2>(&lo, string1Start);
-				pow2_memcpy::impl<2>(&hi, string1Start + length - 2);
+				const uint16_t lo{ val_loader<uint16_t>::impl(string1Start) };
+				const uint16_t hi{ val_loader<uint16_t>::impl(string1Start + length - 2) };
 				uint64_t word{ static_cast<uint64_t>(lo) | (static_cast<uint64_t>(hi) << 16) | 0x8080808000000000ULL };
-				if constexpr (std::endian::native == std::endian::big) {
-					word = std::byteswap(word);
-				}
 				if (!flagMask(word)) {
-					pow2_memcpy::impl<2>(string2, &lo);
-					pow2_memcpy::impl<2>(string2 + length - 2, &hi);
+					pow2_memcpy::impl<2>(string2, string1Start);
+					pow2_memcpy::impl<2>(string2 + length - 2, string1Start + length - 2);
 					string1Start += length;
 					return string2 + length;
 				}
@@ -530,8 +515,7 @@ namespace jsonifier::internal {
 			uint64_t requiredSize{};
 			const auto stringEnd{ stringStart + length };
 			while (stringEnd - stringStart >= 8) {
-				uint64_t word;
-				pow2_memcpy::impl<8>(&word, stringStart);
+				uint64_t word{ val_loader<uint64_t>::impl(stringStart) };
 				if (!flagMask(word)) {
 					requiredSize += 8;
 				} else {
@@ -625,9 +609,6 @@ namespace jsonifier::internal {
 		for (uint64_t x{ 0 }; x < string.size(); ++x) {
 			returnValue |= static_cast<convert_length_to_int_t<string.size()>>(stringNew[x]) << x * 8;
 		}
-		if constexpr (std::endian::native == std::endian::big) {
-			returnValue = std::byteswap(returnValue);
-		}
 		return returnValue;
 	}
 
@@ -636,8 +617,7 @@ namespace jsonifier::internal {
 		static constexpr auto string{ stringNew };
 		static_assert(stringNew.size() == 4, "Sorry, but please only use a string with a length of 4 in this function!");
 		static constexpr auto stringInt{ getStringAsInt<string>() };
-		integer_type sourceVal;
-		pow2_memcpy::impl<string.size()>(&sourceVal, src);
+		const integer_type sourceVal{ val_loader<integer_type>::impl(src) };
 		return !static_cast<bool>(sourceVal ^ stringInt);
 	}
 

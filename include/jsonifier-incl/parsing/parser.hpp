@@ -72,11 +72,7 @@ namespace jsonifier::internal {
 			if (endIter - rootIter < 4) [[unlikely]] {
 				return reportError<parse_statuses::invalid_bool_value>(rootIter, rootIter, endIter);
 			}
-			uint32_t comparison;
-			pow2_memcpy::impl<4>(&comparison, rootIter);
-			if constexpr (std::endian::native == std::endian::big) {
-				comparison = std::byteswap(comparison);
-			}
+			uint32_t comparison{ val_loader<uint32_t>::impl(rootIter) };
 			if constexpr (JSONIFIER_ARCH_X64 && JSONIFIER_COMPILER_GCC) {
 				rootIter += 4;
 				if (comparison == trueVal) {

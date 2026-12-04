@@ -397,14 +397,14 @@ namespace jsonifier::internal {
 
 	struct memset_wrapper {
 		template<std::byte value, typename value_type> JSONIFIER_INLINE static void impl(value_type* __restrict dst, uint64_t size) noexcept {
-			std::memset(dst, std::to_integer<int>(value), size);
+			std::memset(dst, static_cast<int32_t>(value), size);
 		}
 	};
 
 	struct pow2_memset {
 		template<std::byte value, uint64_t size, typename value_type> JSONIFIER_INLINE static void impl(value_type* __restrict dst) noexcept {
 			static_assert(std::has_single_bit(size), "Sorry, but you can only memset a power-of-2 size.");
-			std::memset(dst, std::to_integer<int>(value), size);
+			std::memset(dst, static_cast<int32_t>(value), size);
 		}
 	};
 

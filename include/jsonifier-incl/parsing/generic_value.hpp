@@ -212,10 +212,24 @@ namespace jsonifier::generic {
 		friend class generic_field<minified>;
 
 		JSONIFIER_INLINE static bool validUtf8(internal::read_buffer_ptr source, uint64_t length) noexcept {
+#if JSONIFIER_AVX512 && JSONIFIER_HAS_BMI2
+			internal::utf8_validation_state state{};
+			internal::utf8_register_validator<internal::simd_type_wrapper<internal::avx_types::m512>> validator{ state };
+			while (length >= internal::maskedWidth) {
+				validator.checkRegister(_mm512_loadu_si512(source));
+				source += internal::maskedWidth;
+				length -= internal::maskedWidth;
+			}
+			if (length != 0) {
+				validator.checkRegister(_mm512_maskz_loadu_epi8(internal::lengthMask(length), source));
+			}
+			return !validator.errors();
+#else
 			internal::utf8_validation_state state{};
 			internal::unrestrict_t<internal::read_buffer_ptr> current{ source };
 			return internal::string_parse_executor<internal::utf8_span_step, internal::make_ascending_range<internal::startIndex, internal::listSize>>::impl(current,
 				source + length, state);
+#endif
 		}
 
 		template<internal::string_types value_type> JSONIFIER_INLINE parse_statuses unescape(internal::read_structural_index_ptr stringIter, value_type& result) const noexcept {
@@ -300,11 +314,7 @@ namespace jsonifier::generic {
 			if (static_cast<uint64_t>(doc->end - valueStart) < atomSize) [[unlikely]] {
 				return false;
 			}
-			uint32_t comparison;
-			internal::pow2_memcpy::impl<4>(&comparison, valueStart);
-			if constexpr (std::endian::native == std::endian::big) {
-				comparison = std::byteswap(comparison);
-			}
+			uint32_t comparison{ internal::val_loader<uint32_t>::impl(valueStart) };
 			if constexpr (atomSize == 5) {
 				if (comparison != leadingWord || valueStart[4] != internal::uint_c_v<'e'>) [[unlikely]] {
 					return false;

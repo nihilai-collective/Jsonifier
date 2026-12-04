@@ -127,28 +127,17 @@ namespace jsonifier::internal {
 		const value_type* end;
 	};
 
-	struct value_128 {
-		JSONIFIER_INLINE constexpr value_128() noexcept : high{ 0 }, low{ 0 } {
-		}
-
-		JSONIFIER_INLINE constexpr value_128(uint64_t _low, uint64_t _high) noexcept : high{ _high }, low{ _low } {
-		}
-
-		uint64_t high;
-		uint64_t low;
-	};
-
-	JSONIFIER_INLINE value_128 fullMultiplication(uint64_t a, uint64_t b) noexcept {
-		value_128 answer;
+	JSONIFIER_INLINE uint128 fullMultiplication(uint64_t a, uint64_t b) noexcept {
+		uint128 answer;
 #if JSONIFIER_COMPILER_CLANG || JSONIFIER_COMPILER_GCC
 		const __uint128_t r{ static_cast<__uint128_t>(a) * b };
-		answer.low	= static_cast<uint64_t>(r);
-		answer.high = static_cast<uint64_t>(r >> 64);
+		answer.lo = static_cast<uint64_t>(r);
+		answer.hi = static_cast<uint64_t>(r >> 64);
 #elif JSONIFIER_ARCH_ARM64
-		answer.high = __umulh(a, b);
-		answer.low	= a * b;
+		answer.hi = __umulh(a, b);
+		answer.lo = a * b;
 #else
-		answer.low = _umul128(a, b, &answer.high);
+		answer.lo = _umul128(a, b, &answer.hi);
 #endif
 		return answer;
 	}
@@ -266,20 +255,6 @@ namespace jsonifier::internal {
 	alignas(64) inline constexpr uint64_t pow10Table[]{ 1ull, 10ull, 100ull, 1000ull, 10000ull, 100000ull, 1000000ull, 10000000ull, 100000000ull, 1000000000ull, 10000000000ull,
 		100000000000ull };
 
-	template<uint64_t size> struct parse_x_digits_unrolled;
-
-	template<typename char_type> JSONIFIER_INLINE constexpr uint64_t read8ToU64(char_type const* chars) noexcept {
-		uint64_t val;
-		pow2_memcpy::impl<sizeof(uint64_t)>(&val, chars);
-		return val;
-	}
-
-	template<typename char_type> JSONIFIER_INLINE constexpr uint32_t read4ToU32(char_type const* chars) noexcept {
-		uint32_t val;
-		pow2_memcpy::impl<sizeof(uint32_t)>(&val, chars);
-		return val;
-	}
-
 	JSONIFIER_INLINE constexpr bool isMadeOfEightDigitsFast(uint64_t val) noexcept {
 		return !((((val + 0x4646464646464646) | (val - 0x3030303030303030)) & 0x8080808080808080));
 	}
@@ -305,12 +280,12 @@ namespace jsonifier::internal {
 	}
 
 	JSONIFIER_INLINE constexpr void loopParseIfEightDigits(uint8_t const* __restrict& p, uint8_t const* const pend, uint64_t& i) noexcept {
-		while (((pend - p) >= 8) && isMadeOfEightDigitsFast(read8ToU64(p))) {
-			i = i * 100000000 + parseEightDigitsUnrolled(read8ToU64(p));
+		while (((pend - p) >= 8) && isMadeOfEightDigitsFast(val_loader<uint64_t>::impl(p))) {
+			i = i * 100000000 + parseEightDigitsUnrolled(val_loader<uint64_t>::impl(p));
 			p += 8;
 		}
 		if ((pend - p) >= 4) {
-			uint32_t const val4{ read4ToU32(p) };
+			uint32_t const val4{ static_cast<uint32_t>(val_loader<uint32_t>::impl(p)) };
 			if (isMadeOfFourDigitsFast(val4)) {
 				i = i * 10000 + parseFourDigitsUnrolled(val4);
 				p += 4;
@@ -488,18 +463,18 @@ namespace jsonifier::internal {
 
 	using powers = powers_template<>;
 
-	template<int32_t bitPrecisionNew> JSONIFIER_INLINE constexpr value_128 computeProductApproximation(int64_t q, uint64_t w) noexcept {
+	template<int32_t bitPrecisionNew> JSONIFIER_INLINE constexpr uint128 computeProductApproximation(int64_t q, uint64_t w) noexcept {
 		static constexpr int32_t bitPrecision{ bitPrecisionNew };
 		const int32_t index{ 2 * int32_t(q - powers::smallestPowerOfFive) };
 
-		value_128 firstproduct{ fullMultiplication(w, powers::powerOfFive128[index]) };
+		uint128 firstproduct{ fullMultiplication(w, powers::powerOfFive128[index]) };
 		static_assert((bitPrecision >= 0) && (bitPrecision <= 64), " precision should  be in (0,64]");
 		static constexpr uint64_t precisionMask{ (bitPrecision < 64) ? (static_cast<uint64_t>(0xFFFFFFFFFFFFFFFF) >> bitPrecision) : static_cast<uint64_t>(0xFFFFFFFFFFFFFFFF) };
-		if ((firstproduct.high & precisionMask) == precisionMask) {
-			value_128 secondproduct{ fullMultiplication(w, powers::powerOfFive128[index + 1]) };
-			firstproduct.low += secondproduct.high;
-			if (secondproduct.high > firstproduct.low) {
-				firstproduct.high++;
+		if ((firstproduct.hi & precisionMask) == precisionMask) {
+			uint128 secondproduct{ fullMultiplication(w, powers::powerOfFive128[index + 1]) };
+			firstproduct.lo += secondproduct.hi;
+			if (secondproduct.hi > firstproduct.lo) {
+				firstproduct.hi++;
 			}
 		}
 		return firstproduct;
@@ -526,13 +501,13 @@ namespace jsonifier::internal {
 		int32_t lz{ static_cast<int32_t>(simd::countlZeroUnsafe(w)) };
 		w <<= lz;
 
-		value_128 product{ computeProductApproximation<binary::mantissaExplicitBits + 3>(q, w) };
+		uint128 product{ computeProductApproximation<binary::mantissaExplicitBits + 3>(q, w) };
 
 		static constexpr auto modifiedMantissaBits{ 64 - binary::mantissaExplicitBits - 3 };
-		int32_t upperbit{ int32_t(product.high >> 63) };
+		int32_t upperbit{ int32_t(product.hi >> 63) };
 		int32_t shift{ upperbit + modifiedMantissaBits };
 
-		answer.mantissa = product.high >> shift;
+		answer.mantissa = product.hi >> shift;
 
 		answer.power2 = int32_t(power(int32_t(q)) + upperbit - lz - binary::minimumExponent);
 		static constexpr auto shifted1{ 1ull << binary::mantissaExplicitBits };
@@ -554,8 +529,8 @@ namespace jsonifier::internal {
 			return answer;
 		}
 
-		if ((product.low <= 1) && (q >= binary::minExponentRoundToEven) && (q <= binary::maxExponentRoundToEven) && ((answer.mantissa & 3) == 1)) {
-			if ((answer.mantissa << shift) == product.high) {
+		if ((product.lo <= 1) && (q >= binary::minExponentRoundToEven) && (q <= binary::maxExponentRoundToEven) && ((answer.mantissa & 3) == 1)) {
+			if ((answer.mantissa << shift) == product.hi) {
 				answer.mantissa &= ~1ull;
 			}
 		}
@@ -587,8 +562,8 @@ namespace jsonifier::internal {
 	template<typename binary> JSONIFIER_INLINE constexpr adjusted_mantissa computeError(int64_t q, uint64_t w) noexcept {
 		int32_t lz{ static_cast<int32_t>(simd::countlZero(w)) };
 		w <<= lz;
-		value_128 product{ computeProductApproximation<binary::mantissaExplicitBits + 3>(q, w) };
-		return computeErrorScaled<binary>(q, product.high, lz);
+		uint128 product{ computeProductApproximation<binary::mantissaExplicitBits + 3>(q, w) };
+		return computeErrorScaled<binary>(q, product.hi, lz);
 	}
 
 	using limb = uint64_t;
@@ -803,12 +778,12 @@ namespace jsonifier::internal {
 		carryLocal = limb(z >> limbBits);
 		return limb(z);
 #else
-		value_128 z{ fullMultiplication(x, y) };
+		uint128 z{ fullMultiplication(x, y) };
 		bool overflow;
-		z.low = scalarAdd(z.low, carryLocal, overflow);
-		z.high += static_cast<uint64_t>(overflow);
-		carryLocal = z.high;
-		return z.low;
+		z.lo = scalarAdd(z.lo, carryLocal, overflow);
+		z.hi += static_cast<uint64_t>(overflow);
+		carryLocal = z.hi;
+		return z.lo;
 #endif
 	}
 
@@ -1180,7 +1155,7 @@ namespace jsonifier::internal {
 	}
 
 	template<typename char_types> JSONIFIER_INLINE constexpr void parseEightDigits(const char_types*& p, limb& value, uint64_t& counter, uint64_t& count) noexcept {
-		value = value * 100000000 + parseEightDigitsUnrolled(read8ToU64(p));
+		value = value * 100000000 + parseEightDigitsUnrolled(val_loader<uint64_t>::impl(p));
 		p += 8;
 		counter += 8;
 		count += 8;
