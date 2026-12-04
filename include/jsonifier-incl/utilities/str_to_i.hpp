@@ -665,7 +665,7 @@ namespace jsonifier::internal {
 			}
 		}
 
-		JSONIFIER_NOINLINE static unrestrict_t<read_buffer_ptr> finishParse(value_type& value, read_buffer_ptr iter, read_buffer_ptr end) noexcept {
+		static unrestrict_t<read_buffer_ptr> finishParse(value_type& value, read_buffer_ptr iter, read_buffer_ptr end) noexcept {
 			if (peekByte(iter, end) == uint_c_v<'.'>) [[unlikely]] {
 				++iter;
 				return parseFraction(value, iter, end);
@@ -1435,7 +1435,7 @@ namespace jsonifier::internal {
 			}
 		}
 
-		JSONIFIER_NOINLINE static unrestrict_t<read_buffer_ptr> finishParse(value_type& value, read_buffer_ptr iter, read_buffer_ptr end) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> finishParse(value_type& value, read_buffer_ptr iter, read_buffer_ptr end) noexcept {
 			if (peekByte(iter, end) == uint_c_v<'.'>) [[unlikely]] {
 				++iter;
 				return parseFraction(value, iter, end);
@@ -1642,7 +1642,7 @@ namespace jsonifier::internal {
 			}
 		}
 
-		JSONIFIER_NOINLINE static unrestrict_t<read_buffer_ptr> finishParse(value_type& value, read_buffer_ptr iter, read_buffer_ptr end) noexcept {
+		inline static unrestrict_t<read_buffer_ptr> finishParse(value_type& value, read_buffer_ptr iter, read_buffer_ptr end) noexcept {
 			if (peekByte(iter, end) == uint_c_v<'.'>) [[unlikely]] {
 				++iter;
 				return parseFraction(value, iter, end);
