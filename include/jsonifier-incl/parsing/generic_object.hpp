@@ -72,7 +72,7 @@ namespace jsonifier::generic {
 		JSONIFIER_INLINE generic_object() noexcept = default;
 
 		JSONIFIER_INLINE generic_object(document_state* docNew, internal::read_structural_index_ptr openNew, uint64_t depthNew) noexcept
-			: open{ openNew }, doc{ docNew }, depth{ depthNew } {
+			: open{ openNew }, cleanEnd{ openNew + 1 }, doc{ docNew }, depth{ depthNew } {
 		}
 
 		JSONIFIER_INLINE generic_object(parse_statuses errorCodeNew) noexcept : error_code{ errorCodeNew } {
@@ -123,7 +123,8 @@ namespace jsonifier::generic {
 			value found{ error_code };
 			if (error_code == parse_statuses::success) [[likely]] {
 				settle();
-				found = expectedField(key);
+				cleanEnd = doc->tapeEnd;
+				found	 = expectedField(key);
 				if (found.error_code == parse_statuses::no_such_field) [[unlikely]] {
 					found = indexedField(key);
 				}
@@ -139,7 +140,7 @@ namespace jsonifier::generic {
 			value found{ error_code };
 			if (error_code == parse_statuses::success) [[likely]] {
 				settle();
-				found = scanFields<false>(key, doc->tapeEnd);
+				found = scanFields<false, true>(key, doc->tapeEnd);
 				if (found.error_code == parse_statuses::no_such_field) [[unlikely]] {
 					found = escapeAwareRetryOutline(key, doc->cursor);
 				}
@@ -238,7 +239,19 @@ namespace jsonifier::generic {
 			}
 		}
 
-		template<bool escapeAware> JSONIFIER_INLINE value scanFields(string_view key, internal::read_structural_index_ptr stop) noexcept {
+		JSONIFIER_INLINE bool keyClean(internal::read_structural_index_ptr keyIter) const noexcept {
+			internal::read_buffer_ptr keyStart{ doc->root + *keyIter + 1 };
+			const uint64_t keyLength{ static_cast<uint64_t>(doc->root + *(keyIter + 1) - keyStart) };
+#if JSONIFIER_AVX512 && JSONIFIER_HAS_BMI2
+			if (keyLength <= internal::maskedWidth) [[likely]] {
+				return _mm512_mask_cmpeq_epi8_mask(internal::lengthMask(keyLength), _mm512_maskz_loadu_epi8(internal::lengthMask(keyLength), keyStart),
+						   _mm512_set1_epi8('\\')) == 0;
+			}
+#endif
+			return !internal::memchar<'\\', uint8_t>::impl(keyStart, keyLength);
+		}
+
+		template<bool escapeAware, bool tracked = false> JSONIFIER_INLINE value scanFields(string_view key, internal::read_structural_index_ptr stop) noexcept {
 			document_state* const state = doc;
 			internal::read_structural_index_ptr cursor{ state->cursor };
 			internal::read_structural_index_ptr tapeEnd{ state->tapeEnd };
@@ -247,11 +260,19 @@ namespace jsonifier::generic {
 			if (cursor < stop && state->template charAt<internal::uint_c_v<','>>(cursor)) {
 				++cursor;
 			}
+			[[maybe_unused]] bool clean{ tracked && cursor >= cleanEnd };
 			while (cursor < stop) {
 				const uint8_t current{ state->charAt(cursor) };
 				if (current != internal::uint_c_v<'"'> || cursor + 1 >= tapeEnd || !state->template charAt<internal::uint_c_v<':'>>(cursor + 1)) [[unlikely]] {
 					status = current == internal::uint_c_v<'}'> ? parse_statuses::no_such_field : parse_statuses::unexpected_token;
+					if constexpr (tracked) {
+						escapeFree = escapeFree || (clean && current == internal::uint_c_v<'}'>);
+					}
 					break;
+				}
+				if constexpr (tracked) {
+					clean = clean && keyClean(cursor);
+					cleanEnd = clean ? cursor + 2 : tapeEnd;
 				}
 				bool matched{};
 				if constexpr (escapeAware) {
@@ -272,6 +293,9 @@ namespace jsonifier::generic {
 				const uint8_t separator{ state->charAt(cursor) };
 				if (separator != internal::uint_c_v<','>) [[unlikely]] {
 					status = separator == internal::uint_c_v<'}'> ? parse_statuses::no_such_field : parse_statuses::unexpected_token;
+					if constexpr (tracked) {
+						escapeFree = escapeFree || (clean && separator == internal::uint_c_v<'}'>);
+					}
 					break;
 				}
 				++cursor;
@@ -446,6 +470,7 @@ namespace jsonifier::generic {
 		}
 
 		internal::read_structural_index_ptr open{};
+		internal::read_structural_index_ptr cleanEnd{};
 		document_state* doc{};
 		uint64_t depth{};
 		uint32_t skippedKeys{};
