@@ -211,7 +211,7 @@ namespace jsonifier::generic {
 				return parse_statuses::success;
 			}
 			internal::read_buffer_ptr const firstValueEnd{ position + 1 < state->tapeEnd ? state->root + *(position + 1) : state->end };
-			if (internal::integer_shape_profiler::impl(state->root + *position, firstValueEnd) == internal::number_shapes::short_integer) {
+			if (internal::integer_shape_detector::impl(state->root + *position, firstValueEnd) == internal::number_shapes::short_integer) {
 				return internal::number_array_shaped_loop<internal::number_shapes::short_integer, integer_type>::impl(state, position, depth, out);
 			}
 			return internal::number_array_shaped_loop<internal::number_shapes::general, integer_type>::impl(state, position, depth, out);

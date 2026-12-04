@@ -204,7 +204,7 @@ namespace jsonifier::generic {
 						return value{ parse_statuses::no_such_field };
 					}
 					const uint32_t keyOffset{ static_cast<uint32_t>(cursor - state->tape) };
-					internal::pow2_memcpy::impl<sizeof(uint32_t)>(trailBytes + trailCount * sizeof(uint32_t), &keyOffset);
+					internal::pow2MemcpyWrapper<sizeof(uint32_t)>(trailBytes + trailCount * sizeof(uint32_t), &keyOffset);
 					++trailCount;
 					if (state->template keyMatches<minified>(cursor, key)) {
 						return trailHit(cursor, resumePoint, resumed);
@@ -421,7 +421,7 @@ namespace jsonifier::generic {
 
 		JSONIFIER_INLINE uint32_t trailEntry(uint32_t index) const noexcept {
 			uint32_t keyOffset;
-			internal::pow2_memcpy::impl<sizeof(uint32_t)>(&keyOffset, trailBytes + index * sizeof(uint32_t));
+			internal::pow2MemcpyWrapper<sizeof(uint32_t)>(&keyOffset, trailBytes + index * sizeof(uint32_t));
 			return keyOffset;
 		}
 

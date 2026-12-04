@@ -28,7 +28,3 @@
 #if defined(memmove)
 	#undef memmove
 #endif
-
-#if defined(memset)
-	#undef memset
-#endif

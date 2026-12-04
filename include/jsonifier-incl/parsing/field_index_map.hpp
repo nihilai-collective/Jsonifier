@@ -21,7 +21,7 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE static uint64_t match(const int8_t* controls, int8_t control) noexcept {
 			const jsonifier_simd_int_128 group{ simd::gatherValuesU<jsonifier_simd_int_128>(controls) };
-			const jsonifier_simd_int_128 needles{ simd::setValues<jsonifier_simd_int_128>(static_cast<uint8_t>(control)) };
+			const jsonifier_simd_int_128 needles{ simd::gatherValue<jsonifier_simd_int_128>(static_cast<uint8_t>(control)) };
 			return static_cast<uint64_t>(simd::opBitMaskRaw(simd::opCmpEqRaw(group, needles))) & laneMask;
 		}
 
@@ -111,7 +111,7 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE void reset() noexcept {
 			if (count != 0) {
-				jsonifierMemset<static_cast<std::byte>(emptyControl)>(controls.data(), slotCount);
+				std::memset(controls.data(), static_cast<uint8_t>(emptyControl), slotCount);
 				count = 0;
 			}
 		}
@@ -149,7 +149,7 @@ namespace jsonifier::internal {
 
 		template<typename word_type> JSONIFIER_INLINE static uint64_t loadWord(read_buffer_ptr source) noexcept {
 			word_type word;
-			pow2_memcpy::impl<sizeof(word_type)>(&word, source);
+			pow2MemcpyWrapper<sizeof(word_type)>(&word, source);
 			return static_cast<uint64_t>(word);
 		}
 
@@ -218,7 +218,7 @@ namespace jsonifier::internal {
 			const uint64_t oldSlotCount{ slotCount };
 			controls.reserve(newSlotCount);
 			entries.reserve(newSlotCount);
-			jsonifierMemset<static_cast<std::byte>(emptyControl)>(controls.data(), newSlotCount);
+			std::memset(controls.data(), static_cast<uint8_t>(emptyControl), newSlotCount);
 			slotCount = static_cast<uint32_t>(newSlotCount);
 			groupMask = newSlotCount / groupWidth - 1;
 			for (uint64_t slot{ 0 }; slot < oldSlotCount; ++slot) {

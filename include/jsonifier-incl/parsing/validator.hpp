@@ -166,7 +166,7 @@ namespace jsonifier::internal {
 			if constexpr (std::endian::native == std::endian::little) {
 				while (bound - ptr >= 8) {
 					uint64_t chunk;
-					pow2_memcpy::impl<sizeof(chunk)>(&chunk, ptr);
+					pow2MemcpyWrapper<sizeof(chunk)>(&chunk, ptr);
 					const uint64_t quotes{ chunk ^ 0x2222222222222222ull };
 					const uint64_t backslashes{ chunk ^ 0x5C5C5C5C5C5C5C5Cull };
 					const uint64_t flagged{ (((quotes - 0x0101010101010101ull) & ~quotes) | ((backslashes - 0x0101010101010101ull) & ~backslashes) |
@@ -260,7 +260,7 @@ namespace jsonifier::internal {
 			if constexpr (std::endian::native == std::endian::little) {
 				while (readEnd - newerPtr >= 8) {
 					uint64_t chunk;
-					pow2_memcpy::impl<sizeof(chunk)>(&chunk, newerPtr);
+					pow2MemcpyWrapper<sizeof(chunk)>(&chunk, newerPtr);
 					chunk ^= 0x3030303030303030ull;
 					uint64_t nonDigits{ ((chunk + 0x7676767676767676ull) | chunk) & 0x8080808080808080ull };
 					const auto remaining{ bound - newerPtr };

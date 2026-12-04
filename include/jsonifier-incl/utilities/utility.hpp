@@ -82,7 +82,7 @@ namespace jsonifier::internal {
 	};
 
 	consteval array<char_escape_entry, 256ULL> genCharEscapeEntries() noexcept {
-		constexpr char hexDigits[]{ "0123456789ABCDEF" };
+		static constexpr char hexDigits[]{ "0123456789ABCDEF" };
 		array<char_escape_entry, 256ULL> returnValue{};
 		for (uint64_t x{ 0 }; x < 256ULL; ++x) {
 			if (x < 0x20) {
@@ -359,8 +359,8 @@ namespace jsonifier::internal {
 #if JSONIFIER_PLATFORM_MAC
 
 	template<uint64_t chunkBytes> JSONIFIER_INLINE void copyOverlappingChunks(std::byte* __restrict dst, const std::byte* __restrict src, uint64_t byteCount) {
-		pow2_memcpy::impl<chunkBytes>(dst, src);
-		pow2_memcpy::impl<chunkBytes>(dst + byteCount - chunkBytes, src + byteCount - chunkBytes);
+		pow2MemcpyWrapper<chunkBytes>(dst, src);
+		pow2MemcpyWrapper<chunkBytes>(dst + byteCount - chunkBytes, src + byteCount - chunkBytes);
 	}
 
 	template<uint64_t maxBytes> JSONIFIER_INLINE void jsonifierMemcpyUpTo(void* __restrict dst, const void* __restrict src, uint64_t byteCount) {
@@ -404,7 +404,7 @@ namespace jsonifier::internal {
 			}
 			default: {
 				if constexpr (maxBytes >= 64) {
-					memcpy_wrapper::impl(static_cast<std::byte* __restrict>(dst), byteCount, static_cast<const std::byte* __restrict>(src));
+					memcpyWrapper(static_cast<std::byte* __restrict>(dst), static_cast<const std::byte* __restrict>(src), byteCount);
 				}
 				return;
 			}
@@ -429,8 +429,8 @@ namespace jsonifier::internal {
 		JSONIFIER_INLINE static void impl(std::byte* __restrict dst, const std::byte* __restrict src, uint64_t byteCount) noexcept {
 			std::byte* __restrict dstTail		= dst + byteCount - bucketSize;
 			const std::byte* __restrict srcTail = src + byteCount - bucketSize;
-			(pow2_memcpy::impl<chunkSize>(dst + indices * chunkSize, src + indices * chunkSize), ...);
-			(pow2_memcpy::impl<chunkSize>(dstTail + indices * chunkSize, srcTail + indices * chunkSize), ...);
+			(pow2MemcpyWrapper<chunkSize>(dst + indices * chunkSize, src + indices * chunkSize), ...);
+			(pow2MemcpyWrapper<chunkSize>(dstTail + indices * chunkSize, srcTail + indices * chunkSize), ...);
 		}
 	};
 
@@ -455,7 +455,7 @@ namespace jsonifier::internal {
 		if constexpr (bucketIndex == 1) {
 			*dst = *src;
 		} else if constexpr (bucketIndex == fallbackBucketIndex) {
-			memcpy_wrapper::impl(dst, byteCount, src);
+			memcpyWrapper(dst, src, byteCount);
 		} else if constexpr (bucketIndex > 1) {
 			memcpy_runner<1ull << (bucketIndex - 1)>::impl(dst, src, byteCount);
 		}
@@ -483,22 +483,6 @@ namespace jsonifier::internal {
 	}
 
 #endif
-
-	template<std::byte value, uint64_t maxBytes> JSONIFIER_INLINE void jsonifierMemsetUpTo(void* __restrict dst, uint64_t byteCount) noexcept {
-		memset_wrapper::impl<value>(static_cast<std::byte*>(dst), byteCount);
-	}
-
-	template<std::byte value> JSONIFIER_INLINE void jsonifierMemset(void* __restrict dst, uint64_t byteCount) noexcept {
-		memset_wrapper::impl<value>(static_cast<std::byte*>(dst), byteCount);
-	}
-
-	template<uint64_t maxBytes> JSONIFIER_INLINE void jsonifierMemmoveUpTo(void* dst, const void* src, uint64_t byteCount) noexcept {
-		memmove_wrapper::impl(static_cast<std::byte*>(dst), byteCount, static_cast<const std::byte*>(src));
-	}
-
-	JSONIFIER_INLINE void jsonifierMemmove(void* dst, const void* src, uint64_t byteCount) noexcept {
-		memmove_wrapper::impl(static_cast<std::byte*>(dst), byteCount, static_cast<const std::byte*>(src));
-	}
 
 }
 

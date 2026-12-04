@@ -270,13 +270,13 @@ namespace jsonifier::internal {
 
 	template<typename char_type> JSONIFIER_INLINE constexpr uint64_t read8ToU64(char_type const* chars) noexcept {
 		uint64_t val;
-		pow2_memcpy::impl<sizeof(uint64_t)>(&val, chars);
+		pow2MemcpyWrapper<sizeof(uint64_t)>(&val, chars);
 		return val;
 	}
 
 	template<typename char_type> JSONIFIER_INLINE constexpr uint32_t read4ToU32(char_type const* chars) noexcept {
 		uint32_t val;
-		pow2_memcpy::impl<sizeof(uint32_t)>(&val, chars);
+		pow2MemcpyWrapper<sizeof(uint32_t)>(&val, chars);
 		return val;
 	}
 
@@ -1093,7 +1093,7 @@ namespace jsonifier::internal {
 		static constexpr auto cmpZeros{ intCmpZeros<char_types> };
 		uint64_t val;
 		while (last - first >= cmpLength) {
-			pow2_memcpy::impl<sizeof(uint64_t)>(&val, first);
+			pow2MemcpyWrapper<sizeof(uint64_t)>(&val, first);
 			if (val != cmpZeros) {
 				return true;
 			}
@@ -1113,7 +1113,7 @@ namespace jsonifier::internal {
 		static constexpr auto cmpZeros{ intCmpZeros<char_types> };
 		uint64_t val;
 		while (last - first >= cmpLength) {
-			pow2_memcpy::impl<sizeof(uint64_t)>(&val, first);
+			pow2MemcpyWrapper<sizeof(uint64_t)>(&val, first);
 			if (val != cmpZeros) {
 				break;
 			}
@@ -1443,7 +1443,7 @@ namespace jsonifier::internal {
 		short_integer,
 	};
 
-	struct float_shape_profiler {
+	struct number_shape_detector {
 		static constexpr uint64_t longIntegerThreshold{ 6 };
 		static constexpr uint64_t shortFractionLimit{ 8 };
 
@@ -1474,7 +1474,7 @@ namespace jsonifier::internal {
 		}
 	};
 
-	struct integer_shape_profiler {
+	struct integer_shape_detector {
 		static constexpr uint64_t shortIntegerLimit{ 8 };
 
 		JSONIFIER_INLINE static number_shapes impl(read_buffer_ptr iter, read_buffer_ptr end) noexcept {

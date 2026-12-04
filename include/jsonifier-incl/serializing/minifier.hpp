@@ -58,8 +58,8 @@ namespace jsonifier::internal {
 
 	struct minify_registers {
 		const jsonifier_simd_int_t whitespaceTable{ simd::gatherValues<jsonifier_simd_int_t>(simd::whitespaceArray<simdBytesPerRegister>.data()) };
-		const jsonifier_simd_int_t quoteRegister{ simd::setValues<jsonifier_simd_int_t, '"'>() };
-		const jsonifier_simd_int_t bsRegister{ simd::setValues<jsonifier_simd_int_t, '\\'>() };
+		const jsonifier_simd_int_t quoteRegister{ simd::gatherValue<jsonifier_simd_int_t, '"'>() };
+		const jsonifier_simd_int_t bsRegister{ simd::gatherValue<jsonifier_simd_int_t, '\\'>() };
 #if JSONIFIER_CLMUL || JSONIFIER_SVE2
 		const simd::prefix_xor_op::ones_type prefixXorOnes{ simd::prefix_xor_op::ones() };
 #endif
@@ -81,12 +81,12 @@ namespace jsonifier::internal {
 		}
 
 		JSONIFIER_INLINE static void storeBlock(const simd_array_t block, write_buffer_ptr out) noexcept {
-			simd::storeU(block.template get<0>(), out);
+			simd::storeUHalves(block.template get<0>(), out);
 			if constexpr (simdRegistersPerBlock > 1) {
-				simd::storeU(block.template get<1>(), out + simdBytesPerRegister);
+				simd::storeUHalves(block.template get<1>(), out + simdBytesPerRegister);
 				if constexpr (simdRegistersPerBlock > 2) {
-					simd::storeU(block.template get<2>(), out + simdBytesPerRegister * 2);
-					simd::storeU(block.template get<3>(), out + simdBytesPerRegister * 3);
+					simd::storeUHalves(block.template get<2>(), out + simdBytesPerRegister * 2);
+					simd::storeUHalves(block.template get<3>(), out + simdBytesPerRegister * 3);
 				}
 			}
 		}
