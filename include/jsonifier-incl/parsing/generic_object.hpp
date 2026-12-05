@@ -403,10 +403,39 @@ namespace jsonifier::generic {
 
 		JSONIFIER_NOINLINE value escapeAwareRetryOutline(string_view key, internal::read_structural_index_ptr restorePoint) noexcept {
 			if (!escapeFree && restorePoint < doc->tapeEnd && doc->template charAt<internal::uint_c_v<'}'>>(restorePoint)) {
-				internal::read_buffer_ptr spanStart{ doc->root + *open };
-				escapeFree = !internal::memchar<'\\', uint8_t>::impl(spanStart, static_cast<uint64_t>(doc->root + *restorePoint - spanStart));
+				escapeFree = !keyBackslashWithin(restorePoint);
 			}
 			return escapeAwareRetry(key, restorePoint);
+		}
+
+		JSONIFIER_INLINE bool keyBackslashWithin(internal::read_structural_index_ptr closer) const noexcept {
+			internal::read_buffer_ptr const root{ doc->root };
+			internal::read_buffer_ptr const spanEnd{ root + *closer };
+			internal::read_structural_index_ptr owner{ open };
+			internal::read_buffer_ptr searchFrom{ root + *open };
+			while (searchFrom < spanEnd) {
+				internal::read_buffer_ptr const backslashAt{ internal::memchar<'\\', uint8_t>::impl(searchFrom, static_cast<uint64_t>(spanEnd - searchFrom)) };
+				if (backslashAt == nullptr) {
+					return false;
+				}
+				const uint64_t backslash{ static_cast<uint64_t>(backslashAt - root) };
+				internal::read_structural_index_ptr low{ owner };
+				internal::read_structural_index_ptr high{ closer };
+				while (high - low > 1) {
+					internal::read_structural_index_ptr const middle{ low + (high - low) / 2 };
+					if (*middle <= backslash) {
+						low = middle;
+					} else {
+						high = middle;
+					}
+				}
+				owner = low;
+				if (doc->template charAt<internal::uint_c_v<':'>>(owner + 1)) {
+					return true;
+				}
+				searchFrom = root + *(owner + 1);
+			}
+			return false;
 		}
 
 		JSONIFIER_INLINE value scanBeforeResume(string_view key, internal::read_structural_index_ptr resumePoint) noexcept {
