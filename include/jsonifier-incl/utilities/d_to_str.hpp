@@ -621,6 +621,10 @@ namespace jsonifier::internal {
 				}
 			}
 
+			return writeNonInteger(buffer, binExp, binSig);
+		}
+
+		JSONIFIER_NOINLINE static unrestrict_t<write_buffer_ptr> writeNonInteger(write_buffer_ptr buffer, const int64_t binExp, const typename traits::sig_type binSig) noexcept {
 			const auto* d{ &staticData };
 			JSONIFIER_ASM(("" : "+r"(d)));
 

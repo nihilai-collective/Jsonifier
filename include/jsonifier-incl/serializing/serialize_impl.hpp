@@ -723,6 +723,10 @@ namespace jsonifier::internal {
 		uint64_t power{ 1 };
 		bool profiled{};
 
+		JSONIFIER_NOINLINE static unrestrict_t<write_buffer_ptr> writeGeneral(write_buffer_ptr bufferPtr, const value_type original) noexcept {
+			return to_chars<value_type>::impl(bufferPtr, original);
+		}
+
 		JSONIFIER_INLINE static bool inFixedRange(const double magnitude, const double limitNew) noexcept {
 			return magnitude < limitNew && (magnitude >= minFixedValue || magnitude == 0.0);
 		}
@@ -771,7 +775,7 @@ namespace jsonifier::internal {
 			uint64_t scaled{};
 			if (!exactAt(magnitude, scales[maxDecimals], maxScaledValue / scales[maxDecimals], scaled)) {
 				limit = disabledLimit;
-				return to_chars<value_type>::impl(bufferPtr, original);
+				return writeGeneral(bufferPtr, original);
 			}
 			uint64_t fraction{ scaled - static_cast<uint64_t>(magnitude) * powers[maxDecimals] };
 			uint64_t decimals{ maxDecimals };
@@ -790,7 +794,7 @@ namespace jsonifier::internal {
 			const double value{ static_cast<double>(original) };
 			if constexpr (sizeof(value_type) > sizeof(double)) {
 				if (static_cast<value_type>(value) != original) {
-					return to_chars<value_type>::impl(bufferPtr, original);
+					return writeGeneral(bufferPtr, original);
 				}
 			}
 			const double magnitude{ value < 0.0 ? -value : value };
@@ -805,7 +809,7 @@ namespace jsonifier::internal {
 			if (!profiled) {
 				return profile(bufferPtr, original, value, magnitude);
 			}
-			return to_chars<value_type>::impl(bufferPtr, original);
+			return writeGeneral(bufferPtr, original);
 		}
 	};
 #if JSONIFIER_COMPILER_CLANG
