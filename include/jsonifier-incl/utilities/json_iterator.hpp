@@ -1280,6 +1280,14 @@ namespace jsonifier::internal {
 			return iter < context.endIter && *valuePtr(iter, context) == uint_c_v<charToCheck>;
 		}
 
+		template<typename context_type> JSONIFIER_INLINE static bool skipKeyAndColon(write_structural_index_ptr& iter, context_type& context) noexcept {
+			if ((context.endIter - iter >= 2) && ((context.stringRoot[iter[0]] == uint_c_v<'"'>) & (context.stringRoot[iter[1]] == uint_c_v<':'>))) [[likely]] {
+				iter += 2;
+				return true;
+			}
+			return false;
+		}
+
 		template<typename context_type> JSONIFIER_INLINE static bool arrayStart(write_structural_index_ptr& iter, uint64_t depth, context_type& context) noexcept {
 			return checkDepth(iter, depth, context) && (incrementIfEquals<'['>(iter, context) || reject<parse_statuses::missing_array_start>(iter, context));
 		}
@@ -1342,6 +1350,18 @@ namespace jsonifier::internal {
 			const char first{ static_cast<char>(*valuePtr(iter, context)) };
 			if (first == '{' || first == '[') {
 				int64_t depth{};
+				while (context.endIter - iter >= 4) {
+					const int64_t depth01{ depth + nestingDeltaTable[static_cast<uint64_t>(context.stringRoot[iter[0]])] };
+					const int64_t depth02{ depth01 + nestingDeltaTable[static_cast<uint64_t>(context.stringRoot[iter[1]])] };
+					const int64_t depth03{ depth02 + nestingDeltaTable[static_cast<uint64_t>(context.stringRoot[iter[2]])] };
+					const int64_t depth04{ depth03 + nestingDeltaTable[static_cast<uint64_t>(context.stringRoot[iter[3]])] };
+					if ((depth01 == 0) | (depth02 == 0) | (depth03 == 0) | (depth04 == 0)) {
+						iter += depth01 == 0 ? 1 : depth02 == 0 ? 2 : depth03 == 0 ? 3 : 4;
+						return true;
+					}
+					depth = depth04;
+					iter += 4;
+				}
 				while (iter < context.endIter) {
 					depth += nestingDeltaTable[static_cast<uint64_t>(context.stringRoot[*iter])];
 					++iter;

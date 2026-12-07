@@ -697,15 +697,21 @@ namespace jsonifier::internal {
 							}
 						}
 					}
-					if (!cursor::template checkChar<'"'>(iter, context)) [[unlikely]] {
-						static_cast<void>(cursor::template reject<parse_statuses::missing_key_start>(iter, context));
-						return { iter, parse_results::failed };
+					bool keyCollected{};
+					if constexpr (structural_context_types<context_type>) {
+						keyCollected = cursor::skipKeyAndColon(iter, context);
 					}
-					if (!cursor::skipString(iter, context)) [[unlikely]] {
-						return { iter, parse_results::failed };
-					}
-					if (!cursor::collectObjectColon(iter, context)) [[unlikely]] {
-						return { iter, parse_results::failed };
+					if (!keyCollected) {
+						if (!cursor::template checkChar<'"'>(iter, context)) [[unlikely]] {
+							static_cast<void>(cursor::template reject<parse_statuses::missing_key_start>(iter, context));
+							return { iter, parse_results::failed };
+						}
+						if (!cursor::skipString(iter, context)) [[unlikely]] {
+							return { iter, parse_results::failed };
+						}
+						if (!cursor::collectObjectColon(iter, context)) [[unlikely]] {
+							return { iter, parse_results::failed };
+						}
 					}
 					if (!cursor::skipValue(iter, context)) [[unlikely]] {
 						return { iter, parse_results::failed };
@@ -872,15 +878,21 @@ namespace jsonifier::internal {
 							}
 						}
 					}
-					if (!cursor::template checkChar<'"'>(iter, context)) [[unlikely]] {
-						static_cast<void>(cursor::template reject<parse_statuses::missing_key_start>(iter, context));
-						return { iter, parse_results::failed };
+					bool keyCollected{};
+					if constexpr (structural_context_types<context_type>) {
+						keyCollected = cursor::skipKeyAndColon(iter, context);
 					}
-					if (!cursor::skipString(iter, context)) [[unlikely]] {
-						return { iter, parse_results::failed };
-					}
-					if (!cursor::collectObjectColon(iter, context)) [[unlikely]] {
-						return { iter, parse_results::failed };
+					if (!keyCollected) {
+						if (!cursor::template checkChar<'"'>(iter, context)) [[unlikely]] {
+							static_cast<void>(cursor::template reject<parse_statuses::missing_key_start>(iter, context));
+							return { iter, parse_results::failed };
+						}
+						if (!cursor::skipString(iter, context)) [[unlikely]] {
+							return { iter, parse_results::failed };
+						}
+						if (!cursor::collectObjectColon(iter, context)) [[unlikely]] {
+							return { iter, parse_results::failed };
+						}
 					}
 					if (!cursor::skipValue(iter, context)) [[unlikely]] {
 						return { iter, parse_results::failed };
