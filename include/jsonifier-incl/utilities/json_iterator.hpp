@@ -1350,18 +1350,6 @@ namespace jsonifier::internal {
 			const char first{ static_cast<char>(*valuePtr(iter, context)) };
 			if (first == '{' || first == '[') {
 				int64_t depth{};
-				while (context.endIter - iter >= 4) {
-					const int64_t depth01{ depth + nestingDeltaTable[static_cast<uint64_t>(context.stringRoot[iter[0]])] };
-					const int64_t depth02{ depth01 + nestingDeltaTable[static_cast<uint64_t>(context.stringRoot[iter[1]])] };
-					const int64_t depth03{ depth02 + nestingDeltaTable[static_cast<uint64_t>(context.stringRoot[iter[2]])] };
-					const int64_t depth04{ depth03 + nestingDeltaTable[static_cast<uint64_t>(context.stringRoot[iter[3]])] };
-					if ((depth01 == 0) | (depth02 == 0) | (depth03 == 0) | (depth04 == 0)) {
-						iter += depth01 == 0 ? 1 : depth02 == 0 ? 2 : depth03 == 0 ? 3 : 4;
-						return true;
-					}
-					depth = depth04;
-					iter += 4;
-				}
 				while (iter < context.endIter) {
 					depth += nestingDeltaTable[static_cast<uint64_t>(context.stringRoot[*iter])];
 					++iter;
