@@ -293,6 +293,18 @@ namespace jsonifier::internal {
 		}
 	}
 
+	JSONIFIER_INLINE void parseDigitTail(uint8_t const* __restrict& p, uint8_t const* const pend, uint64_t& i) noexcept {
+		if ((pend - p) >= 4 && isDigit(*p)) {
+			const uint64_t val4{ static_cast<uint32_t>(val_loader<uint32_t>::impl(p)) };
+			const uint64_t nonDigits{ (((val4 + 0x46464646) | (val4 - 0x30303030)) & 0x80808080) | 0x8000000000ull };
+			const uint64_t digitCount{ static_cast<uint64_t>(std::countr_zero(nonDigits)) >> 3 };
+			const uint64_t padBits{ (4 - digitCount) * 8 };
+			const uint64_t padded{ ((val4 << padBits) | (0x30303030ull >> (32 - padBits))) & 0xFFFFFFFFull };
+			i = i * pow10Table[digitCount] + parseFourDigitsUnrolled(static_cast<uint32_t>(padded));
+			p += digitCount;
+		}
+	}
+
 	template<typename unused = void> struct powers_template {
 		static constexpr int32_t smallestPowerOfFive{ binary_format<double>::smallestPowerOfTen };
 		static constexpr int32_t largestPowerOfFive{ binary_format<double>::largestPowerOfTen };
@@ -1569,6 +1581,7 @@ namespace jsonifier::internal {
 			read_buffer_ptr const before{ iter };
 			if constexpr (shape != number_shapes::short_fraction) {
 				loopParseIfEightDigits(iter, end, mantissa);
+				parseDigitTail(iter, end, mantissa);
 			}
 			while ((iter != end) && isDigit(*iter)) {
 				uint8_t digit{ static_cast<uint8_t>(*iter - uint_c_v<'0'>) };

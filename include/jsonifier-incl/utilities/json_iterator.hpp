@@ -704,7 +704,7 @@ namespace jsonifier::internal {
 
 		template<typename context_type> JSONIFIER_INLINE static bool tryFusedCommaIndent(read_buffer_ptr& iter, uint64_t depth, context_type& context) noexcept {
 			const uint64_t predicted{ context.indentSize * depth };
-			if (predicted < 14 && static_cast<uint64_t>(context.endIter - iter) >= 16) [[likely]] {
+			if (predicted <= 14 && static_cast<uint64_t>(context.endIter - iter) > 16) [[likely]] {
 				uint16_t lead{ val_loader<uint16_t>::impl(iter) };
 				const jsonifier_simd_int_128 charValue{ setValues<jsonifier_simd_int_128>(context.wsChar) };
 				const jsonifier_simd_int_128 iterValues{ gatherValuesU<jsonifier_simd_int_128>(iter) };
