@@ -1443,6 +1443,24 @@ namespace jsonifier::internal {
 			if (existingSize > 0) {
 				return implInPlace(value, iter, innerDepth, context, existingSize);
 			}
+			const element_count_hint& hint{ documentHint<value_type>() };
+			const uint64_t highWater{ hint.previous > hint.current ? hint.previous : hint.current };
+			const bool smallArrays{ highWater > 0 && highWater <= maxHintedElements<value_type> };
+			const iterator_type result{ smallArrays ? implDirect(value, iter, innerDepth, context, highWater) : implStaged(value, iter, innerDepth, context) };
+			if (result) [[likely]] {
+				finishInPlace(value, value.size(), value.size());
+			}
+			return result;
+		}
+
+		JSONIFIER_INLINE static iterator_type implDirect(value_type& value, iterator_type iter, uint64_t innerDepth, context_type& context, const uint64_t highWater) {
+			if (value.capacity() < highWater) {
+				value.reserve(highWater);
+			}
+			return implInPlace(value, iter, innerDepth, context, 0);
+		}
+
+		JSONIFIER_INLINE static iterator_type implStaged(value_type& value, iterator_type iter, uint64_t innerDepth, context_type& context) {
 			auto& temp{ valueTemp<value_type> };
 			const uint64_t oldSize{ temp.size() };
 			uint64_t newSize{};
