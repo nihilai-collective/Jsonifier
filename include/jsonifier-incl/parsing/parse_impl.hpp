@@ -1457,10 +1457,19 @@ namespace jsonifier::internal {
 			if (value.capacity() < highWater) {
 				value.reserve(highWater);
 			}
-			return implInPlace(value, iter, innerDepth, context, 0);
+			return appendDirect(value, iter, innerDepth, context);
 		}
 
-		JSONIFIER_INLINE static iterator_type implStaged(value_type& value, iterator_type iter, uint64_t innerDepth, context_type& context) {
+		JSONIFIER_INLINE static void commitStaged(value_type& value, const uint64_t prefix, typename value_type::value_type* staged, const uint64_t stagedCount) {
+			if (prefix == 0) {
+				moveAssignVec(value, staged, staged + stagedCount);
+				return;
+			}
+			value.resize(prefix + stagedCount);
+			std::copy(staged, staged + stagedCount, value.data() + prefix);
+		}
+
+		JSONIFIER_INLINE static iterator_type implStaged(value_type& value, iterator_type iter, uint64_t innerDepth, context_type& context, const uint64_t prefix = 0) {
 			auto& temp{ valueTemp<value_type> };
 			const uint64_t oldSize{ temp.size() };
 			uint64_t newSize{};
@@ -1476,7 +1485,7 @@ namespace jsonifier::internal {
 							continue;
 						}
 						case static_cast<uint64_t>(sep_results::ended): {
-							moveAssignVec(value, beginIter, beginIter + static_cast<int64_t>(newSize));
+							commitStaged(value, prefix, beginIter, newSize);
 							return iter;
 						}
 						default: {
@@ -1495,7 +1504,7 @@ namespace jsonifier::internal {
 						continue;
 					}
 					case static_cast<uint64_t>(sep_results::ended): {
-						moveAssignVec(value, getBeginIterVec(temp), getEndIterVec(temp));
+						commitStaged(value, prefix, temp.data(), newSize);
 						return iter;
 					}
 					default: {
@@ -1530,6 +1539,10 @@ namespace jsonifier::internal {
 					}
 				}
 			}
+			return implStaged(value, iter, innerDepth, context, existingSize);
+		}
+
+		JSONIFIER_INLINE static iterator_type appendDirect(value_type& value, iterator_type iter, uint64_t innerDepth, context_type& context) {
 			while (cursor::notAtEnd(iter, context)) {
 				if (!cursor::template iterateNumber<shape>(value.emplace_back(), iter, context)) [[unlikely]] {
 					return nullptr;
