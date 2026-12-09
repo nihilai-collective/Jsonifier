@@ -18,6 +18,7 @@
 #include <jsonifier-incl/simd/bit_ops.hpp>
 #include <jsonifier-incl/utilities/simd_digits.hpp>
 #include <jsonifier-incl/utilities/i_to_str.hpp>
+#include <cmath>
 
 namespace jsonifier::internal {
 
@@ -619,9 +620,34 @@ namespace jsonifier::internal {
 						return buffer + 2;
 					}
 				}
+				const double magnitude{ value < 0 ? -value : value };
+				if (magnitude >= 1e-3 && magnitude < 1e6) {
+					const double scaled{ std::nearbyint(magnitude * 1e7) };
+					if (std::bit_cast<uint64_t>(scaled / 1e7) == std::bit_cast<uint64_t>(magnitude)) {
+						return writeSevenPlaces(buffer, static_cast<uint64_t>(scaled));
+					}
+				}
 			}
 
 			return writeNonInteger(buffer, binExp, binSig);
+		}
+
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeSevenPlaces(write_buffer_ptr buffer, const uint64_t scaled) noexcept {
+			const uint32_t integral{ static_cast<uint32_t>(scaled / 10'000'000ULL) };
+			const uint32_t fraction{ static_cast<uint32_t>(scaled - integral * 10'000'000ULL) };
+			buffer = digit_writer::writeBelow1e8(buffer, integral);
+			const uint32_t fractionHigh{ fraction / 10'000U };
+			digit_writer::writeFour(buffer, fractionHigh);
+			digit_writer::writeFour(buffer + 4, fraction - fractionHigh * 10'000U);
+			*buffer = '.';
+			uint64_t ascii;
+			pow2_memcpy::impl<8>(&ascii, buffer);
+			const uint64_t nonZeroDigits{ ascii ^ 0x3030303030303030ULL };
+			if constexpr (isBigEndian) {
+				return buffer + 8 - (static_cast<uint64_t>(std::countr_zero(nonZeroDigits)) >> 3);
+			} else {
+				return buffer + 8 - (static_cast<uint64_t>(std::countl_zero(nonZeroDigits)) >> 3);
+			}
 		}
 
 		JSONIFIER_NOINLINE static unrestrict_t<write_buffer_ptr> writeNonInteger(write_buffer_ptr buffer, const int64_t binExp, const typename traits::sig_type binSig) noexcept {

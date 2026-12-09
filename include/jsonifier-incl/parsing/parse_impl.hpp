@@ -1200,6 +1200,13 @@ namespace jsonifier::internal {
 
 	template<typename value_type> static thread_local element_count_hint elementCountHint{};
 
+	struct shape_hint {
+		uint64_t epoch{};
+		number_shapes shape{};
+	};
+
+	template<typename value_type> static thread_local shape_hint floatShapeHint{};
+
 	template<typename value_type> JSONIFIER_INLINE element_count_hint& documentHint() {
 		element_count_hint& hint{ elementCountHint<value_type> };
 		if (hint.epoch != parseEpoch) [[unlikely]] {
@@ -1432,6 +1439,10 @@ namespace jsonifier::internal {
 		using cursor		= cursor_t<options, context_type>;
 
 		JSONIFIER_NOINLINE static iterator_type impl(value_type& value, iterator_type iter, uint64_t innerDepth, context_type& context) {
+			const uint64_t existingSize{ value.size() };
+			if (existingSize > 0) {
+				return implInPlace(value, iter, innerDepth, context, existingSize);
+			}
 			auto& temp{ valueTemp<value_type> };
 			const uint64_t oldSize{ temp.size() };
 			uint64_t newSize{};
@@ -1477,6 +1488,49 @@ namespace jsonifier::internal {
 			cursor::template reject<parse_statuses::unexpected_string_end>(iter, context);
 			return nullptr;
 		}
+
+		JSONIFIER_INLINE static iterator_type implInPlace(value_type& value, iterator_type iter, uint64_t innerDepth, context_type& context, const uint64_t existingSize) {
+			auto* const slots{ value.data() };
+			uint64_t newSize{};
+			while (newSize < existingSize) {
+				if (!cursor::template iterateNumber<shape>(slots[newSize], iter, context)) [[unlikely]] {
+					return nullptr;
+				}
+				++newSize;
+				switch (static_cast<uint64_t>(cursor::collectArraySeparator(iter, innerDepth, context))) {
+					case static_cast<uint64_t>(sep_results::cont): {
+						continue;
+					}
+					case static_cast<uint64_t>(sep_results::ended): {
+						if (newSize < existingSize) [[unlikely]] {
+							value.resize(newSize);
+						}
+						return iter;
+					}
+					default: {
+						return nullptr;
+					}
+				}
+			}
+			while (cursor::notAtEnd(iter, context)) {
+				if (!cursor::template iterateNumber<shape>(value.emplace_back(), iter, context)) [[unlikely]] {
+					return nullptr;
+				}
+				switch (static_cast<uint64_t>(cursor::collectArraySeparator(iter, innerDepth, context))) {
+					case static_cast<uint64_t>(sep_results::cont): {
+						continue;
+					}
+					case static_cast<uint64_t>(sep_results::ended): {
+						return iter;
+					}
+					default: {
+						return nullptr;
+					}
+				}
+			}
+			cursor::template reject<parse_statuses::unexpected_string_end>(iter, context);
+			return nullptr;
+		}
 	};
 
 	template<typename value_type, typename context_type, parse_options options> struct array_value_reader;
@@ -1486,7 +1540,12 @@ namespace jsonifier::internal {
 		using cursor		= cursor_t<options, context_type>;
 
 		template<typename vector_type> JSONIFIER_INLINE static iterator_type impl(vector_type& value, iterator_type iter, uint64_t innerDepth, context_type& context) {
-			switch (static_cast<uint64_t>(float_shape_profiler::impl(cursor::valuePtr(iter, context), cursor::stringEnd(context)))) {
+			shape_hint& hint{ floatShapeHint<vector_type> };
+			if (hint.epoch != parseEpoch) [[unlikely]] {
+				hint.shape = float_shape_profiler::impl(cursor::valuePtr(iter, context), cursor::stringEnd(context));
+				hint.epoch = parseEpoch;
+			}
+			switch (static_cast<uint64_t>(hint.shape)) {
 				case static_cast<uint64_t>(number_shapes::short_fraction): {
 					return array_value_loop<number_shapes::short_fraction, vector_type, context_type, options>::impl(value, iter, innerDepth, context);
 				}
