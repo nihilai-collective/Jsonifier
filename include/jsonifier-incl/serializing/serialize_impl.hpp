@@ -600,7 +600,7 @@ namespace jsonifier::internal {
 		static constexpr char_blitter<"{}"> emptyObject{};
 
 		template<typename value_type_new>
-		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(value_type_new&& __restrict value, write_buffer_ptr bufferPtr, uint64_t indent) noexcept {
+		JSONIFIER_NOINLINE static unrestrict_t<write_buffer_ptr> impl(value_type_new&& __restrict value, write_buffer_ptr bufferPtr, uint64_t indent) noexcept {
 			static constexpr auto memberCount{ coreTupleSize<value_type> };
 
 			if constexpr (memberCount > 0) {
