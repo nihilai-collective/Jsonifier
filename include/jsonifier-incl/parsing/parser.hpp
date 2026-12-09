@@ -58,6 +58,8 @@ namespace jsonifier::internal {
 		}
 	};
 
+	inline thread_local uint64_t parseEpoch{};
+
 	template<typename derived_type_new> struct parser {
 	  public:
 		friend class jsonifier::raw_json_data;
@@ -110,6 +112,7 @@ namespace jsonifier::internal {
 			auto* __restrict rootIter = getBeginIter(in);
 			auto* __restrict endIter  = getEndIter(in);
 			auto newSize{ static_cast<uint64_t>(endIter - rootIter) };
+			++parseEpoch;
 			derivedRef.lastError.clear();
 			if (derivedRef.stringBuffer.size() < newSize) {
 				derivedRef.stringBuffer.resize(newSize);

@@ -1192,14 +1192,32 @@ namespace jsonifier::internal {
 		}
 	};
 
-	template<typename value_type> static thread_local uint64_t elementCountHint{};
+	struct element_count_hint {
+		uint64_t previous{};
+		uint64_t current{};
+		uint64_t epoch{};
+	};
+
+	template<typename value_type> static thread_local element_count_hint elementCountHint{};
+
+	template<typename value_type> JSONIFIER_INLINE element_count_hint& documentHint() {
+		element_count_hint& hint{ elementCountHint<value_type> };
+		if (hint.epoch != parseEpoch) [[unlikely]] {
+			hint.previous = hint.current;
+			hint.current  = 0;
+			hint.epoch	  = parseEpoch;
+		}
+		return hint;
+	}
 
 	template<typename value_type>
 	inline constexpr uint64_t maxHintedElements{ sizeof(typename value_type::value_type) <= 4096 ? 4096 / sizeof(typename value_type::value_type) : 1 };
 
 	template<typename value_type> JSONIFIER_INLINE void reserveFromHint(value_type& value) {
 		if constexpr (reserveable_types<value_type> && !raw_json_types<typename value_type::value_type>) {
-			const uint64_t target{ elementCountHint<value_type> < maxHintedElements<value_type> ? elementCountHint<value_type> : maxHintedElements<value_type> };
+			const element_count_hint& hint{ documentHint<value_type>() };
+			const uint64_t highWater{ hint.previous > hint.current ? hint.previous : hint.current };
+			const uint64_t target{ highWater < maxHintedElements<value_type> ? highWater : maxHintedElements<value_type> };
 			if constexpr (requires { value.capacity(); }) {
 				if (value.capacity() >= target) {
 					return;
@@ -1213,8 +1231,9 @@ namespace jsonifier::internal {
 		if (newSize < oldSize) {
 			value.resize(newSize);
 		}
-		if (newSize > elementCountHint<value_type>) {
-			elementCountHint<value_type> = newSize;
+		element_count_hint& hint{ documentHint<value_type>() };
+		if (newSize > hint.current) {
+			hint.current = newSize;
 		}
 	}
 
