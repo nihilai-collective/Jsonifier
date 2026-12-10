@@ -95,65 +95,126 @@ namespace jsonifier::internal {
 	template<typename value_type> using core_tuple_type = decltype(core<base_t<value_type>>::parseValue);
 	template<typename value_type> inline constexpr uint64_t coreTupleSize{ tupleSizeOf<core_tuple_type<value_type>> };
 
-	template<typename value_type> inline constexpr bool isLeafParseType{ string_types<value_type> || string_view_types<value_type> || bool_types<value_type> ||
-		number_types<value_type> || any_enum_types<value_type> || always_null_types<value_type> };
+	enum class codegen_directions {
+		parse,
+		serialize,
+	};
+
+	template<codegen_directions direction> struct codegen_weights;
+
+	template<> struct codegen_weights<codegen_directions::parse> {
+		static constexpr uint64_t containerOverhead{ 2 };
+		static constexpr uint64_t optionalOverhead{ 1 };
+		static constexpr uint64_t memberOverhead{ 1 };
+		static constexpr uint64_t floatLeaf{ 3 };
+		static constexpr uint64_t stringLeaf{ 2 };
+		static constexpr uint64_t plainLeaf{ 1 };
+	};
+
+	template<> struct codegen_weights<codegen_directions::serialize> {
+		static constexpr uint64_t containerOverhead{ 2 };
+		static constexpr uint64_t optionalOverhead{ 1 };
+		static constexpr uint64_t memberOverhead{ 1 };
+		static constexpr uint64_t floatLeaf{ 4 };
+		static constexpr uint64_t stringLeaf{ 2 };
+		static constexpr uint64_t plainLeaf{ 1 };
+	};
 
 #if JSONIFIER_COMPILER_MSVC
-	inline constexpr uint64_t maxParseInlineMemberCount{ 8 };
+	inline constexpr uint64_t maxParseInlineCost{ 16 };
+	inline constexpr uint64_t maxSerializeInlineCost{ 8 };
 #elif JSONIFIER_COMPILER_CLANG && JSONIFIER_PLATFORM_MAC
-	inline constexpr uint64_t maxParseInlineMemberCount{ 64 };
+	inline constexpr uint64_t maxParseInlineCost{ 128 };
+	inline constexpr uint64_t maxSerializeInlineCost{ 24 };
 #else
-	inline constexpr uint64_t maxParseInlineMemberCount{ 32 };
+	inline constexpr uint64_t maxParseInlineCost{ 64 };
+	inline constexpr uint64_t maxSerializeInlineCost{ 16 };
 #endif
 
-	template<typename value_type, uint64_t budget> consteval uint64_t parseMemberCount() noexcept;
+	template<typename value_type, codegen_directions direction, uint64_t budget> struct codegen_cost;
 
-	template<uint64_t budget, typename... child_types> consteval uint64_t summedChildCount() noexcept {
-		uint64_t total{};
-		static_cast<void>(((total += parseMemberCount<base_t<child_types>, budget>()), ...));
+	template<uint64_t budget> consteval uint64_t saturateCodegenCost(uint64_t total) noexcept {
 		return total > budget ? budget + 1 : total;
 	}
 
-	template<typename value_type, uint64_t budget, uint64_t... indices> consteval uint64_t summedMemberCount(integer_sequence<indices...>) noexcept {
-		return summedChildCount<budget, typename remove_cvref_t<decltype(getBecauseOtherLibAuthorsResolve<indices>(core<value_type>::parseValue))>::member_type...>();
-	}
+	template<codegen_directions direction, uint64_t budget, typename... child_types> struct summed_codegen_cost {
+		static constexpr uint64_t value{ saturateCodegenCost<budget>((0ull + ... + codegen_cost<base_t<child_types>, direction, budget>::value)) };
+	};
 
-	template<typename value_type, uint64_t budget, uint64_t... indices> consteval uint64_t summedTupleElementCount(integer_sequence<indices...>) noexcept {
-		return summedChildCount<budget, decltype(get<indices>(std::declval<value_type&>()))...>();
-	}
-
-	template<typename value_type, uint64_t budget, uint64_t... indices> consteval uint64_t summedVariantAlternativeCount(integer_sequence<indices...>) noexcept {
-		return summedChildCount<budget, decltype(std::get<indices>(std::declval<value_type&>()))...>();
-	}
-
-	template<typename value_type, uint64_t budget> consteval uint64_t parseMemberCount() noexcept {
-		if constexpr (isLeafParseType<value_type>) {
-			return 1;
-		} else if constexpr (budget == 0) {
-			return 1;
-		} else if constexpr (jsonifier_object_types<value_type>) {
-			return summedMemberCount<value_type, budget>(make_integer_sequence<coreTupleSize<value_type>>{});
-		} else if constexpr (map_types<value_type>) {
-			return 1 + summedChildCount<budget - 1, typename value_type::mapped_type>();
-		} else if constexpr (vector_types<value_type>) {
-			return 1 + summedChildCount<budget - 1, typename value_type::value_type>();
-		} else if constexpr (raw_array_types<value_type>) {
-			return 1 + summedChildCount<budget - 1, decltype(std::declval<value_type&>()[0])>();
-		} else if constexpr (tuple_types<value_type>) {
-			return summedTupleElementCount<value_type, budget>(make_integer_sequence<tupleSizeOf<value_type>>{});
-		} else if constexpr (variant_types<value_type>) {
-			return summedVariantAlternativeCount<value_type, budget>(make_integer_sequence<std::variant_size_v<value_type>>{});
-		} else if constexpr (optional_types<value_type>) {
-			return 1 + summedChildCount<budget - 1, typename value_type::value_type>();
-		} else if constexpr (unique_ptr_types<value_type> || shared_ptr_types<value_type> || pointer_types<value_type>) {
-			return 1 + summedChildCount<budget - 1, decltype(*std::declval<value_type&>())>();
-		} else {
-			return 1;
+	template<codegen_directions direction, uint64_t budget, uint64_t overhead, typename child_type> struct wrapped_codegen_cost {
+		static consteval uint64_t impl() noexcept {
+			if constexpr (budget < overhead) {
+				return budget + 1;
+			} else {
+				return saturateCodegenCost<budget>(overhead + codegen_cost<base_t<child_type>, direction, budget - overhead>::value);
+			}
 		}
-	}
 
-	template<typename value_type, uint64_t maxMemberCount> consteval bool inlinableOpType() noexcept {
-		return parseMemberCount<base_t<value_type>, maxMemberCount>() <= maxMemberCount;
-	}
+		static constexpr uint64_t value{ impl() };
+	};
+
+	template<typename value_type, codegen_directions direction, uint64_t budget, typename index_sequence> struct object_codegen_cost;
+
+	template<typename value_type, codegen_directions direction, uint64_t budget, uint64_t... indices>
+	struct object_codegen_cost<value_type, direction, budget, integer_sequence<indices...>> {
+		static constexpr uint64_t memberOverheads{ codegen_weights<direction>::memberOverhead * sizeof...(indices) };
+		static constexpr uint64_t value{ saturateCodegenCost<budget>(memberOverheads +
+			summed_codegen_cost<direction, budget,
+				typename remove_cvref_t<decltype(getBecauseOtherLibAuthorsResolve<indices>(core<value_type>::parseValue))>::member_type...>::value) };
+	};
+
+	template<typename value_type, codegen_directions direction, uint64_t budget, typename index_sequence> struct tuple_codegen_cost;
+
+	template<typename value_type, codegen_directions direction, uint64_t budget, uint64_t... indices>
+	struct tuple_codegen_cost<value_type, direction, budget, integer_sequence<indices...>> {
+		static constexpr uint64_t value{ summed_codegen_cost<direction, budget, decltype(get<indices>(std::declval<value_type&>()))...>::value };
+	};
+
+	template<typename value_type, codegen_directions direction, uint64_t budget, typename index_sequence> struct variant_codegen_cost;
+
+	template<typename value_type, codegen_directions direction, uint64_t budget, uint64_t... indices>
+	struct variant_codegen_cost<value_type, direction, budget, integer_sequence<indices...>> {
+		static constexpr uint64_t value{ summed_codegen_cost<direction, budget, decltype(std::get<indices>(std::declval<value_type&>()))...>::value };
+	};
+
+	template<typename value_type, codegen_directions direction, uint64_t budget> struct codegen_cost {
+		using weights = codegen_weights<direction>;
+
+		static consteval uint64_t impl() noexcept {
+			if constexpr (float_types<value_type>) {
+				return weights::floatLeaf;
+			} else if constexpr (string_types<value_type> || string_view_types<value_type>) {
+				return weights::stringLeaf;
+			} else if constexpr (bool_types<value_type> || number_types<value_type> || any_enum_types<value_type> || always_null_types<value_type>) {
+				return weights::plainLeaf;
+			} else if constexpr (budget == 0) {
+				return 1;
+			} else if constexpr (jsonifier_object_types<value_type>) {
+				return object_codegen_cost<value_type, direction, budget, make_integer_sequence<coreTupleSize<value_type>>>::value;
+			} else if constexpr (map_types<value_type>) {
+				return wrapped_codegen_cost<direction, budget, weights::containerOverhead, typename value_type::mapped_type>::value;
+			} else if constexpr (vector_types<value_type>) {
+				return wrapped_codegen_cost<direction, budget, weights::containerOverhead, typename value_type::value_type>::value;
+			} else if constexpr (raw_array_types<value_type>) {
+				return wrapped_codegen_cost<direction, budget, weights::containerOverhead, decltype(std::declval<value_type&>()[0])>::value;
+			} else if constexpr (tuple_types<value_type>) {
+				return tuple_codegen_cost<value_type, direction, budget, make_integer_sequence<tupleSizeOf<value_type>>>::value;
+			} else if constexpr (variant_types<value_type>) {
+				return variant_codegen_cost<value_type, direction, budget, make_integer_sequence<std::variant_size_v<value_type>>>::value;
+			} else if constexpr (optional_types<value_type>) {
+				return wrapped_codegen_cost<direction, budget, weights::optionalOverhead, typename value_type::value_type>::value;
+			} else if constexpr (unique_ptr_types<value_type> || shared_ptr_types<value_type> || pointer_types<value_type>) {
+				return wrapped_codegen_cost<direction, budget, weights::optionalOverhead, decltype(*std::declval<value_type&>())>::value;
+			} else {
+				return 1;
+			}
+		}
+
+		static constexpr uint64_t value{ impl() };
+	};
+
+	template<typename value_type, codegen_directions direction, uint64_t budget> inline constexpr bool inlineCodegen{
+		codegen_cost<base_t<value_type>, direction, budget>::value <= budget
+	};
 
 }

@@ -599,24 +599,9 @@ namespace jsonifier::internal {
 
 		static constexpr char_blitter<"{}"> emptyObject{};
 		static constexpr auto memberCount{ coreTupleSize<value_type> };
-		static constexpr uint64_t inlineMemberLimit{ 3 };
-
-		template<typename value_type_new>
-		JSONIFIER_NOINLINE static unrestrict_t<write_buffer_ptr> implOutOfLine(value_type_new&& __restrict value, write_buffer_ptr bufferPtr, uint64_t indent) noexcept {
-			return implBody(value, bufferPtr, indent);
-		}
 
 		template<typename value_type_new>
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(value_type_new&& __restrict value, write_buffer_ptr bufferPtr, uint64_t indent) noexcept {
-			if constexpr (memberCount <= inlineMemberLimit) {
-				return implBody(value, bufferPtr, indent);
-			} else {
-				return implOutOfLine(value, bufferPtr, indent);
-			}
-		}
-
-		template<typename value_type_new>
-		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> implBody(value_type_new&& __restrict value, write_buffer_ptr bufferPtr, uint64_t indent) noexcept {
 			if constexpr (memberCount > 0) {
 				const uint64_t innerIndent{ indent + options.indentSize };
 				if constexpr (options.prettify) {
@@ -910,7 +895,7 @@ namespace jsonifier::internal {
 		template<typename value_type_new>
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(value_type_new&& __restrict value, write_buffer_ptr bufferPtr, uint64_t indent) noexcept {
 			const auto newSize{ value.size() };
-			if (newSize > 0) [[likely]] {
+			if (newSize > 0) {
 				const uint64_t innerIndent{ indent + options.indentSize };
 				if constexpr (options.prettify) {
 					open_indent::blitWithOverflow(bufferPtr, innerIndent);

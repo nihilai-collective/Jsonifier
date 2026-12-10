@@ -65,7 +65,7 @@ namespace jsonifier::internal {
 	template<typename v_type, uint64_t digitLength> struct to_chars_internal;
 
 	template<uint_types v_type> struct to_chars_internal<v_type, 5ULL> {
-		inline static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type a{ static_cast<v_type>(value * 3518437209ULL >> 45) };
 			*buf = static_cast<uint8_t>(a + '0');
 			pow2_memcpy::impl<4ULL>(buf + 1, fourDigitData + value - a * 10000);
@@ -74,7 +74,7 @@ namespace jsonifier::internal {
 	};
 
 	template<uint_types v_type> struct to_chars_internal<v_type, 6ULL> {
-		inline static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type ab{ static_cast<v_type>(value * 3518437209ULL >> 45) };
 			pow2_memcpy::impl<2ULL>(buf, twoDigitData + ab);
 			pow2_memcpy::impl<4ULL>(buf + 2, fourDigitData + value - (ab * 10000ULL));
@@ -83,7 +83,7 @@ namespace jsonifier::internal {
 	};
 
 	template<uint_types v_type> struct to_chars_internal<v_type, 7ULL> {
-		inline static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type abc{ static_cast<v_type>(value * 3518437209ULL >> 45) };
 			copy3Digits(buf, abc);
 			pow2_memcpy::impl<4ULL>(buf + 3, fourDigitData + value - (abc * 10000ULL));
@@ -92,7 +92,7 @@ namespace jsonifier::internal {
 	};
 
 	template<uint_types v_type> struct to_chars_internal<v_type, 8ULL> {
-		inline static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type abcd{ static_cast<v_type>(value * 3518437209ULL >> 45) };
 			pow2_memcpy::impl<4ULL>(buf, fourDigitData + abcd);
 			pow2_memcpy::impl<4ULL>(buf + 4, fourDigitData + value - (abcd * 10000ULL));
@@ -101,7 +101,7 @@ namespace jsonifier::internal {
 	};
 
 	template<uint_types v_type> struct to_chars_internal<v_type, 9ULL> {
-		inline static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type a{ static_cast<v_type>(value / 100000000ULL) };
 			const v_type bcdefghi{ static_cast<v_type>(value - a * 100000000ULL) };
 			const v_type bcde{ static_cast<v_type>(bcdefghi * 3518437209ULL >> 45) };
@@ -113,7 +113,7 @@ namespace jsonifier::internal {
 	};
 
 	template<uint_types v_type> struct to_chars_internal<v_type, 10ULL> {
-		inline static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type ab{ static_cast<v_type>(value / 100000000ULL) };
 			const v_type cdefghij{ static_cast<v_type>(value - ab * 100000000ULL) };
 			const v_type cdef{ static_cast<v_type>(cdefghij * 3518437209ULL >> 45) };
@@ -125,7 +125,7 @@ namespace jsonifier::internal {
 	};
 
 	template<uint64_types v_type> struct to_chars_internal<v_type, 11ULL> {
-		inline static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type abc{ value / 100000000ULL };
 			const v_type defghijk{ value - abc * 100000000ULL };
 			const v_type defg{ defghijk * 3518437209ULL >> 45 };
@@ -137,7 +137,7 @@ namespace jsonifier::internal {
 	};
 
 	template<uint64_types v_type> struct to_chars_internal<v_type, 12ULL> {
-		inline static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type abcd{ value / 100000000ULL };
 			const v_type efghijkl{ value - abcd * 100000000ULL };
 			const v_type efgh{ efghijkl * 3518437209ULL >> 45 };
@@ -149,7 +149,7 @@ namespace jsonifier::internal {
 	};
 
 	template<uint64_types v_type> struct to_chars_internal<v_type, 13ULL> {
-		inline static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type abcde{ value / 100000000ULL };
 			const v_type fghijklm{ value - abcde * 100000000ULL };
 			const v_type a{ abcde * 3518437209ULL >> 45 };
@@ -163,7 +163,7 @@ namespace jsonifier::internal {
 	};
 
 	template<uint64_types v_type> struct to_chars_internal<v_type, 14ULL> {
-		inline static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type abcdef{ value / 100000000ULL };
 			const v_type ghijklmn{ value - abcdef * 100000000ULL };
 			const v_type ab{ abcdef * 3518437209ULL >> 45 };
@@ -177,7 +177,7 @@ namespace jsonifier::internal {
 	};
 
 	template<uint64_types v_type> struct to_chars_internal<v_type, 15ULL> {
-		inline static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type abcdefg{ value / 100000000ULL };
 			const v_type hijklmno{ value - abcdefg * 100000000ULL };
 			const v_type abc{ abcdefg * 3518437209ULL >> 45 };
@@ -191,7 +191,7 @@ namespace jsonifier::internal {
 	};
 
 	template<uint64_types v_type> struct to_chars_internal<v_type, 16ULL> {
-		inline static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type abcdefgh{ value / 100000000ULL };
 			const v_type ijklmnop{ value - abcdefgh * 100000000ULL };
 			const v_type abcd{ abcdefgh * 3518437209ULL >> 45 };
@@ -205,7 +205,7 @@ namespace jsonifier::internal {
 	};
 
 	template<uint64_types v_type> struct to_chars_internal<v_type, 17ULL> {
-		inline static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type abcdefghi{ value / 100000000ULL };
 			const v_type jklmnopq{ value - abcdefghi * 100000000ULL };
 			const v_type a{ abcdefghi / 100000000ULL };
@@ -222,7 +222,7 @@ namespace jsonifier::internal {
 	};
 
 	template<uint64_types v_type> struct to_chars_internal<v_type, 18ULL> {
-		inline static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type abcdefghij{ value / 100000000ULL };
 			const v_type klmnopqr{ value - abcdefghij * 100000000ULL };
 			const v_type ab{ abcdefghij / 100000000ULL };
@@ -239,7 +239,7 @@ namespace jsonifier::internal {
 	};
 
 	template<uint64_types v_type> struct to_chars_internal<v_type, 19ULL> {
-		inline static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type abcdefghijk{ value / 100000000ULL };
 			const v_type lmnopqrs{ value - abcdefghijk * 100000000ULL };
 			const v_type abc{ abcdefghijk / 100000000ULL };
@@ -256,7 +256,7 @@ namespace jsonifier::internal {
 	};
 
 	template<uint64_types v_type> struct to_chars_internal<v_type, 20ULL> {
-		inline static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type abcdefghijkl{ value / 100000000ULL };
 			const v_type mnopqrst{ value - abcdefghijkl * 100000000ULL };
 			const v_type abcd{ abcdefghijkl / 100000000ULL };

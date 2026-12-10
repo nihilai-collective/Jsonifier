@@ -25,9 +25,19 @@ namespace jsonifier::internal {
 
 	template<serialize_options options> struct serialize {
 		template<typename value_type_new>
-		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(value_type_new&& __restrict value, write_buffer_ptr bufferPtr, uint64_t indent) noexcept {
+		JSONIFIER_NOINLINE static unrestrict_t<write_buffer_ptr> implOutline(value_type_new&& __restrict value, write_buffer_ptr bufferPtr, uint64_t indent) noexcept {
 			using value_type = remove_cvref_t<value_type_new>;
 			return serialize_impl<value_type, options>::impl(internal::forward<value_type_new>(value), bufferPtr, indent);
+		}
+
+		template<typename value_type_new>
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(value_type_new&& __restrict value, write_buffer_ptr bufferPtr, uint64_t indent) noexcept {
+			using value_type = remove_cvref_t<value_type_new>;
+			if constexpr (inlineCodegen<value_type, codegen_directions::serialize, maxSerializeInlineCost>) {
+				return serialize_impl<value_type, options>::impl(internal::forward<value_type_new>(value), bufferPtr, indent);
+			} else {
+				return implOutline(internal::forward<value_type_new>(value), bufferPtr, indent);
+			}
 		}
 	};
 

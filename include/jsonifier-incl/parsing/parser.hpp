@@ -50,7 +50,7 @@ namespace jsonifier::internal {
 
 		template<typename value_type, typename iterator_type, typename context_type>
 		inline static iterator_type impl(value_type&& value, iterator_type iter, uint64_t depth, context_type& context) {
-			if constexpr (inlinableOpType<remove_cvref_t<value_type>, maxParseInlineMemberCount>()) {
+			if constexpr (inlineCodegen<value_type, codegen_directions::parse, maxParseInlineCost>) {
 				return parse_impl<remove_cvref_t<value_type>, context_type, options>::impl(value, iter, depth, context);
 			} else {
 				return implOutline(value, iter, depth, context);
