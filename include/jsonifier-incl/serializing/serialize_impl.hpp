@@ -599,7 +599,7 @@ namespace jsonifier::internal {
 
 		static constexpr char_blitter<"{}"> emptyObject{};
 		static constexpr auto memberCount{ coreTupleSize<value_type> };
-		static constexpr uint64_t inlineMemberLimit{ 2 };
+		static constexpr uint64_t inlineMemberLimit{ 3 };
 
 		template<typename value_type_new>
 		JSONIFIER_NOINLINE static unrestrict_t<write_buffer_ptr> implOutOfLine(value_type_new&& __restrict value, write_buffer_ptr bufferPtr, uint64_t indent) noexcept {
