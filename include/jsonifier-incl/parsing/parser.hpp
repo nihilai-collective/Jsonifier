@@ -150,7 +150,7 @@ namespace jsonifier::internal {
 			if (close < rootIter || *close != uint_c_v<'"'>) [[unlikely]] {
 				return reportUnterminatedString(beginIter, rootIter, endIter);
 			}
-			if (!assignExactString<cascade_page_safe_loader>(object, rootIter, close, endIter)) [[unlikely]] {
+			if (!assignExactString<cascade_page_safe_loader, options.stringTails>(object, rootIter, close, endIter)) [[unlikely]] {
 				return reportError<parse_statuses::invalid_string_characters>(beginIter, rootIter, endIter);
 			}
 			return true;

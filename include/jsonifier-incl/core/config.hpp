@@ -35,9 +35,16 @@ namespace jsonifier::internal {
 
 namespace jsonifier {
 
+	enum class string_tail_modes : uint8_t {
+		cascade,
+		buffered,
+		masked,
+	};
+
 	struct serialize_options {
 		uint64_t indentSize{ 3 };
 		uint64_t indent{};
+		string_tail_modes stringTails{ string_tail_modes::cascade };
 		char indentChar{ ' ' };
 		bool prescanStrings{};
 		bool prettify{};
@@ -46,6 +53,7 @@ namespace jsonifier {
 	struct parse_options {
 		uint64_t defaultBatchSize{ 1024 * 1024 };
 		uint64_t maxDepth{ 1024 };
+		string_tail_modes stringTails{ string_tail_modes::cascade };
 		bool nullTerminated{ true };
 		bool newLineDelimited{};
 		bool partialRead{};

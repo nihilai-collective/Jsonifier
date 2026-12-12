@@ -488,9 +488,57 @@ namespace jsonifier::internal {
 		}
 	};
 
-#if JSONIFIER_AVX512
 	using cascade_widest_range = make_ascending_range<startIndex, startIndex + 1>;
 
+	template<uint64_t width> struct cascade_buffered_tail {
+		using lane = cascade_lanes<width>;
+
+		JSONIFIER_INLINE static simd_register_t<width> load(read_buffer_ptr src, const uint64_t count) noexcept {
+			alignas(width) uint8_t buffer[width]{};
+			memcpy_wrapper::impl(+buffer, count, src);
+			return simd::gatherValues<simd_register_t<width>>(std::bit_cast<const simd_register_t<width>*>(+buffer));
+		}
+
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> exact(read_buffer_ptr src, read_buffer_ptr contentEnd, write_buffer_ptr dst, utf8_validation_state& state) noexcept {
+			const simd_register_t<width> slashes{ lane::template splat<uint_c_v<'\\'>>() };
+			const simd_register_t<width> quotes{ lane::template splat<uint_c_v<'"'>>() };
+			const simd_register_t<width> spaces{ lane::template splat<0x20>() };
+			cascade_validator<width> validator{ state };
+			while (src < contentEnd) {
+				const uint64_t remaining{ static_cast<uint64_t>(contentEnd - src) };
+				const simd_register_t<width> values{ load(src, remaining) };
+				validator.checkRegister(values);
+				const uint64_t stopMask{ lane::stops(values, quotes, slashes, spaces) & lane::below(remaining) };
+				if (stopMask == 0) {
+					memcpy_wrapper::impl(dst, remaining, src);
+					validator.flush();
+					return state.error ? nullptr : dst + remaining;
+				}
+				const uint64_t offset{ static_cast<uint64_t>(std::countr_zero(stopMask)) };
+				memcpy_wrapper::impl(dst, offset, src);
+				src += offset;
+				dst += offset;
+				if (validator.hardErrors() || !cascade_unescaper::impl(src, contentEnd, dst)) [[unlikely]] {
+					return nullptr;
+				}
+				validator.reset();
+			}
+			validator.flush();
+			return state.error ? nullptr : dst;
+		}
+
+		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> closingQuote(read_buffer_ptr openQuote, read_buffer_ptr bound) noexcept {
+			const uint64_t count{ static_cast<uint64_t>(bound - openQuote) };
+			const uint64_t quoteMask{ lane::bits(simd::opCmpEqRaw(load(openQuote, count), lane::template splat<uint_c_v<'"'>>())) & lane::below(count) };
+			return openQuote + (std::bit_width(quoteMask) - 1);
+		}
+	};
+
+	template<string_tail_modes tails> struct cascade_tail_kernel {
+		using type = cascade_buffered_tail<cascadeWidestBytes>;
+	};
+
+#if JSONIFIER_AVX512
 	struct cascade_masked_tail {
 		using lane = cascade_lanes<64>;
 
@@ -552,24 +600,28 @@ namespace jsonifier::internal {
 			return !state.error && !state.prevIncomplete;
 		}
 	};
+
+	template<> struct cascade_tail_kernel<string_tail_modes::masked> {
+		using type = cascade_masked_tail;
+	};
 #endif
 
 	struct string_cascade {
-		template<typename loader = cascade_bounded_loader>
+		template<typename loader = cascade_bounded_loader, string_tail_modes tails = string_tail_modes::cascade>
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> exactImpl(read_buffer_ptr src, read_buffer_ptr contentEnd, [[maybe_unused]] read_buffer_ptr docEnd,
 			write_buffer_ptr dst) noexcept {
 			utf8_validation_state state{};
-#if JSONIFIER_AVX512
-			if (!string_parse_executor<cascade_exact_step, cascade_widest_range>::impl(src, contentEnd, dst, state)) [[unlikely]] {
-				return nullptr;
+			if constexpr (tails == string_tail_modes::cascade) {
+				if (!string_parse_executor<cascade_exact_step, cascade_range>::impl(src, contentEnd, dst, state)) [[unlikely]] {
+					return nullptr;
+				}
+				return cascade_exact_tail<loader>::impl(src, contentEnd, docEnd, dst, state);
+			} else {
+				if (!string_parse_executor<cascade_exact_step, cascade_widest_range>::impl(src, contentEnd, dst, state)) [[unlikely]] {
+					return nullptr;
+				}
+				return cascade_tail_kernel<tails>::type::exact(src, contentEnd, dst, state);
 			}
-			return cascade_masked_tail::exact(src, contentEnd, dst, state);
-#else
-			if (!string_parse_executor<cascade_exact_step, cascade_range>::impl(src, contentEnd, dst, state)) [[unlikely]] {
-				return nullptr;
-			}
-			return cascade_exact_tail<loader>::impl(src, contentEnd, docEnd, dst, state);
-#endif
 		}
 
 		JSONIFIER_INLINE static cascade_status openTail(read_buffer_ptr& src, read_buffer_ptr docEnd, write_buffer_ptr& dst, utf8_validation_state& state) noexcept {
@@ -629,10 +681,10 @@ namespace jsonifier::internal {
 			return nullptr;
 		}
 
-		template<typename loader = cascade_bounded_loader, typename char_type>
+		template<typename loader = cascade_bounded_loader, string_tail_modes tails = string_tail_modes::cascade, typename char_type>
 		JSONIFIER_INLINE static char_type* exact(read_buffer_ptr src, read_buffer_ptr contentEnd, read_buffer_ptr docEnd, char_type* dst) noexcept {
 			write_buffer_ptr const begin{ std::bit_cast<write_buffer_ptr>(dst) };
-			write_buffer_ptr const finish{ exactImpl<loader>(src, contentEnd, docEnd, begin) };
+			write_buffer_ptr const finish{ exactImpl<loader, tails>(src, contentEnd, docEnd, begin) };
 			return finish != nullptr ? dst + (finish - begin) : nullptr;
 		}
 
@@ -646,23 +698,24 @@ namespace jsonifier::internal {
 			return { static_cast<uint64_t>(finish - begin), static_cast<uint64_t>(close - src) };
 		}
 
+		template<string_tail_modes tails = string_tail_modes::cascade>
 		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> findClosingQuote(read_buffer_ptr openQuote, read_buffer_ptr bound) noexcept {
 			read_buffer_ptr close{};
-#if JSONIFIER_AVX512
-			if (!string_parse_executor<cascade_closing_quote_step, cascade_widest_range>::impl(openQuote, bound, close)) {
-				return close;
+			if constexpr (tails == string_tail_modes::cascade) {
+				if (!string_parse_executor<cascade_closing_quote_step, cascade_range>::impl(openQuote, bound, close)) {
+					return close;
+				}
+				return cascade_closing_quote_swar::impl(openQuote, bound);
+			} else {
+				if (!string_parse_executor<cascade_closing_quote_step, cascade_widest_range>::impl(openQuote, bound, close)) {
+					return close;
+				}
+				return cascade_tail_kernel<tails>::type::closingQuote(openQuote, bound);
 			}
-			return cascade_masked_tail::closingQuote(openQuote, bound);
-#else
-			if (!string_parse_executor<cascade_closing_quote_step, cascade_range>::impl(openQuote, bound, close)) {
-				return close;
-			}
-			return cascade_closing_quote_swar::impl(openQuote, bound);
-#endif
 		}
 	};
 
-	template<typename string_type, typename loader> struct cascade_exact_context {
+	template<typename string_type, typename loader, string_tail_modes tails> struct cascade_exact_context {
 		cascade_exact_context() = delete;
 
 		JSONIFIER_INLINE cascade_exact_context(read_buffer_ptr srcNew, read_buffer_ptr contentEndNew, read_buffer_ptr docEndNew, bool& successNew) noexcept
@@ -675,7 +728,7 @@ namespace jsonifier::internal {
 		cascade_exact_context(const cascade_exact_context&)			   = delete;
 
 		JSONIFIER_INLINE_EXCEPT_GCC uint64_t operator()(remove_pointer_t<typename string_type::pointer>* __restrict ptrNew, uint64_t) const noexcept {
-			const auto finish{ string_cascade::exact<loader>(src, contentEnd, docEnd, ptrNew) };
+			const auto finish{ string_cascade::exact<loader, tails>(src, contentEnd, docEnd, ptrNew) };
 			success = finish != nullptr;
 			return success ? static_cast<uint64_t>(finish - ptrNew) : uint64_t{};
 		}
@@ -686,18 +739,18 @@ namespace jsonifier::internal {
 		bool& success;
 	};
 
-	template<typename loader = cascade_bounded_loader, typename string_type>
+	template<typename loader = cascade_bounded_loader, string_tail_modes tails = string_tail_modes::cascade, typename string_type>
 	JSONIFIER_INLINE bool assignExactString(string_type& value, read_buffer_ptr src, read_buffer_ptr contentEnd, read_buffer_ptr docEnd) {
 		const uint64_t rawLength{ static_cast<uint64_t>(contentEnd - src) };
 		if constexpr (resize_and_overwriteable_types<string_type>) {
 			bool success{};
-			value.resize_and_overwrite(rawLength, cascade_exact_context<string_type, loader>{ src, contentEnd, docEnd, success });
+			value.resize_and_overwrite(rawLength, cascade_exact_context<string_type, loader, tails>{ src, contentEnd, docEnd, success });
 			return success;
 		} else {
 			if constexpr (resizeable_types<string_type>) {
 				value.resize(rawLength);
 			}
-			const auto finish{ string_cascade::exact<loader>(src, contentEnd, docEnd, value.data()) };
+			const auto finish{ string_cascade::exact<loader, tails>(src, contentEnd, docEnd, value.data()) };
 			if (finish == nullptr) [[unlikely]] {
 				return false;
 			}
@@ -708,19 +761,19 @@ namespace jsonifier::internal {
 		}
 	}
 
-	template<bool minified, typename string_type>
+	template<bool minified, string_tail_modes tails = string_tail_modes::cascade, typename string_type>
 	JSONIFIER_INLINE bool assignBoundedString(string_type& value, read_buffer_ptr src, read_buffer_ptr bound, read_buffer_ptr docEnd, uint64_t& rawLength) {
 		read_buffer_ptr close;
 		if constexpr (minified) {
 			close = bound - 1;
 		} else {
-			close = string_cascade::findClosingQuote(src - 1, bound);
+			close = string_cascade::findClosingQuote<tails>(src - 1, bound);
 		}
 		if (close < src || *close != uint_c_v<'"'>) [[unlikely]] {
 			return false;
 		}
 		rawLength = static_cast<uint64_t>(close - src);
-		return assignExactString(value, src, close, docEnd);
+		return assignExactString<cascade_bounded_loader, tails>(value, src, close, docEnd);
 	}
 
 	struct cascade_quote_result {

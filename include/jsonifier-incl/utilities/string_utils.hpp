@@ -531,8 +531,84 @@ namespace jsonifier::internal {
 			return requiredSize;
 		}
 
+		using tail_list		 = type_list_element_t<startIndex, simd::avx_integer_list>;
+		using tail_integer_type = typename tail_list::integer_type;
+		using tail_simd_type	 = typename tail_list::type::type;
+		static constexpr uint64_t tailWidth{ tail_list::bytesProcessed };
+		static constexpr uint64_t tailBitsPerByte{ sizeof(tail_integer_type) * 8 / tailWidth };
+		static constexpr uint64_t tailLaneBits{ tailBitsPerByte * 16 };
+		static constexpr bool tailMaskedLoads{ JSONIFIER_AVX512 && tailWidth == 64 && options.stringTails == string_tail_modes::masked };
+
+		template<typename basic_iterator01> JSONIFIER_INLINE static tail_simd_type tailLoad(basic_iterator01 string1Start, const uint64_t remaining) noexcept {
+#if JSONIFIER_AVX512
+			if constexpr (tailMaskedLoads) {
+				return _mm512_maskz_loadu_epi8(_bzhi_u64(std::numeric_limits<uint64_t>::max(), static_cast<uint32_t>(remaining)), &*string1Start);
+			}
+#endif
+			alignas(tailWidth) uint8_t buffer[tailWidth]{};
+			memcpy_wrapper::impl(+buffer, remaining, &*string1Start);
+			return simd::gatherValuesU<tail_simd_type>(+buffer);
+		}
+
+		template<typename basic_iterator01, typename basic_iterator02>
+		JSONIFIER_INLINE static void tailStore(basic_iterator02 string2, basic_iterator01 string1Start, [[maybe_unused]] const tail_simd_type values, const uint64_t remaining) noexcept {
+#if JSONIFIER_AVX512
+			if constexpr (tailMaskedLoads) {
+				_mm512_mask_storeu_epi8(&*string2, _bzhi_u64(std::numeric_limits<uint64_t>::max(), static_cast<uint32_t>(remaining)), values);
+				return;
+			}
+#endif
+			memcpy_wrapper::impl(&*string2, remaining, &*string1Start);
+		}
+
+		template<typename basic_iterator01, typename basic_iterator02>
+		JSONIFIER_INLINE static basic_iterator02 tailEscape(basic_iterator01& string1Start, const basic_iterator01 string1End, basic_iterator02 string2, uint64_t escapeMask) noexcept {
+			if constexpr (tailLaneBits >= 64) {
+				return escapeLane<tailBitsPerByte>(string1Start, string1End, string2, escapeMask);
+			} else {
+				while (true) {
+					const basic_iterator01 laneEnd{ string1End - string1Start > 16 ? string1Start + 16 : string1End };
+					string2 = escapeLane<tailBitsPerByte>(string1Start, laneEnd, string2, escapeMask & ((uint64_t{ 1 } << tailLaneBits) - 1));
+					if (string1Start == string1End) {
+						return string2;
+					}
+					escapeMask >>= tailLaneBits;
+				}
+			}
+		}
+
+		template<typename basic_iterator01, typename basic_iterator02>
+		JSONIFIER_INLINE static basic_iterator02 tailFinish(basic_iterator01& string1Start, const basic_iterator01 string1End, basic_iterator02 string2) noexcept {
+			const uint64_t remaining{ static_cast<uint64_t>(string1End - string1Start) };
+			if (remaining == 0) {
+				return string2;
+			}
+			const tail_simd_type values{ tailLoad(string1Start, remaining) };
+			const tail_simd_type simdValues01{ simd::setValues<tail_simd_type, '"'>() };
+			const tail_simd_type simdValues02{ simd::setValues<tail_simd_type, '\\'>() };
+			const tail_simd_type simdValues03{ simd::setValues<tail_simd_type, 0x20>() };
+			const uint64_t keep{ (uint64_t{ 1 } << (tailBitsPerByte * remaining)) - 1 };
+			const uint64_t escapeMask{ static_cast<uint64_t>(escapeBits<tail_integer_type>(values, simdValues01, simdValues02, simdValues03)) & keep };
+			if (escapeMask == 0) [[likely]] {
+				tailStore(string2, string1Start, values, remaining);
+				string1Start = string1End;
+				return string2 + remaining;
+			}
+			return tailEscape(string1Start, string1End, string2, escapeMask);
+		}
+
+		template<typename basic_iterator01, typename basic_iterator02>
+		JSONIFIER_INLINE static basic_iterator02 tailImpl(basic_iterator01 string1Start, basic_iterator02 string2, uint64_t lengthNew) noexcept {
+			const basic_iterator01 string1End{ string1Start + lengthNew };
+			string_parse_executor<string_serialize_step, make_ascending_range<startIndex, startIndex + 1>>::impl(string1Start, string1End, string2);
+			return tailFinish(string1Start, string1End, string2);
+		}
+
 		template<typename basic_iterator01, typename basic_iterator02>
 		JSONIFIER_INLINE static basic_iterator02 impl(basic_iterator01 string1Start, basic_iterator02 string2, uint64_t lengthNew) noexcept {
+			if constexpr (options.stringTails != string_tail_modes::cascade) {
+				return tailImpl(string1Start, string2, lengthNew);
+			}
 			if (lengthNew < 16) {
 				if ((std::bit_cast<uint64_t>(&*string1Start) & (pageSize - 1)) <= pageSize - 16) [[likely]] {
 					return pageSafeShortImpl(string1Start, lengthNew, string2);

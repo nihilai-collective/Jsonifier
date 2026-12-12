@@ -63,7 +63,8 @@ namespace jsonifier::generic {
 			return parse_statuses::success;
 		}
 
-		template<internal::buffer_like_types string_type> [[nodiscard]] JSONIFIER_INLINE parse_statuses getString(string_type& out) const {
+		template<string_tail_modes tails = string_tail_modes::cascade, internal::buffer_like_types string_type>
+		[[nodiscard]] JSONIFIER_INLINE parse_statuses getString(string_type& out) const {
 			if (error_code != parse_statuses::success) [[unlikely]] {
 				return error_code;
 			}
@@ -72,7 +73,7 @@ namespace jsonifier::generic {
 			}
 			consume();
 			internal::read_buffer_ptr stringStart{ doc->root + *iter + 1 };
-			if (const uint64_t directLength = zeroCopyLength<true>(stringStart); directLength != noZeroCopy) [[likely]] {
+			if (const uint64_t directLength = zeroCopyLength<true, tails>(stringStart); directLength != noZeroCopy) [[likely]] {
 				if (!closesDocument(iter, stringStart + directLength)) [[unlikely]] {
 					return parse_statuses::unfinished_input;
 				}
@@ -88,7 +89,7 @@ namespace jsonifier::generic {
 				return closeStatus;
 			}
 			uint64_t rawLength{};
-			if (!internal::assignBoundedString<minified>(out, stringStart, doc->root + *(iter + 1), doc->end, rawLength)) [[unlikely]] {
+			if (!internal::assignBoundedString<minified, tails>(out, stringStart, doc->root + *(iter + 1), doc->end, rawLength)) [[unlikely]] {
 				return parse_statuses::invalid_string_characters;
 			}
 			return parse_statuses::success;
@@ -263,7 +264,27 @@ namespace jsonifier::generic {
 		}
 
 		JSONIFIER_INLINE static string_stop_masks stringStopMasks(internal::read_buffer_ptr current) noexcept {
-			const internal::jsonifier_simd_int_t values{ internal::simd::gatherValuesU<internal::jsonifier_simd_int_t>(current) };
+			return stringStopMasksOf(internal::simd::gatherValuesU<internal::jsonifier_simd_int_t>(current));
+		}
+
+		template<string_tail_modes tails> JSONIFIER_INLINE static internal::jsonifier_simd_int_t tailValues(internal::read_buffer_ptr current, uint64_t remaining) noexcept {
+#if JSONIFIER_AVX512 && JSONIFIER_HAS_BMI2
+			if constexpr (tails == string_tail_modes::masked) {
+				return _mm512_maskz_loadu_epi8(internal::lengthMask(remaining), current);
+			}
+#endif
+			alignas(internal::simdBytesPerRegister) uint8_t buffer[internal::simdBytesPerRegister]{};
+			internal::memcpy_wrapper::impl(+buffer, remaining, current);
+			return internal::simd::gatherValuesU<internal::jsonifier_simd_int_t>(+buffer);
+		}
+
+		template<string_tail_modes tails> JSONIFIER_INLINE static string_stop_masks stringTailStopMasks(internal::read_buffer_ptr current, uint64_t remaining) noexcept {
+			const string_stop_masks masks{ stringStopMasksOf(tailValues<tails>(current, remaining)) };
+			const uint64_t keep{ (uint64_t{ 1 } << (remaining << stopMaskLaneShift)) - 1 };
+			return { masks.nonAscii & keep, masks.stops & keep };
+		}
+
+		JSONIFIER_INLINE static string_stop_masks stringStopMasksOf(const internal::jsonifier_simd_int_t values) noexcept {
 			const internal::jsonifier_simd_int_t backslashes{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<'\\'>) };
 			const internal::jsonifier_simd_int_t quotes{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<'"'>) };
 			const internal::jsonifier_simd_int_t controlCeiling{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<0x20>) };
@@ -327,7 +348,8 @@ namespace jsonifier::generic {
 			return valueStart + atomSize == doc->end || internal::validPostPrimitiveTable[static_cast<uint64_t>(valueStart[atomSize])];
 		}
 
-		template<bool allowNonAscii> JSONIFIER_INLINE uint64_t zeroCopyLength(internal::read_buffer_ptr stringStart) const noexcept {
+		template<bool allowNonAscii, string_tail_modes tails = string_tail_modes::cascade>
+		JSONIFIER_INLINE uint64_t zeroCopyLength(internal::read_buffer_ptr stringStart) const noexcept {
 			internal::read_buffer_ptr current{ stringStart };
 			bool sawNonAscii{};
 			if (static_cast<uint64_t>(doc->end - current) >= internal::simdBytesPerRegister) [[likely]] {
@@ -345,6 +367,15 @@ namespace jsonifier::generic {
 					}
 					current += internal::simdBytesPerRegister;
 				}
+			}
+			if constexpr (tails != string_tail_modes::cascade) {
+				if (current < doc->end) {
+					const string_stop_masks masks{ selectStops<allowNonAscii>(stringTailStopMasks<tails>(current, static_cast<uint64_t>(doc->end - current))) };
+					if (masks.stops != 0) [[likely]] {
+						return resolveMaskedStop(stringStart, current, masks, sawNonAscii);
+					}
+				}
+				return noZeroCopy;
 			}
 			uint8_t accumulated{ static_cast<uint8_t>(sawNonAscii ? 0x80 : 0x00) };
 			for (; current < doc->end; ++current) {
