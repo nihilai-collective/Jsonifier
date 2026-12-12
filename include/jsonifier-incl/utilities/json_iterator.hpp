@@ -670,7 +670,25 @@ namespace jsonifier::internal {
 			return setTag(iterLocal, indent_result_types::success);
 		}
 
+		template<typename context_type> JSONIFIER_INLINE static bool tryFusedNewlineIndent(read_buffer_ptr& iter, uint64_t depth, context_type& context) noexcept {
+			const uint64_t predicted{ context.indentSize * depth };
+			if (predicted <= 14 && static_cast<uint64_t>(context.endIter - iter) > 16) [[likely]] {
+				const jsonifier_simd_int_128 charValue{ setValues<jsonifier_simd_int_128>(context.wsChar) };
+				const jsonifier_simd_int_128 iterValues{ gatherValuesU<jsonifier_simd_int_128>(iter) };
+				const uint32_t wsMask{ static_cast<uint32_t>(static_cast<uint16_t>(opCmpEq(charValue, iterValues))) };
+				const uint32_t wanted{ ((uint32_t{ 1 } << predicted) - 1u) << 1u };
+				if (*iter == uint_c_v<'\n'> && (wsMask & wanted) == wanted && !whitespaceTable[static_cast<uint64_t>(iter[predicted + 1])]) [[likely]] {
+					iter += predicted + 1;
+					return true;
+				}
+			}
+			return false;
+		}
+
 		template<typename context_type> JSONIFIER_INLINE static void skipWhitespacePredicted(read_buffer_ptr& iter, const uint64_t depth, context_type& context) noexcept {
+			if (tryFusedNewlineIndent(iter, depth, context)) [[likely]] {
+				return;
+			}
 			if (atNewline(iter, context)) [[likely]] {
 				read_buffer_ptr probe{ skipNewline(iter, context) };
 				const uint64_t predicted{ context.indentSize * depth };
