@@ -502,8 +502,8 @@ namespace jsonifier::internal {
 			return _mm512_maskz_loadu_epi8(keepMask, src);
 		}
 
-		JSONIFIER_INLINE static void store(write_buffer_ptr dst, const uint64_t keepMask, const simd_register_t<64> values) noexcept {
-			_mm512_mask_storeu_epi8(dst, keepMask, values);
+		JSONIFIER_INLINE static void store(write_buffer_ptr dst, read_buffer_ptr src, const uint64_t count) noexcept {
+			memcpy_wrapper::impl(dst, count, src);
 		}
 
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> exact(read_buffer_ptr src, read_buffer_ptr contentEnd, write_buffer_ptr dst, utf8_validation_state& state) noexcept {
@@ -518,12 +518,12 @@ namespace jsonifier::internal {
 				validator.checkRegister(values);
 				const uint64_t stopMask{ lane::stops(values, quotes, slashes, spaces) & keepMask };
 				if (stopMask == 0) {
-					store(dst, keepMask, values);
+					store(dst, src, remaining);
 					validator.flush();
 					return state.error ? nullptr : dst + remaining;
 				}
 				const uint64_t offset{ static_cast<uint64_t>(std::countr_zero(stopMask)) };
-				store(dst, keep(offset), values);
+				store(dst, src, offset);
 				src += offset;
 				dst += offset;
 				if (validator.hardErrors() || !cascade_unescaper::impl(src, contentEnd, dst)) [[unlikely]] {
