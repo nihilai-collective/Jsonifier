@@ -263,7 +263,18 @@ namespace jsonifier::generic {
 		}
 
 		JSONIFIER_INLINE static string_stop_masks stringStopMasks(internal::read_buffer_ptr current) noexcept {
-			const internal::jsonifier_simd_int_t values{ internal::simd::gatherValuesU<internal::jsonifier_simd_int_t>(current) };
+			return stringStopMasksOf(internal::simd::gatherValuesU<internal::jsonifier_simd_int_t>(current));
+		}
+
+#if JSONIFIER_AVX512 && JSONIFIER_HAS_BMI2
+		JSONIFIER_INLINE static string_stop_masks stringTailStopMasks(internal::read_buffer_ptr current, uint64_t remaining) noexcept {
+			const uint64_t keep{ internal::lengthMask(remaining) };
+			const string_stop_masks masks{ stringStopMasksOf(_mm512_maskz_loadu_epi8(keep, current)) };
+			return { masks.nonAscii & keep, masks.stops & keep };
+		}
+#endif
+
+		JSONIFIER_INLINE static string_stop_masks stringStopMasksOf(const internal::jsonifier_simd_int_t values) noexcept {
 			const internal::jsonifier_simd_int_t backslashes{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<'\\'>) };
 			const internal::jsonifier_simd_int_t quotes{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<'"'>) };
 			const internal::jsonifier_simd_int_t controlCeiling{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<0x20>) };
@@ -346,6 +357,14 @@ namespace jsonifier::generic {
 					current += internal::simdBytesPerRegister;
 				}
 			}
+#if JSONIFIER_AVX512 && JSONIFIER_HAS_BMI2
+			if (current < doc->end) {
+				if (const string_stop_masks masks = selectStops<allowNonAscii>(stringTailStopMasks(current, static_cast<uint64_t>(doc->end - current))); masks.stops != 0) [[likely]] {
+					return resolveMaskedStop(stringStart, current, masks, sawNonAscii);
+				}
+			}
+			return noZeroCopy;
+#else
 			uint8_t accumulated{ static_cast<uint8_t>(sawNonAscii ? 0x80 : 0x00) };
 			for (; current < doc->end; ++current) {
 				const uint8_t currentChar{ static_cast<uint8_t>(*current) };
@@ -355,6 +374,7 @@ namespace jsonifier::generic {
 				accumulated |= currentChar;
 			}
 			return noZeroCopy;
+#endif
 		}
 
 		template<bool allowNonAscii> JSONIFIER_INLINE static string_stop_masks selectStops(string_stop_masks masks) noexcept {

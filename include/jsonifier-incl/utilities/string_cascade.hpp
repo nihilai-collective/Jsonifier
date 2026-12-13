@@ -559,10 +559,17 @@ namespace jsonifier::internal {
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> exactImpl(read_buffer_ptr src, read_buffer_ptr contentEnd, [[maybe_unused]] read_buffer_ptr docEnd,
 			write_buffer_ptr dst) noexcept {
 			utf8_validation_state state{};
+#if JSONIFIER_AVX512
+			if (!string_parse_executor<cascade_exact_step, cascade_widest_range>::impl(src, contentEnd, dst, state)) [[unlikely]] {
+				return nullptr;
+			}
+			return cascade_masked_tail::exact(src, contentEnd, dst, state);
+#else
 			if (!string_parse_executor<cascade_exact_step, cascade_range>::impl(src, contentEnd, dst, state)) [[unlikely]] {
 				return nullptr;
 			}
 			return cascade_exact_tail<loader>::impl(src, contentEnd, docEnd, dst, state);
+#endif
 		}
 
 		JSONIFIER_INLINE static cascade_status openTail(read_buffer_ptr& src, read_buffer_ptr docEnd, write_buffer_ptr& dst, utf8_validation_state& state) noexcept {
@@ -641,10 +648,17 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> findClosingQuote(read_buffer_ptr openQuote, read_buffer_ptr bound) noexcept {
 			read_buffer_ptr close{};
+#if JSONIFIER_AVX512
+			if (!string_parse_executor<cascade_closing_quote_step, cascade_widest_range>::impl(openQuote, bound, close)) {
+				return close;
+			}
+			return cascade_masked_tail::closingQuote(openQuote, bound);
+#else
 			if (!string_parse_executor<cascade_closing_quote_step, cascade_range>::impl(openQuote, bound, close)) {
 				return close;
 			}
 			return cascade_closing_quote_swar::impl(openQuote, bound);
+#endif
 		}
 	};
 
