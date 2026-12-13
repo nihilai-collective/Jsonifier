@@ -277,24 +277,59 @@ namespace jsonifier::internal {
 		return to_chars_internal<v_type, size>::impl(buf, value);
 	}
 
+	// Idea for this specific evolved implementation of our original 4-digit algorithm (shown above), sampled from Dr. Lemire's library, simdjson: https://github.com/simdjson/simdjson
+	struct digit_writer {
+		JSONIFIER_INLINE static void writeFour(write_buffer_ptr buf, const uint32_t value) noexcept {
+			pow2_memcpy::impl<4ULL>(buf, fourDigitData + value);
+		}
+
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeOneOrTwo(write_buffer_ptr buf, const uint32_t value) noexcept {
+			pow2_memcpy::impl<2ULL>(buf, oneOrTwoDigitData + value);
+			return buf + 1 + static_cast<uint64_t>(value >= 10U);
+		}
+
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeOneToFour(write_buffer_ptr buf, const uint32_t value) noexcept {
+			const uint32_t zerosLocal{ static_cast<uint32_t>(value < 10U) + static_cast<uint32_t>(value < 100U) + static_cast<uint32_t>(value < 1000U) };
+			pow2_memcpy::impl<4ULL>(buf, std::bit_cast<read_buffer_ptr>(fourDigitData + value) + zerosLocal);
+			return buf + 4 - zerosLocal;
+		}
+
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeEight(write_buffer_ptr buf, const uint32_t value) noexcept {
+			const uint32_t high{ static_cast<uint32_t>((static_cast<uint64_t>(value) * 109951163ULL) >> 40) };
+			writeFour(buf, high);
+			writeFour(buf + 4, value - high * 10000U);
+			return buf + 8;
+		}
+
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeBelow1e8(write_buffer_ptr buf, const uint32_t value) noexcept {
+			if (value < 100U) {
+				return writeOneOrTwo(buf, value);
+			}
+			if (value < 10000U) {
+				return writeOneToFour(buf, value);
+			}
+			const uint32_t high{ static_cast<uint32_t>((static_cast<uint64_t>(value) * 109951163ULL) >> 40) };
+			buf = writeOneToFour(buf, high);
+			writeFour(buf, value - high * 10000U);
+			return buf + 4;
+		}
+	};
+
 	template<uint64_types v_type> struct to_chars<v_type> {
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
-			return value < 100000000ULL		   ? value < 10000ULL ? value < 100ULL ? value < 10U ? (static_cast<void>(buf[0] = static_cast<uint8_t>(value + '0')), buf + 1)
-																								 : (static_cast<void>(pow2_memcpy::impl<2ULL>(buf, twoDigitData + value)), buf + 2)
-						: value < 1000U										? (static_cast<void>(copy3Digits(buf, value)), buf + 3)
-																			: (static_cast<void>(pow2_memcpy::impl<4ULL>(buf, fourDigitData + value)), buf + 4)
-					: value < 1000000ULL				   ? value < 100000ULL ? implInternal<5ULL>(buf, value) : implInternal<6ULL>(buf, value)
-					: value < 10000000ULL				   ? implInternal<7ULL>(buf, value)
-														   : implInternal<8ULL>(buf, value)
-				: value < 1000000000000ULL	   ? value < 10000000000ULL ? value < 1000000000ULL ? implInternal<9ULL>(buf, value) : implInternal<10ULL>(buf, value)
-					: value < 100000000000ULL						? implInternal<11ULL>(buf, value)
-																	: implInternal<12ULL>(buf, value)
-				: value < 10000000000000000ULL ? value < 100000000000000ULL ? value < 10000000000000ULL ? implInternal<13ULL>(buf, value) : implInternal<14ULL>(buf, value)
-					: value < 1000000000000000ULL							? implInternal<15ULL>(buf, value)
-																			: implInternal<16ULL>(buf, value)
-				: value < 1000000000000000000ULL  ? value < 100000000000000000ULL ? implInternal<17ULL>(buf, value) : implInternal<18ULL>(buf, value)
-				: value < 10000000000000000000ULL ? implInternal<19ULL>(buf, value)
-												  : implInternal<20ULL>(buf, value);
+			if (value < 100000000ULL) {
+				return digit_writer::writeBelow1e8(buf, static_cast<uint32_t>(value));
+			}
+			const uint64_t high{ static_cast<uint64_t>(value) / 100000000ULL };
+			const uint32_t low{ static_cast<uint32_t>(static_cast<uint64_t>(value) - high * 100000000ULL) };
+			if (high < 100000000ULL) {
+				buf = digit_writer::writeBelow1e8(buf, static_cast<uint32_t>(high));
+			} else {
+				const uint64_t top{ high / 100000000ULL };
+				buf = digit_writer::writeBelow1e8(buf, static_cast<uint32_t>(top));
+				buf = digit_writer::writeEight(buf, static_cast<uint32_t>(high - top * 100000000ULL));
+			}
+			return digit_writer::writeEight(buf, low);
 		}
 	};
 
@@ -346,37 +381,6 @@ namespace jsonifier::internal {
 							   : to_chars<unsigned_type>::impl(buf,
 									 static_cast<unsigned_type>((static_cast<unsigned_type>(value) ^ static_cast<unsigned_type>(value >> shiftAmount)) -
 										 static_cast<unsigned_type>(value >> shiftAmount)));
-		}
-	};
-
-	// Idea for this specific evolved implementation of our original 4-digit algorithm (shown above), sampled from Dr. Lemire's library, simdjson: https://github.com/simdjson/simdjson
-	struct digit_writer {
-		JSONIFIER_INLINE static void writeFour(write_buffer_ptr buf, const uint32_t value) noexcept {
-			pow2_memcpy::impl<4ULL>(buf, fourDigitData + value);
-		}
-
-		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeOneOrTwo(write_buffer_ptr buf, const uint32_t value) noexcept {
-			pow2_memcpy::impl<2ULL>(buf, oneOrTwoDigitData + value);
-			return buf + 1 + static_cast<uint64_t>(value >= 10U);
-		}
-
-		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeOneToFour(write_buffer_ptr buf, const uint32_t value) noexcept {
-			const uint32_t zerosLocal{ static_cast<uint32_t>(value < 10U) + static_cast<uint32_t>(value < 100U) + static_cast<uint32_t>(value < 1000U) };
-			pow2_memcpy::impl<4ULL>(buf, std::bit_cast<read_buffer_ptr>(fourDigitData + value) + zerosLocal);
-			return buf + 4 - zerosLocal;
-		}
-
-		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeBelow1e8(write_buffer_ptr buf, const uint32_t value) noexcept {
-			if (value < 100U) {
-				return writeOneOrTwo(buf, value);
-			}
-			if (value < 10000U) {
-				return writeOneToFour(buf, value);
-			}
-			const uint32_t high{ static_cast<uint32_t>((static_cast<uint64_t>(value) * 109951163ULL) >> 40) };
-			buf = writeOneToFour(buf, high);
-			writeFour(buf, value - high * 10000U);
-			return buf + 4;
 		}
 	};
 }
