@@ -134,7 +134,7 @@ namespace jsonifier::internal::simd {
 			const uint64_t quotes{ (quotesLocal & ~escaped) };
 			rope_block::escaped = escaped;
 			rope_block::quotes	= quotes;
-			return quotes ? finishNext(prefixXorArgs...) : finishNextNoInString();
+			return quotes ? finishNext(prefixXorArgs...) : finishNextNoQuotes();
 		}
 
 		JSONIFIER_INLINE static uint64_t toBitmask(const jsonifier_simd_int_t masked0, const jsonifier_simd_int_t masked1, const jsonifier_simd_int_t masked2,
@@ -167,31 +167,31 @@ namespace jsonifier::internal::simd {
 			return evenSeriesCodesAndOddBits ^ oddBits;
 		}
 
-		JSONIFIER_INLINE uint64_t followsNonquoteScalar(const uint64_t nonquoteScalar) noexcept {
-			const uint64_t shifted{ (nonquoteScalar << 1) | prevScalar };
-			prevScalar = nonquoteScalar >> 63;
+		JSONIFIER_INLINE uint64_t followsScalarEnd(const uint64_t scalarEnd) noexcept {
+			const uint64_t shifted{ (scalarEnd << 1) | prevScalarEnd };
+			prevScalarEnd = scalarEnd >> 63;
 			return shifted;
 		}
 
 		template<typename... prefix_xor_args> JSONIFIER_INLINE void finishNext(const prefix_xor_args... prefixXorArgs) noexcept {
-			const uint64_t inString{ prefix_xor_op::impl(rope_block::quotes, prefixXorArgs...) ^ prevInString };
-			prevInString		 = static_cast<uint64_t>(static_cast<int64_t>(inString) >> 63);
-			rope_block::inString = inString;
+			const uint64_t outsideString{ prefix_xor_op::impl(rope_block::quotes, prefixXorArgs...) ^ prevOutsideString };
+			prevOutsideString		  = static_cast<uint64_t>(static_cast<int64_t>(outsideString) >> 63);
+			rope_block::outsideString = outsideString;
 		}
 
-		JSONIFIER_INLINE void finishNextNoInString() noexcept {
-			rope_block::inString = prevInString;
+		JSONIFIER_INLINE void finishNextNoQuotes() noexcept {
+			rope_block::outsideString = prevOutsideString;
 		}
 
 		JSONIFIER_INLINE void reset() noexcept {
-			nextIsEscaped = 0;
-			prevInString  = 0;
-			prevScalar	  = 0;
+			prevOutsideString = ~0ULL;
+			prevScalarEnd	  = 1ULL;
+			nextIsEscaped	  = 0;
 		}
 
+		uint64_t prevOutsideString{ ~0ULL };
+		uint64_t prevScalarEnd{ 1ULL };
 		uint64_t nextIsEscaped{};
-		uint64_t prevInString{};
-		uint64_t prevScalar{};
 	};
 
 	template<uint64_t registerBytes, uint64_t registerCount> using pod_ws_collector = ws_collector;

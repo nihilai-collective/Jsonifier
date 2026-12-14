@@ -109,7 +109,7 @@ namespace jsonifier::internal {
 #if JSONIFIER_COMPILER_GCC
 			__asm__("" : "+r"(whitespace));
 #endif
-			return whitespace & ~rope_type::inString;
+			return whitespace & rope_type::outsideString;
 		}
 
 		JSONIFIER_INLINE uint64_t impl(read_buffer_ptr blockPtr, write_buffer_ptr out) noexcept {
@@ -204,7 +204,7 @@ namespace jsonifier::internal {
 				tail_block_builder::template impl<simdBytesPerBlock>(tail, iter, remaining);
 				dst += blockMinifier.impl(tail, dst);
 			}
-			if (blockMinifier.prevInString) [[unlikely]] {
+			if (~blockMinifier.prevOutsideString) [[unlikely]] {
 				derivedRef.lastError = error::constructError<status_classes::minifying, minify_statuses::invalid_string_length>(rootIter, endIter, endIter);
 				return 0;
 			}

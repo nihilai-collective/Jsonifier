@@ -100,8 +100,8 @@ namespace jsonifier::internal {
 			const jsonifier_simd_int_t closeRegister) noexcept {
 			rope.next(block, bsRegister, quoteRegister);
 			const simd::bracket_masks masks{ simd::bracket_collector::impl(block, spaceMask, openRegister, closeRegister) };
-			const uint64_t opens{ masks.opens & ~rope.inString };
-			const uint64_t closes{ masks.closes & ~rope.inString };
+			const uint64_t opens{ masks.opens & rope.outsideString };
+			const uint64_t closes{ masks.closes & rope.outsideString };
 			const uint64_t closeCount{ static_cast<uint64_t>(std::popcount(closes)) };
 			if (depth > closeCount) [[likely]] {
 				depth = depth - closeCount + static_cast<uint64_t>(std::popcount(opens));

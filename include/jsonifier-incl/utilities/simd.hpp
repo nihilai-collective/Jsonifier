@@ -214,14 +214,14 @@ namespace jsonifier::internal {
 
 	struct rope_block {
 		JSONIFIER_INLINE uint64_t nonQuoteOutsideString(uint64_t mask) const noexcept {
-			return mask & ~inString;
+			return mask & outsideString;
 		}
 
-		JSONIFIER_INLINE uint64_t stringTail() const noexcept {
-			return inString ^ quotes;
+		JSONIFIER_INLINE uint64_t notStringTail() const noexcept {
+			return outsideString ^ quotes;
 		}
 
-		uint64_t inString{};
+		uint64_t outsideString{};
 		uint64_t escaped{};
 		uint64_t quotes{};
 	};
@@ -243,11 +243,10 @@ namespace jsonifier::internal {
 			if constexpr (!minified) {
 				whitespace = simd::pod_ws_collector<registerBytes, registerCount>::impl(inVals, simd::gatherValues<simd_type>(simd::whitespaceArray<registerBytes>.data()));
 			}
-			const uint64_t scalar  = ~(op | whitespace | rope.quotes);
-			const uint64_t follows = rope.followsNonquoteScalar(scalar);
+			const uint64_t follows = rope.followsScalarEnd(op | whitespace | rope.quotes);
 			array<uint64_t, 1> bitsArr;
 			array<uint64_t, 1> cntsArr;
-			bitsArr[0] = (op | rope.quotes | (scalar & ~follows)) & ~rope.stringTail();
+			bitsArr[0] = (op | (follows & ~whitespace)) & rope.notStringTail();
 			cntsArr[0] = simd::tape_writer_op::correctedPopcount(bitsArr[0]);
 			add_tape_values<make_integer_sequence<1>>::impl(bitsArr, cntsArr, tapePtr, blockBaseIndex);
 			return cntsArr[0];
@@ -325,9 +324,9 @@ namespace jsonifier::internal {
 
 			tapeCount = 0;
 			string_block_reader::reset(rootIter, stringLength);
-			simd::rope_detector<rope_block>::prevInString  = 0;
-			simd::rope_detector<rope_block>::prevScalar	   = 0;
-			simd::rope_detector<rope_block>::nextIsEscaped = 0;
+			simd::rope_detector<rope_block>::prevOutsideString = ~0ULL;
+			simd::rope_detector<rope_block>::prevScalarEnd	   = 1ULL;
+			simd::rope_detector<rope_block>::nextIsEscaped	   = 0;
 
 			const jsonifier_simd_int_t bsRegister{ simd::setValues<jsonifier_simd_int_t, '\\'>() };
 			const jsonifier_simd_int_t quoteRegister{ simd::setValues<jsonifier_simd_int_t, '"'>() };
@@ -455,7 +454,7 @@ namespace jsonifier::internal {
 				}
 			}
 			simd::rope_detector<rope_block>::next(inVals, bsRegister, quoteRegister);
-			const uint64_t structurals{ getStructurals(inVals, opTable, spaceMask, args...) & ~simd::rope_detector<rope_block>::stringTail() };
+			const uint64_t structurals{ getStructurals(inVals, opTable, spaceMask, args...) & simd::rope_detector<rope_block>::notStringTail() };
 			bitsArr[currentBlock] = structurals;
 			cntsArr[currentBlock] = simd::tape_writer_op::correctedPopcount(structurals);
 		}
@@ -472,10 +471,7 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE uint64_t getStructurals(const simd_array_t in01, const jsonifier_simd_int_t opTable, const jsonifier_simd_int_t spaceMask) noexcept {
 			const uint64_t op{ simd::op_collector::impl(in01, opTable, spaceMask) };
-			const uint64_t scalar{ ~(op | simd::rope_detector<rope_block>::quotes) };
-			const uint64_t follows{ simd::rope_detector<rope_block>::followsNonquoteScalar(scalar) };
-			const uint64_t scalarStart{ scalar & ~follows };
-			return op | simd::rope_detector<rope_block>::quotes | scalarStart;
+			return op | simd::rope_detector<rope_block>::followsScalarEnd(op | simd::rope_detector<rope_block>::quotes);
 		}
 
 		JSONIFIER_INLINE uint64_t getStructurals(const simd_array_t in01, const jsonifier_simd_int_t opTable, const jsonifier_simd_int_t spaceMask,
@@ -488,10 +484,8 @@ namespace jsonifier::internal {
 			const uint64_t whitespace{ simd::ws_collector::impl(in01, whitespaceTableLocal) };
 			const uint64_t op{ simd::op_collector::impl(in01, opTable, spaceMask) };
 #endif
-			const uint64_t scalar{ ~(op | whitespace | simd::rope_detector<rope_block>::quotes) };
-			const uint64_t follows{ simd::rope_detector<rope_block>::followsNonquoteScalar(scalar) };
-			const uint64_t scalarStart{ scalar & ~follows };
-			return op | simd::rope_detector<rope_block>::quotes | scalarStart;
+			const uint64_t follows{ simd::rope_detector<rope_block>::followsScalarEnd(op | whitespace | simd::rope_detector<rope_block>::quotes) };
+			return op | (follows & ~whitespace);
 		}
 
 		write_structural_index_ptr tape{};
@@ -565,7 +559,7 @@ namespace jsonifier::internal {
 				}
 			}
 			rope.next(inVals, bsRegister, quoteRegister);
-			const uint64_t structurals{ getStructurals(rope, inVals, opTable, spaceMask, args...) & ~rope.stringTail() };
+			const uint64_t structurals{ getStructurals(rope, inVals, opTable, spaceMask, args...) & rope.notStringTail() };
 			bitsArr[currentBlock] = structurals;
 #if JSONIFIER_COMPILER_CLANG && JSONIFIER_NEON
 			if constexpr (laneCount != simdBlocksPerStep) {
@@ -704,21 +698,14 @@ namespace jsonifier::internal {
 			const uint64_t whitespace{ simd::ws_collector::impl(in01, whitespaceTableLocal) };
 			const uint64_t op{ simd::op_collector::impl(in01, opTable, spaceMask) };
 #endif
-			const uint64_t quotes{ rope.quotes };
-			const uint64_t scalar{ ~(op | whitespace | quotes) };
-			const uint64_t follows{ rope.followsNonquoteScalar(scalar) };
-			const uint64_t scalarStart{ scalar & ~follows };
-			return op | quotes | scalarStart;
+			const uint64_t follows{ rope.followsScalarEnd(op | whitespace | rope.quotes) };
+			return op | (follows & ~whitespace);
 		}
 
 		JSONIFIER_INLINE static uint64_t getStructurals(rope_type& __restrict rope, const simd_array_t in01, const jsonifier_simd_int_t opTable,
 			const jsonifier_simd_int_t spaceMask) noexcept {
 			const uint64_t op{ simd::op_collector::impl(in01, opTable, spaceMask) };
-			const uint64_t quotes{ rope.quotes };
-			const uint64_t scalar{ ~(op | quotes) };
-			const uint64_t follows{ rope.followsNonquoteScalar(scalar) };
-			const uint64_t scalarStart{ scalar & ~follows };
-			return op | quotes | scalarStart;
+			return op | rope.followsScalarEnd(op | rope.quotes);
 		}
 
 		template<bool minified, bool acceptStrings = true> JSONIFIER_INLINE bool tryResetLoneValue(read_buffer_ptr rootIter, uint64_t stringLength) noexcept {

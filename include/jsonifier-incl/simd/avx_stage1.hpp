@@ -154,9 +154,9 @@ namespace jsonifier::internal::simd {
 			return evenSeriesCodesAndOddBits ^ oddBits;
 		}
 
-		JSONIFIER_INLINE uint64_t followsNonquoteScalar(const uint64_t nonquoteScalar) noexcept {
-			const uint64_t shifted{ (nonquoteScalar << 1) | prevScalar };
-			prevScalar = nonquoteScalar >> 63;
+		JSONIFIER_INLINE uint64_t followsScalarEnd(const uint64_t scalarEnd) noexcept {
+			const uint64_t shifted{ (scalarEnd << 1) | prevScalarEnd };
+			prevScalarEnd = scalarEnd >> 63;
 			return shifted;
 		}
 
@@ -164,23 +164,23 @@ namespace jsonifier::internal::simd {
 	#if JSONIFIER_INTEL && JSONIFIER_AVX512
 			return finishNext(prefixXorArgs...);
 	#else
-			return rope_block::quotes ? finishNext(prefixXorArgs...) : finishNextNoInString();
+			return rope_block::quotes ? finishNext(prefixXorArgs...) : finishNextNoQuotes();
 	#endif
 		}
 
-		JSONIFIER_INLINE void finishNextNoInString() noexcept {
-			rope_block::inString = prevInString;
+		JSONIFIER_INLINE void finishNextNoQuotes() noexcept {
+			rope_block::outsideString = prevOutsideString;
 		}
 
 		template<typename... prefix_xor_args> JSONIFIER_INLINE void finishNext(const prefix_xor_args... prefixXorArgs) noexcept {
-			const uint64_t inString{ prefix_xor_op::impl(rope_block::quotes, prefixXorArgs...) ^ prevInString };
-			prevInString		 = static_cast<uint64_t>(static_cast<int64_t>(inString) >> 63);
-			rope_block::inString = inString;
+			const uint64_t outsideString{ prefix_xor_op::impl(rope_block::quotes, prefixXorArgs...) ^ prevOutsideString };
+			prevOutsideString		  = static_cast<uint64_t>(static_cast<int64_t>(outsideString) >> 63);
+			rope_block::outsideString = outsideString;
 		}
 
+		uint64_t prevOutsideString{ ~0ULL };
+		uint64_t prevScalarEnd{ 1ULL };
 		uint64_t nextIsEscaped{};
-		uint64_t prevInString{};
-		uint64_t prevScalar{};
 	};
 
 	struct ws_collector {
