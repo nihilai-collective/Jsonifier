@@ -207,12 +207,12 @@ namespace jsonifier::internal {
 		parser& operator=(const parser& other) = delete;
 		parser(const parser& other)			   = delete;
 
-		template<parse_statuses status> JSONIFIER_NOINLINE bool reportError(const auto* rootIter, const auto* errorIter, const auto* endIter) {
+		template<parse_statuses status> JSONIFIER_COLD bool reportError(const auto* rootIter, const auto* errorIter, const auto* endIter) {
 			derivedRef.lastError = error::constructError<status_classes::parsing, status>(rootIter, errorIter, endIter);
 			return false;
 		}
 
-		JSONIFIER_NOINLINE bool reportUnterminatedString(const auto* beginIter, const auto* rootIter, const auto* endIter) {
+		JSONIFIER_COLD bool reportUnterminatedString(const auto* beginIter, const auto* rootIter, const auto* endIter) {
 			for (auto* scan = rootIter; scan < endIter; ++scan) {
 				if (*scan == uint_c_v<'"'>) {
 					return reportError<parse_statuses::unfinished_input>(beginIter, scan, endIter);

@@ -35,7 +35,7 @@ namespace jsonifier::internal {
 			: stringBuffer{ stringBufferNew }, lastError{ errorNew }, rootIter{ rootIterNew }, endIter{ endIterNew } {
 		}
 
-		template<parse_statuses parse_status> [[nodiscard]] bool reject(read_buffer_ptr errorPos) noexcept {
+		template<parse_statuses parse_status> [[nodiscard]] JSONIFIER_COLD bool reject(read_buffer_ptr errorPos) noexcept {
 			*lastError = error::constructError<status_classes::parsing, parse_status>(rootIter, errorPos, endIter);
 			return false;
 		}
@@ -73,7 +73,7 @@ namespace jsonifier::internal {
 			: endIter{ endIterNew }, stringBuffer{ stringBufferNew }, lastError{ errorNew }, stringRoot{ stringRootNew }, stringEnd{ stringEndNew } {
 		}
 
-		template<parse_statuses parse_status> [[nodiscard]] bool reject(read_buffer_ptr errorPos) noexcept {
+		template<parse_statuses parse_status> [[nodiscard]] JSONIFIER_COLD bool reject(read_buffer_ptr errorPos) noexcept {
 			*lastError = error::constructError<status_classes::parsing, parse_status>(stringRoot, errorPos, stringEnd);
 			return false;
 		}

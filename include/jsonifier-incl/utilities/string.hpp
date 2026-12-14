@@ -475,6 +475,14 @@ namespace jsonifier {
 			}
 		}
 
+		template<typename operation_type> JSONIFIER_INLINE void resize_and_overwrite(size_type newSize, operation_type operation) {
+			if (newSize > capacityVal || !dataVal) [[unlikely]] {
+				reserveOutline(newSize);
+			}
+			sizeVal = static_cast<size_type>(std::move(operation)(dataVal, newSize));
+			dataVal[sizeVal] = value_type{};
+		}
+
 		JSONIFIER_NOINLINE void reserveOutline(size_type capacityNew) {
 			pointer newPtr{ allocator::allocate(capacityNew + 1) };
 			try {

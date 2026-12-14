@@ -401,7 +401,7 @@ namespace jsonifier::generic {
 			return found;
 		}
 
-		JSONIFIER_NOINLINE value escapeAwareRetryOutline(string_view key, internal::read_structural_index_ptr restorePoint) noexcept {
+		JSONIFIER_COLD value escapeAwareRetryOutline(string_view key, internal::read_structural_index_ptr restorePoint) noexcept {
 			if (!escapeFree && restorePoint < doc->tapeEnd && doc->template charAt<internal::uint_c_v<'}'>>(restorePoint)) {
 				escapeFree = !keyBackslashWithin(restorePoint);
 			}

@@ -198,6 +198,14 @@
 	#endif
 #endif
 
+#if !defined(JSONIFIER_COLD)
+	#if JSONIFIER_COMPILER_MSVC
+		#define JSONIFIER_COLD __declspec(noinline) inline
+	#else
+		#define JSONIFIER_COLD inline __attribute__((cold, noinline))
+	#endif
+#endif
+
 #if !defined(JSONIFIER_NO_SANITIZE_ADDRESS)
 	#if JSONIFIER_COMPILER_MSVC
 		#define JSONIFIER_NO_SANITIZE_ADDRESS __declspec(no_sanitize_address)
