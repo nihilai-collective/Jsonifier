@@ -744,7 +744,7 @@ namespace jsonifier::internal {
 		uint64_t capacity{};
 	};
 
-#if JSONIFIER_COMPILER_CLANG
+#if JSONIFIER_COMPILER_CLANG && !JSONIFIER_AVX512
 	template<uint64_t initialBufferSize> using simd_string_reader = simd_string_reader_members<initialBufferSize>;
 #else
 	template<uint64_t initialBufferSize> using simd_string_reader = simd_string_reader_locals<initialBufferSize>;
