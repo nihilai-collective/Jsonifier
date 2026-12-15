@@ -88,6 +88,8 @@ namespace jsonifier::internal {
 
 	inline constexpr uint64_t boundSlack{ 64ull };
 
+	inline constexpr uint64_t hintDecayShift{ 5ull };
+
 	template<serialize_options options, typename value_type> struct serialize_bounded_writer_ro {
 		JSONIFIER_INLINE serialize_bounded_writer_ro(value_type& __restrict objectNew, const uint64_t reservedNew) noexcept : object{ objectNew }, reserved{ reservedNew } {
 		}
@@ -273,6 +275,7 @@ namespace jsonifier::internal {
 					serialize_bounded_writer_ro<deferredOptions, remove_reference_t<value_type>> boundedWriter{ object, reservedSize };
 					buffer.resize_and_overwrite(hint_type::length + reservedSize, std::ref(boundedWriter));
 					if (boundedWriter.fitted) [[likely]] {
+						hint_type::length >>= static_cast<uint64_t>(hint_type::length > (buffer.size() << hintDecayShift) + boundSlack);
 #if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC
 						size_memo_type::length = buffer.size();
 #endif
@@ -291,7 +294,9 @@ namespace jsonifier::internal {
 #endif
 				if constexpr (bounded) {
 					if (attemptBounded) {
-						hint_type::length = hint_type::length ? hint_type::length << 1 : buffer.size() + (buffer.size() >> 2) + boundSlack;
+						const uint64_t grownHint{ hint_type::length ? hint_type::length << 1 : buffer.size() + (buffer.size() >> 2) + boundSlack };
+						const uint64_t guaranteedHint{ newSize << 1 };
+						hint_type::length = grownHint < guaranteedHint ? grownHint : guaranteedHint;
 					}
 				}
 			} else {
