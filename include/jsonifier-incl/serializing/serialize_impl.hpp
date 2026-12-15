@@ -61,7 +61,11 @@ namespace jsonifier::internal {
 	};
 
 	template<typename... bases> struct size_getter_map : public bases... {
+#if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC
+		template<typename... arg_types> JSONIFIER_INLINE static constexpr void iterateValues([[maybe_unused]] arg_types&&... args) noexcept {
+#else
 		template<typename... arg_types> JSONIFIER_INLINE_LINUX_GCC static constexpr void iterateValues([[maybe_unused]] arg_types&&... args) noexcept {
+#endif
 			((bases::processIndex(internal::forward<arg_types>(args)...)), ...);
 		}
 	};
@@ -581,7 +585,11 @@ namespace jsonifier::internal {
 	};
 
 	template<typename... bases> struct serialize_map : public bases... {
+#if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC
+		template<typename value_type> JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> iterateValues([[maybe_unused]] value_type& __restrict value,
+#else
 		template<typename value_type> JSONIFIER_INLINE_LINUX_GCC static unrestrict_t<write_buffer_ptr> iterateValues([[maybe_unused]] value_type& __restrict value,
+#endif
 			write_buffer_ptr bufferPtr, [[maybe_unused]] uint64_t indent) noexcept {
 			((bufferPtr = bases::processIndex(value, bufferPtr, indent)), ...);
 			return bufferPtr;

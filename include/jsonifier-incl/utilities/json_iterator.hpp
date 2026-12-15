@@ -575,11 +575,19 @@ namespace jsonifier::internal {
 			if (count <= 16 && static_cast<uint64_t>(endPtr - iterLocal) >= 16) [[likely]] {
 				const jsonifier_simd_int_128 charValue{ setValues<jsonifier_simd_int_128>(wsChar) };
 				const jsonifier_simd_int_128 iterValues{ gatherValuesU<jsonifier_simd_int_128>(iterLocal) };
+#if JSONIFIER_NEON || JSONIFIER_SVE2
+				const uint64_t wanted{ ((uint64_t{ 1 } << (count << 1)) << (count << 1)) - 1u };
+				const uint64_t misses{ ~static_cast<uint64_t>(opCmpEq(charValue, iterValues)) & wanted };
+				if (misses != 0) {
+					return setTag(iterLocal + (simd::countrZeroUnsafe(misses) >> 2), indent_result_types::fail);
+				}
+#else
 				const uint32_t wanted{ (uint32_t{ 1 } << count) - 1u };
 				const uint16_t misses{ static_cast<uint16_t>(~static_cast<uint32_t>(static_cast<uint16_t>(opCmpEq(charValue, iterValues))) & wanted) };
 				if (misses != 0) {
 					return setTag(iterLocal + simd::countrZeroUnsafe(misses), indent_result_types::fail);
 				}
+#endif
 				return setTag(iterLocal + count, indent_result_types::success);
 			}
 			const uint64_t fill{ static_cast<uint64_t>(static_cast<uint8_t>(wsChar)) * 0x0101010101010101ull };
@@ -587,10 +595,17 @@ namespace jsonifier::internal {
 			while (remaining > 16) {
 				const jsonifier_simd_int_128 charValue{ setValues<jsonifier_simd_int_128>(wsChar) };
 				const jsonifier_simd_int_128 iterValues{ gatherValuesU<jsonifier_simd_int_128>(iterLocal) };
+#if JSONIFIER_NEON || JSONIFIER_SVE2
+				const uint64_t mask{ static_cast<uint64_t>(opCmpEq(charValue, iterValues)) };
+				if (mask != std::numeric_limits<uint64_t>::max()) {
+					return setTag(iterLocal + (simd::countrZeroUnsafe(~mask) >> 2), indent_result_types::fail);
+				}
+#else
 				const uint16_t mask{ static_cast<uint16_t>(opCmpEq(charValue, iterValues)) };
 				if (mask != std::numeric_limits<uint16_t>::max()) {
 					return setTag(iterLocal + simd::countrZeroUnsafe(static_cast<uint16_t>(~mask)), indent_result_types::fail);
 				}
+#endif
 				remaining -= 16;
 				iterLocal += 16;
 			}
@@ -675,8 +690,13 @@ namespace jsonifier::internal {
 			if (predicted <= 14 && static_cast<uint64_t>(context.endIter - iter) > 16) [[likely]] {
 				const jsonifier_simd_int_128 charValue{ setValues<jsonifier_simd_int_128>(context.wsChar) };
 				const jsonifier_simd_int_128 iterValues{ gatherValuesU<jsonifier_simd_int_128>(iter) };
+#if JSONIFIER_NEON || JSONIFIER_SVE2
+				const uint64_t wsMask{ static_cast<uint64_t>(opCmpEq(charValue, iterValues)) };
+				const uint64_t wanted{ ((uint64_t{ 1 } << (predicted << 2)) - 1u) << 4u };
+#else
 				const uint32_t wsMask{ static_cast<uint32_t>(static_cast<uint16_t>(opCmpEq(charValue, iterValues))) };
 				const uint32_t wanted{ ((uint32_t{ 1 } << predicted) - 1u) << 1u };
+#endif
 				if (*iter == uint_c_v<'\n'> && (wsMask & wanted) == wanted && !whitespaceTable[static_cast<uint64_t>(iter[predicted + 1])]) [[likely]] {
 					iter += predicted + 1;
 					return true;
@@ -726,8 +746,13 @@ namespace jsonifier::internal {
 				uint16_t lead{ val_loader<uint16_t>::impl(iter) };
 				const jsonifier_simd_int_128 charValue{ setValues<jsonifier_simd_int_128>(context.wsChar) };
 				const jsonifier_simd_int_128 iterValues{ gatherValuesU<jsonifier_simd_int_128>(iter) };
+#if JSONIFIER_NEON || JSONIFIER_SVE2
+				const uint64_t wsMask{ static_cast<uint64_t>(opCmpEq(charValue, iterValues)) };
+				const uint64_t wanted{ ((uint64_t{ 1 } << (predicted << 2)) - 1u) << 8u };
+#else
 				const uint32_t wsMask{ static_cast<uint32_t>(static_cast<uint16_t>(opCmpEq(charValue, iterValues))) };
 				const uint32_t wanted{ ((uint32_t{ 1 } << predicted) - 1u) << 2u };
+#endif
 				if (lead == commaNewline && (wsMask & wanted) == wanted && !whitespaceTable[static_cast<uint64_t>(iter[predicted + 2])]) [[likely]] {
 					iter += predicted + 2;
 					return true;

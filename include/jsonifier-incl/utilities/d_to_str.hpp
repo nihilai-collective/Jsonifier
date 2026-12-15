@@ -620,6 +620,7 @@ namespace jsonifier::internal {
 						return buffer + 2;
 					}
 				}
+#if !JSONIFIER_PLATFORM_MAC
 				const double magnitude{ value < 0 ? -value : value };
 				if (magnitude >= 1e-3 && magnitude < 1e6) {
 					const double scaled{ std::nearbyint(magnitude * 1e7) };
@@ -627,6 +628,7 @@ namespace jsonifier::internal {
 						return writeSevenPlaces(buffer, static_cast<uint64_t>(scaled));
 					}
 				}
+#endif
 			}
 
 			return writeNonInteger(buffer, binExp, binSig);
@@ -650,7 +652,11 @@ namespace jsonifier::internal {
 			}
 		}
 
+#if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeNonInteger(write_buffer_ptr buffer, const int64_t binExp, const typename traits::sig_type binSig) noexcept {
+#else
 		JSONIFIER_NOINLINE static unrestrict_t<write_buffer_ptr> writeNonInteger(write_buffer_ptr buffer, const int64_t binExp, const typename traits::sig_type binSig) noexcept {
+#endif
 			const auto* d{ &staticData };
 			JSONIFIER_ASM(("" : "+r"(d)));
 

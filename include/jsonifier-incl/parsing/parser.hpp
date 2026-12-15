@@ -75,7 +75,7 @@ namespace jsonifier::internal {
 				return reportError<parse_statuses::invalid_bool_value>(rootIter, rootIter, endIter);
 			}
 			uint32_t comparison{ val_loader<uint32_t>::impl(rootIter) };
-			if constexpr (JSONIFIER_ARCH_X64 && JSONIFIER_COMPILER_GCC) {
+			if constexpr ((JSONIFIER_ARCH_X64 && JSONIFIER_COMPILER_GCC) || JSONIFIER_PLATFORM_MAC) {
 				rootIter += 4;
 				if (comparison == trueVal) {
 					object = true;

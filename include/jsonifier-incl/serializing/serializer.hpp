@@ -39,6 +39,14 @@ namespace jsonifier::internal {
 		static inline thread_local constinit uint64_t length{};
 	};
 
+#if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC
+	template<typename value_type> struct serialize_size_memo {
+		static inline thread_local constinit uint64_t length{};
+	};
+
+	inline constexpr uint64_t sizeOnceLimit{ 32768ull };
+#endif
+
 	template<serialize_options options> struct serialize {
 		template<typename value_type_new>
 		JSONIFIER_NOINLINE static unrestrict_t<write_buffer_ptr> implOutline(value_type_new&& __restrict value, write_buffer_ptr bufferPtr, uint64_t indent) noexcept {
@@ -66,7 +74,11 @@ namespace jsonifier::internal {
 		serialize_writer_ro& operator=(const serialize_writer_ro&) = delete;
 		serialize_writer_ro(const serialize_writer_ro&)			   = delete;
 
+#if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC
+		inline uint64_t operator()(char* ptrNew, uint64_t) noexcept {
+#else
 		JSONIFIER_INLINE uint64_t operator()(char* ptrNew, uint64_t) noexcept {
+#endif
 			write_buffer_ptr start{ std::bit_cast<write_buffer_ptr>(ptrNew) };
 			return static_cast<uint64_t>(serialize<options>::impl(object, start, 0) - start);
 		}
@@ -248,21 +260,39 @@ namespace jsonifier::internal {
 			static constexpr serialize_options deferredOptions{ withDeferredSizing<options, true>() };
 			static constexpr bool bounded{ resize_and_overwriteable_types<remove_cvref_t<buffer_type>> && !options.prettify &&
 				defers_vector_sizing<remove_cvref_t<value_type>, deferredOptions, deferredSizingDepth>::value };
+#if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC
+			using size_memo_type = serialize_size_memo<remove_cvref_t<value_type>>;
+			[[maybe_unused]] const bool attemptBounded{ !bounded || size_memo_type::length > sizeOnceLimit };
+#else
+			[[maybe_unused]] static constexpr bool attemptBounded{ true };
+#endif
 			if constexpr (bounded) {
-				uint64_t shallowIndent{};
-				const uint64_t reservedSize{ get_size<deferredOptions>::impl(object, shallowIndent) + boundSlack };
-				serialize_bounded_writer_ro<deferredOptions, remove_reference_t<value_type>> boundedWriter{ object, reservedSize };
-				buffer.resize_and_overwrite(hint_type::length + reservedSize, std::ref(boundedWriter));
-				if (boundedWriter.fitted) [[likely]] {
-					return true;
+				if (attemptBounded) {
+					uint64_t shallowIndent{};
+					const uint64_t reservedSize{ get_size<deferredOptions>::impl(object, shallowIndent) + boundSlack };
+					serialize_bounded_writer_ro<deferredOptions, remove_reference_t<value_type>> boundedWriter{ object, reservedSize };
+					buffer.resize_and_overwrite(hint_type::length + reservedSize, std::ref(boundedWriter));
+					if (boundedWriter.fitted) [[likely]] {
+#if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC
+						size_memo_type::length = buffer.size();
+#endif
+						return true;
+					}
 				}
 			}
 			uint64_t sizeIndent{};
 			const uint64_t newSize{ get_size<options>::impl(object, sizeIndent) + 64ull };
 			if constexpr (resize_and_overwriteable_types<remove_cvref_t<buffer_type>>) {
 				buffer.resize_and_overwrite(newSize, serialize_writer_ro<options, remove_reference_t<value_type>>{ object });
+#if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC
 				if constexpr (bounded) {
-					hint_type::length = hint_type::length ? hint_type::length << 1 : buffer.size() + (buffer.size() >> 2) + boundSlack;
+					size_memo_type::length = buffer.size();
+				}
+#endif
+				if constexpr (bounded) {
+					if (attemptBounded) {
+						hint_type::length = hint_type::length ? hint_type::length << 1 : buffer.size() + (buffer.size() >> 2) + boundSlack;
+					}
 				}
 			} else {
 				if (buffer.size() < newSize) {

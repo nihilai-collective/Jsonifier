@@ -91,6 +91,28 @@ namespace jsonifier::internal {
 			}
 		}
 
+#if JSONIFIER_PLATFORM_MAC && JSONIFIER_NEON
+		JSONIFIER_INLINE static void compressHalves(const uint8x16_t value, const uint64_t keep, write_buffer_ptr lowOut, write_buffer_ptr highOut) noexcept {
+			const uint8x16_t shuffle{ vcombine_u8(vcreate_u8(simd::compressTablesLow[keep & 0xFF]), vcreate_u8(simd::compressTablesHigh[(keep >> 8) & 0xFF])) };
+			const uint8x16_t packed{ vqtbl1q_u8(value, shuffle) };
+			vst1_u8(lowOut, vget_low_u8(packed));
+			vst1_u8(highOut, vget_high_u8(packed));
+		}
+
+		JSONIFIER_INLINE static uint64_t store(const simd_array_t block, const uint64_t whitespace, write_buffer_ptr out) noexcept {
+			if (!whitespace) {
+				storeBlock(block, out);
+				return simdBytesPerBlock;
+			}
+			const uint64_t keep{ ~whitespace };
+			const uint64_t offsets{ vget_lane_u64(vreinterpret_u64_u8(vcnt_u8(vcreate_u8(keep))), 0) * 0x0101010101010101ULL };
+			compressHalves(block.template get<0>(), keep, out, out + (offsets & 0xFF));
+			compressHalves(block.template get<1>(), keep >> 16, out + ((offsets >> 8) & 0xFF), out + ((offsets >> 16) & 0xFF));
+			compressHalves(block.template get<2>(), keep >> 32, out + ((offsets >> 24) & 0xFF), out + ((offsets >> 32) & 0xFF));
+			compressHalves(block.template get<3>(), keep >> 48, out + ((offsets >> 40) & 0xFF), out + ((offsets >> 48) & 0xFF));
+			return offsets >> 56;
+		}
+#else
 		JSONIFIER_INLINE static uint64_t store(const simd_array_t block, const uint64_t whitespace, write_buffer_ptr out) noexcept {
 			if (!whitespace) {
 				storeBlock(block, out);
@@ -98,6 +120,7 @@ namespace jsonifier::internal {
 			}
 			return register_compressor<make_integer_sequence<simdRegistersPerBlock - 1>>::impl(block, ~whitespace, out);
 		}
+#endif
 
 		JSONIFIER_INLINE uint64_t whitespaceOf(const simd_array_t block) noexcept {
 #if JSONIFIER_CLMUL || JSONIFIER_SVE2
