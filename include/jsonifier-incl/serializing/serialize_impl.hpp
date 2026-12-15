@@ -171,6 +171,20 @@ namespace jsonifier::internal {
 			uint64_t requiredSize{};
 			using elem_type = remove_cvref_t<typename remove_cvref_t<value_type_new>::value_type>;
 			const auto newSize{ value.size() };
+			if constexpr (!options.prettify) {
+				if constexpr (static_sized_types<get_size_impl<elem_type, options>>) {
+					return 2 + newSize * (get_size_impl<elem_type, options>::staticSize + 1);
+				} else if constexpr (options.deferVectorSizing) {
+					return 2 + newSize;
+				} else {
+					requiredSize = 2 + newSize;
+					auto iter{ getBeginIterVec(value) };
+					for (uint64_t index{}; index != newSize; ++index) {
+						requiredSize += get_size<options>::impl(iter[static_cast<uint64_t>(index)], indent);
+					}
+					return requiredSize;
+				}
+			}
 			if (newSize > 0) [[likely]] {
 				if constexpr (options.prettify) {
 					indent += options.indentSize;
@@ -892,6 +906,28 @@ namespace jsonifier::internal {
 			return bufferPtr;
 		}
 
+		template<typename iterator_type> JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeBoundedElement(iterator_type iter, write_buffer_ptr bufferPtr,
+			const uint64_t index, const uint64_t innerIndent) noexcept {
+			uint64_t sizeIndent{};
+			const uint64_t required{ get_size<options>::impl(iter[static_cast<int64_t>(index)], sizeIndent) };
+			if (serialize_bound::fits(bufferPtr, required, innerIndent)) [[likely]] {
+				return serialize<options>::impl(iter[static_cast<int64_t>(index)], bufferPtr, innerIndent - required);
+			}
+			serialize_bound::overflowed = true;
+			return bufferPtr;
+		}
+
+		template<typename iterator_type> JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeBoundedElements(iterator_type iter, write_buffer_ptr bufferPtr,
+			const uint64_t newSize, const uint64_t innerIndent) noexcept {
+			bufferPtr = writeBoundedElement(iter, bufferPtr, 0, innerIndent);
+			for (uint64_t index{ 1 }; index != newSize; ++index) {
+				*bufferPtr = ',';
+				++bufferPtr;
+				bufferPtr = writeBoundedElement(iter, bufferPtr, index, innerIndent);
+			}
+			return bufferPtr;
+		}
+
 		template<typename value_type_new>
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(value_type_new&& __restrict value, write_buffer_ptr bufferPtr, uint64_t indent) noexcept {
 			const auto newSize{ value.size() };
@@ -906,7 +942,9 @@ namespace jsonifier::internal {
 
 				auto iter{ getBeginIterVec(value) };
 				using element_type = remove_cvref_t<decltype(iter[0])>;
-				if constexpr (number_types<element_type>) {
+				if constexpr (options.deferVectorSizing && !options.prettify && !static_sized_types<get_size_impl<element_type, options>>) {
+					bufferPtr = writeBoundedElements(iter, bufferPtr, newSize, innerIndent);
+				} else if constexpr (number_types<element_type>) {
 					if (newSize >= predictorMinSize) {
 						array_value_writer<element_type, options> writer{};
 						bufferPtr = writeElements(writer, iter, bufferPtr, newSize, innerIndent);
@@ -1264,5 +1302,57 @@ namespace jsonifier::internal {
 			internal::visit<serialize_visit_functor<options>>(value, bufferPtr, indent);
 			return bufferPtr;
 		}
+	};
+	template<typename value_type, serialize_options options, uint64_t depth, typename index_sequence> struct object_defers_vector_sizing;
+
+	template<typename value_type, serialize_options options, uint64_t depth, uint64_t... indices>
+	struct object_defers_vector_sizing<value_type, options, depth, integer_sequence<indices...>> {
+		static constexpr bool value{ (false || ... ||
+			defers_vector_sizing<base_t<typename remove_cvref_t<decltype(getBecauseOtherLibAuthorsResolve<indices>(core<value_type>::parseValue))>::member_type>, options,
+				depth - 1>::value) };
+	};
+
+	template<typename value_type, serialize_options options, uint64_t depth, typename index_sequence> struct tuple_defers_vector_sizing;
+
+	template<typename value_type, serialize_options options, uint64_t depth, uint64_t... indices>
+	struct tuple_defers_vector_sizing<value_type, options, depth, integer_sequence<indices...>> {
+		static constexpr bool value{ (false || ... || defers_vector_sizing<base_t<decltype(get<indices>(std::declval<value_type&>()))>, options, depth - 1>::value) };
+	};
+
+	template<typename value_type, serialize_options options, uint64_t depth, typename index_sequence> struct variant_defers_vector_sizing;
+
+	template<typename value_type, serialize_options options, uint64_t depth, uint64_t... indices>
+	struct variant_defers_vector_sizing<value_type, options, depth, integer_sequence<indices...>> {
+		static constexpr bool value{ (false || ... || defers_vector_sizing<base_t<decltype(std::get<indices>(std::declval<value_type&>()))>, options, depth - 1>::value) };
+	};
+
+	template<typename value_type, serialize_options options, uint64_t depth> struct defers_vector_sizing {
+		static consteval bool impl() noexcept {
+			if constexpr (string_types<value_type> || string_view_types<value_type> || bool_types<value_type> || number_types<value_type> || any_enum_types<value_type> ||
+				always_null_types<value_type>) {
+				return false;
+			} else if constexpr (depth == 0) {
+				return true;
+			} else if constexpr (jsonifier_object_types<value_type>) {
+				return object_defers_vector_sizing<value_type, options, depth, make_integer_sequence<coreTupleSize<value_type>>>::value;
+			} else if constexpr (map_types<value_type>) {
+				return defers_vector_sizing<base_t<typename value_type::mapped_type>, options, depth - 1>::value;
+			} else if constexpr (vector_types<value_type>) {
+				using element_type = base_t<typename value_type::value_type>;
+				return !static_sized_types<get_size_impl<element_type, options>> || defers_vector_sizing<element_type, options, depth - 1>::value;
+			} else if constexpr (raw_array_types<value_type>) {
+				return defers_vector_sizing<base_t<decltype(std::declval<value_type&>()[0])>, options, depth - 1>::value;
+			} else if constexpr (tuple_types<value_type>) {
+				return tuple_defers_vector_sizing<value_type, options, depth, make_integer_sequence<tupleSizeOf<value_type>>>::value;
+			} else if constexpr (variant_types<value_type>) {
+				return variant_defers_vector_sizing<value_type, options, depth, make_integer_sequence<std::variant_size_v<value_type>>>::value;
+			} else if constexpr (optional_types<value_type> || unique_ptr_types<value_type> || shared_ptr_types<value_type> || pointer_types<value_type>) {
+				return defers_vector_sizing<base_t<decltype(*std::declval<value_type&>())>, options, depth - 1>::value;
+			} else {
+				return true;
+			}
+		}
+
+		static constexpr bool value{ impl() };
 	};
 }

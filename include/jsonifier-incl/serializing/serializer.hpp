@@ -16,11 +16,27 @@ namespace jsonifier::internal {
 
 	template<typename value_type, serialize_options optionsNew> struct get_size_impl;
 
+	template<typename value_type, serialize_options options, uint64_t depth> struct defers_vector_sizing;
+
+	inline constexpr uint64_t deferredSizingDepth{ 8 };
+
 	template<serialize_options options> struct get_size {
 		template<typename value_type_new> JSONIFIER_INLINE static uint64_t impl(value_type_new& __restrict value, uint64_t& __restrict indent) noexcept {
 			using value_type = remove_cvref_t<value_type_new>;
 			return get_size_impl<value_type, options>::impl(value, indent);
 		}
+	};
+
+	struct serialize_bound {
+		static inline thread_local constinit bool overflowed{};
+
+		JSONIFIER_INLINE static bool fits(const uint8_t* bufferPtr, const uint64_t required, const uint64_t end) noexcept {
+			return static_cast<int64_t>(end - std::bit_cast<uint64_t>(bufferPtr)) >= static_cast<int64_t>(required);
+		}
+	};
+
+	template<typename value_type> struct serialize_hint {
+		static inline thread_local constinit uint64_t length{};
 	};
 
 	template<serialize_options options> struct serialize {
@@ -57,6 +73,40 @@ namespace jsonifier::internal {
 
 		value_type& __restrict object;
 	};
+
+	inline constexpr uint64_t boundSlack{ 64ull };
+
+	template<serialize_options options, typename value_type> struct serialize_bounded_writer_ro {
+		JSONIFIER_INLINE serialize_bounded_writer_ro(value_type& __restrict objectNew, const uint64_t reservedNew) noexcept : object{ objectNew }, reserved{ reservedNew } {
+		}
+
+		serialize_bounded_writer_ro& operator=(serialize_bounded_writer_ro&&)	   = delete;
+		serialize_bounded_writer_ro(serialize_bounded_writer_ro&&)				   = delete;
+		serialize_bounded_writer_ro& operator=(const serialize_bounded_writer_ro&) = delete;
+		serialize_bounded_writer_ro(const serialize_bounded_writer_ro&)			   = delete;
+
+		JSONIFIER_INLINE uint64_t operator()(char* ptrNew, uint64_t lengthNew) noexcept {
+			write_buffer_ptr start{ std::bit_cast<write_buffer_ptr>(ptrNew) };
+			serialize_bound::overflowed = false;
+			const uint64_t end{ std::bit_cast<uint64_t>(start) + (lengthNew - reserved) };
+			const uint64_t written{ static_cast<uint64_t>(serialize<options>::impl(object, start, end) - start) };
+			fitted = !serialize_bound::overflowed;
+			return fitted ? written : 0;
+		}
+
+		value_type& __restrict object;
+		uint64_t reserved{};
+		bool fitted{};
+	};
+
+	template<serialize_options options, bool deferred> consteval serialize_options withDeferredSizing() noexcept {
+		serialize_options returnValue{ options };
+		returnValue.deferVectorSizing = deferred;
+		if constexpr (deferred) {
+			returnValue.indentSize = 0;
+		}
+		return returnValue;
+	}
 
 	template<typename value_type> using scalar_value_t = std::conditional_t<bool_types<value_type>, bool, remove_cvref_t<value_type>>;
 
@@ -194,10 +244,26 @@ namespace jsonifier::internal {
 		template<serialize_options optionsNew = serialize_options{}, typename value_type, buffer_like_types buffer_type>
 		inline bool serializeJson(value_type&& object, buffer_type&& buffer) {
 			static constexpr serialize_options options{ optionsNew };
+			using hint_type = serialize_hint<remove_cvref_t<value_type>>;
+			static constexpr serialize_options deferredOptions{ withDeferredSizing<options, true>() };
+			static constexpr bool bounded{ resize_and_overwriteable_types<remove_cvref_t<buffer_type>> && !options.prettify &&
+				defers_vector_sizing<remove_cvref_t<value_type>, deferredOptions, deferredSizingDepth>::value };
+			if constexpr (bounded) {
+				uint64_t shallowIndent{};
+				const uint64_t reservedSize{ get_size<deferredOptions>::impl(object, shallowIndent) + boundSlack };
+				serialize_bounded_writer_ro<deferredOptions, remove_reference_t<value_type>> boundedWriter{ object, reservedSize };
+				buffer.resize_and_overwrite(hint_type::length + reservedSize, std::ref(boundedWriter));
+				if (boundedWriter.fitted) [[likely]] {
+					return true;
+				}
+			}
 			uint64_t sizeIndent{};
 			const uint64_t newSize{ get_size<options>::impl(object, sizeIndent) + 64ull };
 			if constexpr (resize_and_overwriteable_types<remove_cvref_t<buffer_type>>) {
 				buffer.resize_and_overwrite(newSize, serialize_writer_ro<options, remove_reference_t<value_type>>{ object });
+				if constexpr (bounded) {
+					hint_type::length = hint_type::length ? hint_type::length << 1 : buffer.size() + (buffer.size() >> 2) + boundSlack;
+				}
 			} else {
 				if (buffer.size() < newSize) {
 					buffer.resize(newSize);

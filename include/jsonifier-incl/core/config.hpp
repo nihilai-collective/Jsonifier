@@ -41,6 +41,7 @@ namespace jsonifier {
 		char indentChar{ ' ' };
 		bool prescanStrings{};
 		bool prettify{};
+		bool deferVectorSizing{};
 	};
 
 	struct parse_options {
