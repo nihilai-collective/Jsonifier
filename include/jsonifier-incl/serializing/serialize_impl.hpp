@@ -184,39 +184,29 @@ namespace jsonifier::internal {
 					}
 					return requiredSize;
 				}
-			}
-			if (newSize > 0) [[likely]] {
-				if constexpr (options.prettify) {
+			} else {
+				if (newSize > 0) [[likely]] {
 					indent += options.indentSize;
 					requiredSize += 2 + indent;
-				} else {
-					++requiredSize;
-				}
-
-				if constexpr (options.prettify) {
 					requiredSize += (newSize - 1) * (2 + indent);
-				} else {
-					requiredSize += newSize - 1;
-				}
 
-				if constexpr (static_sized_types<get_size_impl<elem_type, options>>) {
-					requiredSize += newSize * get_size_impl<elem_type, options>::staticSize;
-				} else {
-					auto iter{ getBeginIterVec(value) };
-					for (uint64_t index{}; index != newSize; ++index) {
-						requiredSize += get_size<options>::impl(iter[static_cast<uint64_t>(index)], indent);
+					if constexpr (static_sized_types<get_size_impl<elem_type, options>>) {
+						requiredSize += newSize * get_size_impl<elem_type, options>::staticSize;
+					} else {
+						auto iter{ getBeginIterVec(value) };
+						for (uint64_t index{}; index != newSize; ++index) {
+							requiredSize += get_size<options>::impl(iter[static_cast<uint64_t>(index)], indent);
+						}
 					}
-				}
 
-				if constexpr (options.prettify) {
 					indent -= options.indentSize;
 					requiredSize += 1 + indent;
+					++requiredSize;
+				} else {
+					requiredSize += 2;
 				}
-				++requiredSize;
-			} else {
-				requiredSize += 2;
+				return requiredSize;
 			}
-			return requiredSize;
 		}
 	};
 

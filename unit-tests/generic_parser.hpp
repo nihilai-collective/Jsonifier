@@ -268,7 +268,7 @@ namespace generic_parser_tests {
 			return errorCode == parse_statuses::success && out == "x\ny";
 		});
 
-		static_assert(!jsonifier::internal::resize_and_overwriteable_types<jsonifier::string> && jsonifier::internal::resize_and_overwriteable_types<std::string>);
+		static_assert(jsonifier::internal::resize_and_overwriteable_types<jsonifier::string> && jsonifier::internal::resize_and_overwriteable_types<std::string>);
 
 		rt_ut::unit_test<"generic_escaped_string_into_jsonifier_string", true>::assert_eq(true, [&] {
 			jsonifier::string out{};

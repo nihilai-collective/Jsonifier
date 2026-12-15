@@ -13,27 +13,6 @@ namespace jsonifier::internal {
 	template<uint64_t indexNew, typename value_type_new> struct type_list_elem {
 		using value_type = value_type_new;
 		static constexpr uint64_t index{ indexNew };
-		template<uint64_t index, typename type_list_type> friend struct type_list_element;
-
-		JSONIFIER_INLINE constexpr decltype(auto) operator[](tag<index>) const&& noexcept {
-			return static_cast<const value_type&&>(value);
-		}
-
-		JSONIFIER_INLINE constexpr decltype(auto) operator[](tag<index>) const& noexcept {
-			return static_cast<const value_type&>(value);
-		}
-
-		JSONIFIER_INLINE constexpr decltype(auto) operator[](tag<index>) && noexcept {
-			return static_cast<value_type&&>(value);
-		}
-
-		JSONIFIER_INLINE constexpr decltype(auto) operator[](tag<index>) & noexcept {
-			return static_cast<value_type&>(value);
-		}
-
-		static consteval type_list_elem getForType(tag<index>) noexcept {
-			return type_list_elem{};
-		}
 
 		JSONIFIER_TUPLET_NO_UNIQUE_ADDRESS value_type value;
 	};
@@ -41,33 +20,71 @@ namespace jsonifier::internal {
 	template<uint64_t indexNew, derivable_types value_type_new> struct type_list_elem<indexNew, value_type_new> : public remove_const_t<remove_volatile_t<value_type_new>> {
 		using value_type = value_type_new;
 		static constexpr uint64_t index{ indexNew };
-		template<uint64_t index, typename type_list_type> friend struct type_list_element;
-
-		JSONIFIER_INLINE constexpr decltype(auto) operator[](tag<index>) const&& noexcept JSONIFIER_LIFETIME_BOUND {
-			return static_cast<const value_type&&>(*this);
-		}
-
-		JSONIFIER_INLINE constexpr decltype(auto) operator[](tag<index>) const& noexcept JSONIFIER_LIFETIME_BOUND {
-			return static_cast<const value_type&>(*this);
-		}
-
-		JSONIFIER_INLINE constexpr decltype(auto) operator[](tag<index>) && noexcept JSONIFIER_LIFETIME_BOUND {
-			return static_cast<value_type&&>(*this);
-		}
-
-		JSONIFIER_INLINE constexpr decltype(auto) operator[](tag<index>) & noexcept JSONIFIER_LIFETIME_BOUND {
-			return static_cast<value_type&>(*this);
-		}
-
-		static consteval type_list_elem getForType(tag<index>) noexcept {
-			return type_list_elem{};
-		}
 	};
 
-	template<typename... value_types> struct type_list_impl : public value_types... {
-		static constexpr uint64_t size{ sizeof...(value_types) };
-		using value_types::operator[]...;
-		using value_types::getForType...;
+#if defined(__has_builtin)
+	#if __has_builtin(__type_pack_element)
+		#define JSONIFIER_TYPE_PACK_ELEMENT
+	#endif
+#endif
+#if !defined(JSONIFIER_TYPE_PACK_ELEMENT) && defined(__GNUC__) && !defined(__clang__) && (__GNUC__ >= 14)
+	#define JSONIFIER_TYPE_PACK_ELEMENT
+#endif
+
+#if defined(JSONIFIER_TYPE_PACK_ELEMENT)
+	template<uint64_t index, typename... elem_types> using elem_at_t = __type_pack_element<index, elem_types...>;
+#else
+	template<typename... elem_types> struct elem_probe : elem_types... {};
+
+	template<uint64_t index, typename value_type> type_list_elem<index, value_type>* elemFor(type_list_elem<index, value_type>*);
+
+	template<uint64_t index, typename... elem_types> using elem_at_t = remove_pointer_t<decltype(elemFor<index>(static_cast<elem_probe<elem_types...>*>(nullptr)))>;
+#endif
+
+#undef JSONIFIER_TYPE_PACK_ELEMENT
+
+	template<typename... elem_types> struct type_list_impl : public elem_types... {
+		template<uint64_t index> using elem_at = elem_at_t<index, elem_types...>;
+
+		template<uint64_t index> JSONIFIER_INLINE constexpr decltype(auto) operator[](tag<index>) const&& noexcept JSONIFIER_LIFETIME_BOUND {
+			using elem_type	 = elem_at<index>;
+			using value_type = typename elem_type::value_type;
+			if constexpr (derivable_types<value_type>) {
+				return static_cast<const value_type&&>(static_cast<const elem_type&>(*this));
+			} else {
+				return static_cast<const value_type&&>(static_cast<const elem_type&>(*this).value);
+			}
+		}
+
+		template<uint64_t index> JSONIFIER_INLINE constexpr decltype(auto) operator[](tag<index>) const& noexcept JSONIFIER_LIFETIME_BOUND {
+			using elem_type	 = elem_at<index>;
+			using value_type = typename elem_type::value_type;
+			if constexpr (derivable_types<value_type>) {
+				return static_cast<const value_type&>(static_cast<const elem_type&>(*this));
+			} else {
+				return static_cast<const value_type&>(static_cast<const elem_type&>(*this).value);
+			}
+		}
+
+		template<uint64_t index> JSONIFIER_INLINE constexpr decltype(auto) operator[](tag<index>) && noexcept JSONIFIER_LIFETIME_BOUND {
+			using elem_type	 = elem_at<index>;
+			using value_type = typename elem_type::value_type;
+			if constexpr (derivable_types<value_type>) {
+				return static_cast<value_type&&>(static_cast<elem_type&>(*this));
+			} else {
+				return static_cast<value_type&&>(static_cast<elem_type&>(*this).value);
+			}
+		}
+
+		template<uint64_t index> JSONIFIER_INLINE constexpr decltype(auto) operator[](tag<index>) & noexcept JSONIFIER_LIFETIME_BOUND {
+			using elem_type	 = elem_at<index>;
+			using value_type = typename elem_type::value_type;
+			if constexpr (derivable_types<value_type>) {
+				return static_cast<value_type&>(static_cast<elem_type&>(*this));
+			} else {
+				return static_cast<value_type&>(static_cast<elem_type&>(*this).value);
+			}
+		}
 	};
 
 	template<typename integer_sequence, typename... value_types> struct tuple_type_list;
@@ -79,7 +96,7 @@ namespace jsonifier::internal {
 	template<typename... value_types> using type_list_t = typename tuple_type_list<make_integer_sequence<sizeof...(value_types)>, value_types...>::type;
 
 	template<uint64_t index, typename type_list_type> struct type_list_element {
-		using type = typename decltype(remove_pointer_t<remove_cvref_t<type_list_type>>::getForType(tag<index>{}))::value_type;
+		using type = typename remove_pointer_t<remove_cvref_t<type_list_type>>::template elem_at<index>::value_type;
 	};
 
 	template<uint64_t index, typename type_list_type> using type_list_element_t = type_list_element<index, type_list_type>::type;

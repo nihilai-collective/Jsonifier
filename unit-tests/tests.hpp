@@ -5,7 +5,7 @@
  * unit-tests/tests.hpp
  */
 #pragma once
-/*
+
 #include "add_tape_values.hpp"
 #include "aligned_allocator.hpp"
 #include "array.hpp"
@@ -15,9 +15,8 @@
 #include "jsonifier_core.hpp"
 #include "error.hpp"
 #include "fastio.hpp"
-#include "generic_parser.hpp"*/
+#include "generic_parser.hpp"
 #include "float.hpp"
-/*
 #include "get_enum_name.hpp"
 #include "hash.hpp"
 #include "hash_map.hpp"
@@ -39,12 +38,11 @@
 #include "string_literal_comparator.hpp"
 #include "tuple.hpp"
 #include "unit_tests.hpp"
-#include "utf8_validation.hpp"*/
+#include "utf8_validation.hpp"
 
 namespace tests {
 
 	inline void testFunction() {
-		/*
 		add_tape_values_tests::runTests();
 		allocator_tests::runTests();
 		array_tests::runTests();
@@ -53,9 +51,8 @@ namespace tests {
 		conformance_tests::runTests();
 		core_tests::runTests();
 		error_tests::runTests();
-		fastio_tests::runTests();*/
+		fastio_tests::runTests();
 		float_validation_tests::runTests();
-		/*
 		generic_parser_tests::runTests();
 		enum_name_tests::runTests();
 		hash_validation_tests::runTests();
@@ -81,7 +78,7 @@ namespace tests {
 		string_literal_comparator_impl_tests::runTests();
 		tuple_tests::runTests();
 		unit_tests::runTests();
-		utf8_validation_tests::runTests();*/
+		utf8_validation_tests::runTests();
 	};
 
 }
