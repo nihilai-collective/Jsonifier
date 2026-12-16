@@ -114,7 +114,10 @@ namespace jsonifier::internal {
 		using size_type = uint64_t;
 
 		template<uint64_t index> JSONIFIER_INLINE static bool impl(size_type base, size_type& __restrict bits, write_structural_index_ptr tape, uint64_t cnt) noexcept {
-			if constexpr (index > 0) {
+			if constexpr (index % 4 != 0) {
+				functor_runner<write_indices_functor, make_integer_sequence<step>>::impl(base, bits, tape + index);
+				return true;
+			} else if constexpr (index > 0) {
 				if ((index < cnt)) [[unlikely]] {
 					{
 						functor_runner<write_indices_functor, make_integer_sequence<step>>::impl(base, bits, tape + index);
