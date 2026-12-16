@@ -309,6 +309,78 @@ namespace jsonifier::internal {
 		}
 	};
 
+	struct cascade_exact_copy_step {
+		template<uint64_t index> JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> impl(read_buffer_ptr& src, read_buffer_ptr contentEnd, write_buffer_ptr& dst) noexcept {
+			static constexpr uint64_t width{ cascade_width_v<index> };
+			using lane = cascade_lanes<width>;
+			const simd_register_t<width> slashes{ lane::template splat<uint_c_v<'\\'>>() };
+			const simd_register_t<width> spaces{ lane::template splat<0x20>() };
+			while (static_cast<uint64_t>(contentEnd - src) >= width) {
+				const simd_register_t<width> values{ lane::load(src) };
+				simd::storeU(values, dst);
+				const uint64_t stopMask{ lane::escapes(values, slashes, spaces) };
+				if (stopMask != 0) {
+					const uint64_t offset{ static_cast<uint64_t>(std::countr_zero(stopMask)) };
+					src += offset;
+					dst += offset;
+					if (!cascade_unescaper::impl(src, contentEnd, dst)) [[unlikely]] {
+						return nullptr;
+					}
+					continue;
+				}
+				src += width;
+				dst += width;
+			}
+			return src;
+		}
+	};
+
+	template<typename loader> struct cascade_exact_validation {
+		JSONIFIER_INLINE static bool impl(read_buffer_ptr src, read_buffer_ptr contentEnd, read_buffer_ptr docEnd) noexcept {
+			using lane = cascade_lanes<cascadeMidBytes>;
+			utf8_validation_state state{};
+			cascade_validator<cascadeMidBytes> validator{ state };
+			while (static_cast<uint64_t>(contentEnd - src) >= cascadeMidBytes) {
+				validator.checkRegister(lane::load(src));
+				src += cascadeMidBytes;
+			}
+			const uint64_t remaining{ static_cast<uint64_t>(contentEnd - src) };
+			if (remaining != 0) {
+				validator.checkRegister(lane::keepThrough(loader::template vector<cascadeMidBytes>(src, docEnd), remaining - 1, lane::indices(), lane::template splat<0x20>()));
+			}
+			validator.flush();
+			return !state.error && !state.prevIncomplete;
+		}
+	};
+
+	template<typename loader> struct cascade_exact_copy_tail {
+		JSONIFIER_INLINE static uint64_t offset(read_buffer_ptr src, read_buffer_ptr docEnd, const uint64_t remaining) noexcept {
+			const cascade_swar_window window{ cascade_swar_window::impl<loader>(src, docEnd, remaining) };
+			if (window.highs == 0) {
+				return window.stop;
+			}
+			using lane = cascade_lanes<16>;
+			const uint64_t stopMask{ lane::escapes(loader::template vector<16>(src, docEnd), lane::template splat<uint_c_v<'\\'>>(), lane::template splat<0x20>()) & lane::below(remaining) };
+			return stopMask != 0 ? static_cast<uint64_t>(std::countr_zero(stopMask)) : cascadeNoStop;
+		}
+
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(read_buffer_ptr src, read_buffer_ptr contentEnd, read_buffer_ptr docEnd, write_buffer_ptr dst) noexcept {
+			while (true) {
+				const uint64_t remaining{ static_cast<uint64_t>(contentEnd - src) };
+				const uint64_t stop{ offset(src, docEnd, remaining) };
+				cascade_tail_copy::impl(src, dst, stop != cascadeNoStop ? stop : remaining);
+				if (stop == cascadeNoStop) {
+					return dst + remaining;
+				}
+				src += stop;
+				dst += stop;
+				if (!cascade_unescaper::impl(src, contentEnd, dst)) [[unlikely]] {
+					return nullptr;
+				}
+			}
+		}
+	};
+
 	template<typename loader> struct cascade_exact_tail {
 		JSONIFIER_INLINE static uint64_t vectorOffset(read_buffer_ptr src, read_buffer_ptr docEnd, utf8_validation_state& state, const uint64_t remaining, bool& valid) noexcept {
 			using lane = cascade_lanes<16>;
@@ -558,17 +630,20 @@ namespace jsonifier::internal {
 		template<typename loader = cascade_bounded_loader>
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> exactImpl(read_buffer_ptr src, read_buffer_ptr contentEnd, [[maybe_unused]] read_buffer_ptr docEnd,
 			write_buffer_ptr dst) noexcept {
-			utf8_validation_state state{};
 #if JSONIFIER_AVX512
+			utf8_validation_state state{};
 			if (!string_parse_executor<cascade_exact_step, cascade_widest_range>::impl(src, contentEnd, dst, state)) [[unlikely]] {
 				return nullptr;
 			}
 			return cascade_masked_tail::exact(src, contentEnd, dst, state);
 #else
-			if (!string_parse_executor<cascade_exact_step, cascade_range>::impl(src, contentEnd, dst, state)) [[unlikely]] {
+			if (!cascade_exact_validation<loader>::impl(src, contentEnd, docEnd)) [[unlikely]] {
 				return nullptr;
 			}
-			return cascade_exact_tail<loader>::impl(src, contentEnd, docEnd, dst, state);
+			if (!string_parse_executor<cascade_exact_copy_step, cascade_range>::impl(src, contentEnd, dst)) [[unlikely]] {
+				return nullptr;
+			}
+			return cascade_exact_copy_tail<loader>::impl(src, contentEnd, docEnd, dst);
 #endif
 		}
 
