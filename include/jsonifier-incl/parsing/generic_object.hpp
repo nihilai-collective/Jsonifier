@@ -8,7 +8,7 @@
 
 #include <jsonifier-incl/parsing/generic_field.hpp>
 
-namespace jsonifier::generic {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 
 	template<bool minified> class generic_object {
 	  public:

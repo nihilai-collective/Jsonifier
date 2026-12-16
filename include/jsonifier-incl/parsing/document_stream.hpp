@@ -9,7 +9,7 @@
 #include <jsonifier-incl/parsing/generic_document.hpp>
 #include <jsonifier-incl/parsing/generic_common_post.hpp>
 
-namespace jsonifier::generic {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 
 	template<typename parser_type, parse_options options> class document_stream {
 	  public:

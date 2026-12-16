@@ -9,7 +9,7 @@
 #include <jsonifier-incl/containers/aligned_allocator.hpp>
 #include <jsonifier-incl/utilities/str_to_d.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 #if JSONIFIER_COMPILER_MSVC
 

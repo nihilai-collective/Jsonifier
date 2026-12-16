@@ -8,7 +8,7 @@
 
 #include <jsonifier-incl/utilities/forward.hpp>
 
-namespace jsonifier {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE {
 
 	enum class json_types : uint8_t {
 		object	= 0,
@@ -34,7 +34,7 @@ namespace jsonifier {
 
 }
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	struct endl_t;
 

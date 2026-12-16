@@ -9,7 +9,7 @@
 #include <jsonifier-incl/core/config.hpp>
 #include <jsonifier-incl/utilities/concepts.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<typename value_type_new, uint64_t> struct sized_iterator {
 		using iterator_concept	= std::contiguous_iterator_tag;

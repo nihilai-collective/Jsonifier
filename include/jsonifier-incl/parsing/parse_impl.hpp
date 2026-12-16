@@ -12,7 +12,7 @@
 #include <jsonifier-incl/utilities/string_utils.hpp>
 #include <jsonifier-incl/parsing/parser.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 #if JSONIFIER_COMPILER_MSVC
 	enum class parse_results : uint8_t {

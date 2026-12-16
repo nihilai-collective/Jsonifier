@@ -8,7 +8,7 @@
 
 #include <jsonifier-incl/core/config.hpp>
 
-namespace jsonifier::internal::simd {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 
 	struct simd_x {
 	  public:

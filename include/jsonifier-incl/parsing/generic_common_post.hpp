@@ -8,7 +8,7 @@
 
 #include <jsonifier-incl/parsing/generic_common_pre.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	struct generic_storage {
 		JSONIFIER_INLINE generic_storage() noexcept = default;
@@ -41,7 +41,7 @@ namespace jsonifier::internal {
 
 }
 
-namespace jsonifier::generic {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 
 	template<bool minified> JSONIFIER_INLINE generic_object<minified> generic_value<minified>::getObject() const noexcept {
 		if (error_code != parse_statuses::success) [[unlikely]] {

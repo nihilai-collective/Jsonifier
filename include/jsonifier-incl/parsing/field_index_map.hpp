@@ -8,7 +8,7 @@
 
 #include <jsonifier-incl/parsing/generic_common_pre.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	struct field_index_group {
 #if JSONIFIER_NEON || JSONIFIER_SVE2

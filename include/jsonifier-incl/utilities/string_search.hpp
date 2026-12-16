@@ -10,7 +10,7 @@
 #include <jsonifier-incl/utilities/compare.hpp>
 #include <jsonifier-incl/simd/bit_ops.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	inline constexpr uint64_t searchNpos{ std::numeric_limits<uint64_t>::max() };
 

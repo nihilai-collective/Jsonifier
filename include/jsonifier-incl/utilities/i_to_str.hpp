@@ -9,7 +9,7 @@
 #include <jsonifier-incl/containers/aligned_allocator.hpp>
 #include <jsonifier-incl/utilities/simd_digits.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	consteval array<uint16_t, 100> genOneOrTwoDigitTable() noexcept {
 		array<uint16_t, 100> returnValue{};

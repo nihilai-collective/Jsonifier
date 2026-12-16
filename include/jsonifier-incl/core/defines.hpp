@@ -6,7 +6,31 @@
  */
 #pragma once
 
-#include <jsonifier-incl/simd/jsonifier_cpu_instructions.hpp>
+#if defined(JSONIFIER_USE_COMPILER_TARGET)
+	#if !defined(JSONIFIER_INTEL)
+		#define JSONIFIER_INTEL 0
+	#endif
+	#define JSONIFIER_HAS_CLMUL 0
+	#define JSONIFIER_HAS_POPCNT 0
+	#define JSONIFIER_HAS_AVX 0
+	#define JSONIFIER_HAS_BMI1 0
+	#define JSONIFIER_HAS_AVX2 0
+	#define JSONIFIER_HAS_BMI2 0
+	#define JSONIFIER_HAS_AVX512IFMA 0
+	#define JSONIFIER_HAS_AVX512VL 0
+	#define JSONIFIER_HAS_AVX512VBMI 0
+	#define JSONIFIER_HAS_LZCNT 0
+	#define JSONIFIER_HAS_NEON 0
+	#define JSONIFIER_HAS_SVE2 0
+	#define JSONIFIER_HAS_AVX512 0
+	#if defined(__ARM_FEATURE_SVE_BITS)
+		#define JSONIFIER_SVE2_VECTOR_BITS __ARM_FEATURE_SVE_BITS
+	#else
+		#define JSONIFIER_SVE2_VECTOR_BITS 0
+	#endif
+#else
+	#include <jsonifier-incl/simd/jsonifier_cpu_instructions.hpp>
+#endif
 #include <source_location>
 #include <unordered_map>
 #include <stdexcept>
@@ -161,6 +185,22 @@
 
 #define JSONIFIER_ANY_AVX (JSONIFIER_AVX || JSONIFIER_AVX2 || JSONIFIER_AVX512)
 #define JSONIFIER_ANY_SIMD (JSONIFIER_AVX || JSONIFIER_AVX2 || JSONIFIER_AVX512 || JSONIFIER_NEON || JSONIFIER_SVE2)
+
+#if !defined(JSONIFIER_TIER_NAMESPACE)
+	#if JSONIFIER_AVX512
+		#define JSONIFIER_TIER_NAMESPACE tier_avx512
+	#elif JSONIFIER_AVX2
+		#define JSONIFIER_TIER_NAMESPACE tier_avx2
+	#elif JSONIFIER_AVX
+		#define JSONIFIER_TIER_NAMESPACE tier_avx
+	#elif JSONIFIER_SVE2
+		#define JSONIFIER_TIER_NAMESPACE tier_sve2
+	#elif JSONIFIER_NEON
+		#define JSONIFIER_TIER_NAMESPACE tier_neon
+	#else
+		#define JSONIFIER_TIER_NAMESPACE tier_fallback
+	#endif
+#endif
 
 #if JSONIFIER_NEON && JSONIFIER_SVE2
 	#error "JSONIFIER_NEON and JSONIFIER_SVE2 are mutually exclusive backends - every SVE2 part also reports NEON, so exactly one must be selected."
@@ -386,7 +426,7 @@ namespace std {
 
 }
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	struct memcpy_wrapper {
 		template<typename value_type_01, typename value_type_02>

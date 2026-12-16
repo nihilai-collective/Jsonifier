@@ -8,7 +8,7 @@
 
 #include <jsonifier-incl/utilities/reflection.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<auto memberPtrNew, string_literal nameNew> struct json_entity_temp {
 		using member_type = remove_class_pointer_t<decltype(memberPtrNew)>;
@@ -57,7 +57,7 @@ namespace jsonifier::internal {
 
 }
 
-namespace jsonifier {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE {
 
 	template<auto... values> constexpr auto createValue() noexcept {
 		return internal::create_value_impl<internal::make_integer_sequence<sizeof...(values)>, values...>::impl();

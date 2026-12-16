@@ -8,7 +8,7 @@
 
 #include <jsonifier-incl/core/config.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	struct string_search {
 		template<typename... arg_types> JSONIFIER_INLINE static constexpr uint64_t find(const char* text, uint64_t length, arg_types&&... args) noexcept;

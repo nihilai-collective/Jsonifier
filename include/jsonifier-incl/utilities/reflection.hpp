@@ -12,7 +12,7 @@
 #include <jsonifier-incl/utilities/get_enum_name.hpp>
 #include <jsonifier-incl/core/core.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<typename value_type> extern const value_type external;
 

@@ -11,7 +11,7 @@
 #include <jsonifier-incl/utilities/utility.hpp>
 #include <jsonifier-incl/utilities/json_entity.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<typename value_type> consteval uint64_t getValueSize(value_type value) noexcept {
 		if constexpr (integral_types<value_type>) {

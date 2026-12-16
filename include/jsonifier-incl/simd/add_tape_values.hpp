@@ -11,7 +11,7 @@
 #include <jsonifier-incl/simd/sve2_stage1.hpp>
 #include <jsonifier-incl/simd/avx_stage1.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<typename integer_sequence_type> struct add_tape_values;
 

@@ -11,7 +11,7 @@
 #include <jsonifier-incl/simd/bit_ops.hpp>
 #include <jsonifier-incl/simd/compress_tables.hpp>
 
-namespace jsonifier::internal::simd {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 
 #if !JSONIFIER_AVX && !JSONIFIER_AVX2 && !JSONIFIER_AVX512 && !JSONIFIER_NEON && !JSONIFIER_SVE2
 

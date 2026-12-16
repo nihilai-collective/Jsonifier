@@ -11,7 +11,7 @@
 #include <jsonifier-incl/utilities/i_to_str.hpp>
 #include <jsonifier-incl/utilities/simd.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	enum class status_classes : uint8_t {
 		unset,

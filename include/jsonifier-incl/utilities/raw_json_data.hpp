@@ -11,7 +11,7 @@
 #include <jsonifier-incl/utilities/hash_map.hpp>
 #include <jsonifier-incl/utilities/string.hpp>
 
-namespace jsonifier {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE {
 
 	namespace internal {
 		template<typename value_type, typename context_type, parse_options options> struct parse_impl;

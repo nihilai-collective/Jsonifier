@@ -17,7 +17,7 @@
 #include <jsonifier-incl/simd/avx.hpp>
 #include <jsonifier-incl/simd/bit_ops.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
 	inline constexpr bool isBigEndian{ true };

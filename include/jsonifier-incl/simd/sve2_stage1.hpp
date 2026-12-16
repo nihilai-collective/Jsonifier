@@ -9,7 +9,7 @@
 
 #include <jsonifier-incl/simd/neon.hpp>
 
-namespace jsonifier::internal::simd {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 
 #if JSONIFIER_SVE2
 

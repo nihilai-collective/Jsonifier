@@ -8,7 +8,7 @@
 
 #include <jsonifier-incl/parsing/generic_value.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<number_shapes shape, typename number_type> struct profiled_array_reader {
 #if JSONIFIER_COMPILER_CLANG
@@ -72,7 +72,7 @@ namespace jsonifier::internal {
 
 }
 
-namespace jsonifier::generic {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 
 	template<bool minified> class generic_array {
 	  public:

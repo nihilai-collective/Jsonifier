@@ -9,7 +9,7 @@
 #include <jsonifier-incl/simd/simd_config.hpp>
 #include <jsonifier-incl/utilities/utility.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	enum class allocated_memory_types : uint8_t {
 		huge_page,

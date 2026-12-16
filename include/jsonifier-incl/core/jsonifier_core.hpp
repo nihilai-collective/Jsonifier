@@ -32,7 +32,7 @@
 #include <jsonifier-incl/serializing/prettifier.hpp>
 #include <jsonifier-incl/parsing/generic_iterator.hpp>
 
-namespace jsonifier {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE {
 
 	template<uint64_t initialBufferSize = 1024 * 1024> class jsonifier_core : public internal::prixon_core,
 																			  public internal::generic_iterator<jsonifier_core<initialBufferSize>>,

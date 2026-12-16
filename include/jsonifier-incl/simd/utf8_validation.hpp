@@ -14,7 +14,7 @@
 #include <jsonifier-incl/simd/avx.hpp>
 #include <jsonifier-incl/simd/neon.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	inline constexpr uint8_t tooShort{ 1 << 0 };
 	inline constexpr uint8_t tooLong{ 1 << 1 };
@@ -350,7 +350,7 @@ namespace jsonifier::internal {
 
 }
 
-namespace jsonifier {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE {
 
 	inline bool validateUtf8(internal::read_buffer_ptr src, uint64_t len) noexcept {
 		return internal::validateUtf8(src, len);

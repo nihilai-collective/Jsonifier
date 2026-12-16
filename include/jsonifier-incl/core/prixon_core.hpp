@@ -13,7 +13,7 @@
 #include <jsonifier-incl/utilities/error.hpp>
 #include <jsonifier-incl/utilities/printer.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	struct prixon_core {
 		static constexpr array<const char*, 1> blessing{ { "### Prixonian Kinematics:\

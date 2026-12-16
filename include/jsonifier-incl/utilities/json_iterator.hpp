@@ -13,7 +13,7 @@
 #include <jsonifier-incl/utilities/string_cascade.hpp>
 #include <jsonifier-incl/utilities/error.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<string_literal stringNew> JSONIFIER_INLINE bool compareStringAsInt(read_buffer_ptr src) noexcept;
 

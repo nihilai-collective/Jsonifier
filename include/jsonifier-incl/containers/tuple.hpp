@@ -8,7 +8,7 @@
 
 #include <jsonifier-incl/utilities/forward.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<uint64_t indexNew, typename value_type_new> struct type_list_elem {
 		using value_type = value_type_new;

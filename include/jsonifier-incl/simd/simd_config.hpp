@@ -9,7 +9,7 @@
 #include <jsonifier-incl/core/config.hpp>
 #include <jsonifier-incl/simd/simd_x.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	using read_structural_index_ptr	 = const uint32_t* __restrict;
 	using read_buffer_ptr			 = const uint8_t* __restrict;
@@ -131,7 +131,7 @@ namespace jsonifier::internal {
 	template<uint64_t registerCount, uint64_t registerBytes> using pod_simd_array_t = simd_register_array<registerCount, registerBytes>;
 }
 
-namespace jsonifier {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE {
 
 	inline constexpr const char* cpuArchName{ internal::cpuArchName };
 

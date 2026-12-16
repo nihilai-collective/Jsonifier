@@ -9,7 +9,7 @@
 #include <jsonifier-incl/core/defines.hpp>
 #include <jsonifier-incl/simd/jsonifier_cpu_properties.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	static_assert(std::numeric_limits<unsigned char>::digits == 8, "Sorry, but Jsonifier requires 8-bit bytes!");
 
@@ -33,7 +33,7 @@ namespace jsonifier::internal {
 
 }
 
-namespace jsonifier {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE {
 
 	struct serialize_options {
 		uint64_t indentSize{ 3 };

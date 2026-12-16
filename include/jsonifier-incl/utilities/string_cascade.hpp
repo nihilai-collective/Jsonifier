@@ -8,7 +8,7 @@
 
 #include <jsonifier-incl/utilities/string_utils.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<uint64_t index> inline constexpr uint64_t cascade_width_v{ type_list_element_t<index, simd::avx_integer_list>::bytesProcessed };
 

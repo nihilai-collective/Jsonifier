@@ -9,7 +9,7 @@
 #include <jsonifier-incl/core/defines.hpp>
 #include <cstdint>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	enum class cpu_property_types : uint64_t {
 		simd_alignment,
@@ -18,7 +18,11 @@ namespace jsonifier::internal {
 
 	struct cpu_properties {
 	  public:
+#if defined(JSONIFIER_USE_COMPILER_TARGET)
+		static constexpr uint64_t values[]{ JSONIFIER_AVX512 ? 64ULL : (JSONIFIER_AVX2 ? 32ULL : 16ULL), 64ULL };
+#else
 		static constexpr uint64_t values[]{ 32ULL, 64ULL };
+#endif
 
 		static consteval uint64_t getValue(cpu_property_types index) {
 			return values[static_cast<uint64_t>(index)];

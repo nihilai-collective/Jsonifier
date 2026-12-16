@@ -9,7 +9,7 @@
 #include <jsonifier-incl/parsing/field_index_map.hpp>
 #include <jsonifier-incl/parsing/generic_tables.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	struct document_state {
 		static constexpr uint8_t reverseEngageScore{ 4 };

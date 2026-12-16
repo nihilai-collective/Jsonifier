@@ -9,7 +9,7 @@
 #include <jsonifier-incl/core/fastio.hpp>
 #include <jsonifier-incl/utilities/string_view.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 #if JSONIFIER_COMPILER_CLANG
 	inline constexpr auto prettyFunctionTail{ "]" };

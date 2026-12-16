@@ -9,7 +9,7 @@
 #include <jsonifier-incl/parsing/generic_object.hpp>
 #include <jsonifier-incl/parsing/generic_array.hpp>
 
-namespace jsonifier::generic {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 
 	template<bool minified> class generic_document : public generic_value<minified> {
 	  public:

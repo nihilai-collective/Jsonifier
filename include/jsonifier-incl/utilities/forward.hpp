@@ -9,7 +9,7 @@
 #include <jsonifier-incl/core/config.hpp>
 #include <jsonifier-incl/simd/simd_config.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	// from
 	// https://stackoverflow.com/questions/16337610/how-to-know-if-a-type-is-a-specialization-of-stdvector

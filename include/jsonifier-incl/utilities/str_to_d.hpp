@@ -103,7 +103,7 @@
 
 static_assert(sizeof(void*) == 8, "jsonifier fast_float supports 64-bit platforms only");
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<uint_types v_type> JSONIFIER_INLINE bool isDigit(v_type value) noexcept {
 		return ((static_cast<uint8_t>(value - '0')) < 10);

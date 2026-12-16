@@ -24,7 +24,7 @@ namespace std {
 	};
 }
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	inline constexpr uint64_t npos64{ ~0ull };
 	inline constexpr uint8_t npos8{ 0xFFu };

@@ -14,7 +14,7 @@
 #include <jsonifier-incl/simd/neon_stage1.hpp>
 #include <jsonifier-incl/core/fastio.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	inline void printBitsAligned(uint64_t bits, const char* label, read_buffer_ptr str = nullptr, uint64_t len = 0) noexcept {
 		cout << label << ":" << endl;

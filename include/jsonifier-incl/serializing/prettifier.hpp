@@ -11,7 +11,7 @@
 #include <jsonifier-incl/utilities/utility.hpp>
 #include <jsonifier-incl/utilities/compare.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	struct prettify_status {
 		uint64_t objectDepth{};

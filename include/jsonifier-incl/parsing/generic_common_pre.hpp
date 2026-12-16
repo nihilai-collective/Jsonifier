@@ -11,7 +11,7 @@
 #include <jsonifier-incl/utilities/string_utils.hpp>
 #include <jsonifier-incl/utilities/simd.hpp>
 
-namespace jsonifier::generic {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 
 	using parse_statuses = internal::parse_statuses;
 
@@ -21,7 +21,7 @@ namespace jsonifier::generic {
 
 }
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<typename value_type> class alloc_buffer : aligned_allocator<value_type> {
 	  public:

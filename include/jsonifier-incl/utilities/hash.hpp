@@ -6,7 +6,9 @@
  */
 #pragma once
 
-namespace jsonifier::internal {
+#include <jsonifier-incl/core/defines.hpp>
+
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	struct xoshiro256 {
 		inline constexpr xoshiro256() noexcept {

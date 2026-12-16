@@ -13,7 +13,7 @@
 #include <jsonifier-incl/simd/sve2.hpp>
 #include <jsonifier-incl/simd/fallback.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<uint8_t repeat, uint_types return_type> consteval return_type repeatByte() noexcept {
 		return static_cast<return_type>(0x0101010101010101ull) * static_cast<return_type>(repeat);

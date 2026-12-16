@@ -8,7 +8,7 @@
 
 #include <jsonifier-incl/utilities/utility.hpp>
 
-namespace jsonifier::internal::simd {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 
 	template<uint16_types value_type> JSONIFIER_INLINE constexpr uint64_t countlZeroUnsafe(value_type value) noexcept {
 		if consteval {

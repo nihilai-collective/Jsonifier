@@ -8,7 +8,7 @@
 
 #include <jsonifier-incl/simd/bit_ops.hpp>
 
-namespace jsonifier::internal::simd {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 
 	consteval array<uint64_t, 256ULL> genCompactLanes(const uint64_t laneBase) noexcept {
 		array<uint64_t, 256ULL> returnValues{};

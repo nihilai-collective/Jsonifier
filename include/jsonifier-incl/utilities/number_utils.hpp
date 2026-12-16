@@ -14,7 +14,7 @@
 #include <jsonifier-incl/utilities/str_to_i.hpp>
 #include <jsonifier-incl/parsing/parser.hpp>
 
-namespace jsonifier {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE {
 
 	template<internal::number_types value_type01> inline string toString(const value_type01& value) noexcept {
 		string returnString{};

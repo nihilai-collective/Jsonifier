@@ -10,7 +10,7 @@
 #include <jsonifier-incl/utilities/string_utils.hpp>
 #include <jsonifier-incl/utilities/json_iterator.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<pointer_types value_type> JSONIFIER_INLINE unrestrict_t<read_buffer_ptr> getBeginIter(value_type value) noexcept {
 		return std::bit_cast<read_buffer_ptr>(value);

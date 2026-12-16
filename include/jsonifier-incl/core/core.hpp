@@ -11,7 +11,7 @@
 #include <jsonifier-incl/utilities/string_literal.hpp>
 #include <jsonifier-incl/containers/tuple.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	struct tuple_reference {
 		string_view key{};

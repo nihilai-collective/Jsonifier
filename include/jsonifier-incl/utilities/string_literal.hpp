@@ -9,7 +9,7 @@
 #include <jsonifier-incl/core/config.hpp>
 #include <jsonifier-incl/core/fastio.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<uint64_t sizeVal> struct string_literal {
 		using value_type	  = char;

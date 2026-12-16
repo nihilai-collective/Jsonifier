@@ -20,7 +20,7 @@
 #include <jsonifier-incl/utilities/i_to_str.hpp>
 #include <cmath>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	struct dec_fp {
 		int64_t sig;

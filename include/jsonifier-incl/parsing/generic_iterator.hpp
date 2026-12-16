@@ -8,7 +8,7 @@
 
 #include <jsonifier-incl/parsing/document_stream.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<typename derived_type_new> struct generic_iterator {
 		using derived_type = derived_type_new;

@@ -9,7 +9,7 @@
 #include <jsonifier-incl/containers/array.hpp>
 #include <jsonifier-incl/utilities/concepts.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<char valueNew> inline constexpr uint8_t uint_c_v{ static_cast<uint8_t>(valueNew) };
 
@@ -611,7 +611,7 @@ namespace jsonifier::internal {
 }
 #include <jsonifier-incl/containers/tuple.hpp>
 
-namespace jsonifier::internal::simd {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 
 #if JSONIFIER_NEON || JSONIFIER_SVE2
 	using avx_integer_list = type_list_t<type_holder<64, simd_type_wrapper<avx_types::m512>, uint64_t, 64>, type_holder<32, simd_type_wrapper<avx_types::m256>, uint32_t, 32>,

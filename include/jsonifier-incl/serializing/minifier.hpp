@@ -9,7 +9,7 @@
 #include <jsonifier-incl/utilities/compare.hpp>
 #include <jsonifier-incl/utilities/simd.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	consteval array<json_structural_types, 256ULL> genJsonTypes() noexcept {
 		array<json_structural_types, 256ULL> returnValues{};

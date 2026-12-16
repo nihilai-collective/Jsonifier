@@ -10,7 +10,7 @@
 #include <jsonifier-incl/utilities/string.hpp>
 #include <jsonifier-incl/utilities/string_search_fwd.hpp>
 
-namespace jsonifier {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE {
 
 	class string_view {
 	  public:

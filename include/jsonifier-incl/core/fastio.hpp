@@ -10,7 +10,7 @@
 #include <jsonifier-incl/simd/bit_ops.hpp>
 #include <jsonifier-incl/utilities/string_view.hpp>
 
-namespace jsonifier::internal {
+namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	struct byte_alloc_buffer : public aligned_allocator<std::byte> {
 		using value_type = std::byte;
