@@ -159,7 +159,10 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 			internal::read_buffer_ptr valueEnd{ doc->root + *(iter + 1) };
 			const bool negative{ *valueStart == internal::uint_c_v<'-'> };
 			internal::read_buffer_ptr digitsEnd{ valueStart + negative };
-			while (digitsEnd < valueEnd && static_cast<uint8_t>(*digitsEnd - internal::uint_c_v<'0'>) < 10) {
+			uint64_t accumulated{};
+			uint8_t digit;
+			while (digitsEnd < valueEnd && (digit = static_cast<uint8_t>(*digitsEnd - internal::uint_c_v<'0'>)) < 10) {
+				accumulated = accumulated * 10 + digit;
 				++digitsEnd;
 			}
 			consume();
@@ -168,6 +171,11 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 				return finishNumber(internal::float_parser<double>::parseFloat(out.float64Value, valueStart, valueEnd), valueEnd);
 			}
 			const uint64_t digitCount{ static_cast<uint64_t>(digitsEnd - valueStart) - negative };
+			if (digitCount - 1 < 18 && (digitCount == 1 || valueStart[negative] != internal::uint_c_v<'0'>)) [[likely]] {
+				out.kind = number_kinds::int64;
+				out.int64Value = negative ? -static_cast<int64_t>(accumulated) : static_cast<int64_t>(accumulated);
+				return finishNumber(digitsEnd, valueEnd);
+			}
 			if (negative) {
 				if (digitCount > 19) [[unlikely]] {
 					out.kind = number_kinds::big_integer;
