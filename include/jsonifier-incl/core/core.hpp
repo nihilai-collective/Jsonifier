@@ -128,7 +128,7 @@ namespace jsonifier::internal {
 	inline constexpr uint64_t maxSerializeInlineCost{ 24 };
 #else
 	inline constexpr uint64_t maxParseInlineCost{ 64 };
-	inline constexpr uint64_t maxSerializeInlineCost{ 16 };
+	inline constexpr uint64_t maxSerializeInlineCost{ 17 };
 #endif
 
 	template<typename value_type, codegen_directions direction, uint64_t budget> struct codegen_cost;
