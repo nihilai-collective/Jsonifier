@@ -47,7 +47,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			}
 			document_state& state{ derivedRef.genericStorage().stateFor() };
 			state.tape	  = derivedRef.section.begin();
-			state.tapeEnd = derivedRef.section.end();
+			state.tapeEnd		 = derivedRef.section.end();
+			state.bracketBalance = 0;
 			return 1;
 		}
 
@@ -55,7 +56,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			document_state& state{ derivedRef.genericStorage().stateFor() };
 			derivedRef.section.template reset<options.minified>(rootIter, length);
 			state.tape	  = derivedRef.section.begin();
-			state.tapeEnd = derivedRef.section.end();
+			state.tapeEnd		 = derivedRef.section.end();
+			state.bracketBalance = derivedRef.section.getBracketBalance();
 			return derivedRef.section.getTapeCount();
 		}
 

@@ -169,6 +169,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		read_buffer_ptr root{};
 		read_buffer_ptr end{};
 		string_arena* arena{};
+		int64_t bracketBalance{};
 		uint64_t depth{};
 		uint8_t reverseScore{};
 	};
