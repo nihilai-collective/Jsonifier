@@ -10,6 +10,22 @@
 
 namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 
+	enum class number_kinds : uint8_t {
+		int64,
+		uint64,
+		float64,
+		big_integer,
+	};
+
+	struct number_value {
+		union {
+			int64_t int64Value;
+			uint64_t uint64Value;
+			double float64Value{};
+		};
+		number_kinds kind{ number_kinds::float64 };
+	};
+
 	template<bool minified> class generic_value {
 	  public:
 		using document_state = internal::document_state;
@@ -132,6 +148,45 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 			internal::read_buffer_ptr valueEnd{ doc->root + *(iter + 1) };
 			internal::read_buffer_ptr parsedEnd{ internal::float_parser<double>::parseFloat(out, valueStart, valueEnd) };
 			consume();
+			return finishNumber(parsedEnd, valueEnd);
+		}
+
+		[[nodiscard]] JSONIFIER_INLINE parse_statuses getNumber(number_value& out) const noexcept {
+			if (!isNumberStart()) [[unlikely]] {
+				return typeError();
+			}
+			internal::read_buffer_ptr valueStart{ doc->root + *iter };
+			internal::read_buffer_ptr valueEnd{ doc->root + *(iter + 1) };
+			const bool negative{ *valueStart == internal::uint_c_v<'-'> };
+			internal::read_buffer_ptr digitsEnd{ valueStart + negative };
+			while (digitsEnd < valueEnd && static_cast<uint8_t>(*digitsEnd - internal::uint_c_v<'0'>) < 10) {
+				++digitsEnd;
+			}
+			consume();
+			if (digitsEnd < valueEnd && (*digitsEnd == internal::uint_c_v<'.'> || (*digitsEnd | 0x20) == internal::uint_c_v<'e'>)) {
+				out.kind = number_kinds::float64;
+				return finishNumber(internal::float_parser<double>::parseFloat(out.float64Value, valueStart, valueEnd), valueEnd);
+			}
+			const uint64_t digitCount{ static_cast<uint64_t>(digitsEnd - valueStart) - negative };
+			if (negative) {
+				if (digitCount > 19) [[unlikely]] {
+					out.kind = number_kinds::big_integer;
+					return finishNumber(digitsEnd, valueEnd);
+				}
+				internal::read_buffer_ptr parsedEnd{ internal::integer_parser<int64_t>::parseInt(out.int64Value, valueStart, valueEnd) };
+				out.kind = parsedEnd ? number_kinds::int64 : number_kinds::big_integer;
+				return finishNumber(parsedEnd ? parsedEnd : digitsEnd, valueEnd);
+			}
+			if (digitCount > 20) [[unlikely]] {
+				out.kind = number_kinds::big_integer;
+				return finishNumber(digitsEnd, valueEnd);
+			}
+			internal::read_buffer_ptr parsedEnd{ internal::integer_parser<uint64_t>::parseInt(out.uint64Value, valueStart, valueEnd) };
+			if (!parsedEnd) [[unlikely]] {
+				out.kind = number_kinds::big_integer;
+				return finishNumber(digitsEnd, valueEnd);
+			}
+			out.kind = out.uint64Value > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) ? number_kinds::uint64 : number_kinds::int64;
 			return finishNumber(parsedEnd, valueEnd);
 		}
 

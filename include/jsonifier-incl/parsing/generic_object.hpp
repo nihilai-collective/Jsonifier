@@ -340,6 +340,13 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 								}
 								return found;
 							}
+							if (!resumed) {
+								internal::read_structural_index_ptr const closer{ state->cursor };
+								if (!escapeFree && closer < state->tapeEnd && state->template charAt<internal::uint_c_v<'}'>>(closer)) {
+									escapeFree = !keyBackslashWithin(closer);
+								}
+								return escapeAwareRetry(key, resumePoint);
+							}
 						}
 						found = trailLookup(key, resumePoint, resumed);
 						if (!trailOverflow) {
