@@ -90,6 +90,7 @@ namespace jsonifier::internal {
 			}
 			int64_t openCount{ 1 };
 			++iter;
+#if !JSONIFIER_AVX512
 			while (limit - iter >= 4) {
 				const int64_t depth0{ openCount + depthDeltaTable[base[iter[0]]] };
 				const int64_t depth1{ depth0 + depthDeltaTable[base[iter[1]]] };
@@ -101,6 +102,7 @@ namespace jsonifier::internal {
 				openCount = depth3;
 				iter += 4;
 			}
+#endif
 			while (iter < limit) {
 				openCount += depthDeltaTable[base[*iter]];
 				++iter;
