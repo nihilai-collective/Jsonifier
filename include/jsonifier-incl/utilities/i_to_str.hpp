@@ -374,6 +374,15 @@ namespace jsonifier::internal {
 					(static_cast<unsigned_type>(value) ^ static_cast<unsigned_type>(value >> shiftAmount)) - static_cast<unsigned_type>(value >> shiftAmount)));
 		}
 
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> implBranchlessSign(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
+			using unsigned_type = std::make_unsigned_t<v_type>;
+			static constexpr unsigned_type shiftAmount{ static_cast<unsigned_type>(sizeof(v_type) * 8ULL - 1ULL) };
+			*buf = '-';
+			return to_chars<unsigned_type>::impl(buf + (value < 0),
+				static_cast<unsigned_type>(
+					(static_cast<unsigned_type>(value) ^ static_cast<unsigned_type>(value >> shiftAmount)) - static_cast<unsigned_type>(value >> shiftAmount)));
+		}
+
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			using unsigned_type = std::make_unsigned_t<v_type>;
 			static constexpr unsigned_type shiftAmount{ static_cast<unsigned_type>(sizeof(v_type) * 8ULL - 1ULL) };
