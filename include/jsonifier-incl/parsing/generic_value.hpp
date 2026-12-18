@@ -365,6 +365,30 @@ namespace jsonifier::generic {
 			}
 			return noZeroCopy;
 #else
+			if (current < doc->end) [[likely]] {
+				const uint64_t remaining{ static_cast<uint64_t>(doc->end - current) };
+				if (static_cast<uint64_t>(doc->end - doc->root) >= internal::simdBytesPerRegister) [[likely]] {
+					internal::read_buffer_ptr const windowStart{ doc->end - internal::simdBytesPerRegister };
+					const uint64_t consumedBits{ static_cast<uint64_t>(current - windowStart) << stopMaskLaneShift };
+					string_stop_masks masks{ stringStopMasks(windowStart) };
+					masks.stops >>= consumedBits;
+					masks.nonAscii >>= consumedBits;
+					if (masks = selectStops<allowNonAscii>(masks); masks.stops != 0) [[likely]] {
+						return resolveMaskedStop(stringStart, current, masks, sawNonAscii);
+					}
+					return noZeroCopy;
+				}
+				if (internal::tail_block_builder::readStaysInPage<internal::simdBytesPerRegister>(current, remaining)) [[likely]] {
+					const uint64_t keep{ (uint64_t{ 1 } << (remaining << stopMaskLaneShift)) - 1 };
+					string_stop_masks masks{ stringStopMasks(current) };
+					masks.stops &= keep;
+					masks.nonAscii &= keep;
+					if (masks = selectStops<allowNonAscii>(masks); masks.stops != 0) [[likely]] {
+						return resolveMaskedStop(stringStart, current, masks, sawNonAscii);
+					}
+					return noZeroCopy;
+				}
+			}
 			uint8_t accumulated{ static_cast<uint8_t>(sawNonAscii ? 0x80 : 0x00) };
 			for (; current < doc->end; ++current) {
 				const uint8_t currentChar{ static_cast<uint8_t>(*current) };
@@ -435,17 +459,11 @@ namespace jsonifier::generic {
 			if (stringIter + 1 != doc->tapeEnd) [[likely]] {
 				return parse_statuses::success;
 			}
-			internal::read_buffer_ptr current{ stringStart };
-			while (current < doc->end && *current != internal::uint_c_v<'"'>) {
-				if (static_cast<uint8_t>(*current) < 0x20u) {
-					return parse_statuses::invalid_string_characters;
-				}
-				current += *current == internal::uint_c_v<'\\'> ? 2 : 1;
-			}
-			if (current >= doc->end) [[unlikely]] {
+			internal::cascade_quote_result scan{};
+			if (!internal::cascade_quote_finder::impl(stringStart, doc->end, scan)) [[unlikely]] {
 				return parse_statuses::invalid_string_characters;
 			}
-			return closesDocument(stringIter, current) ? parse_statuses::success : parse_statuses::unfinished_input;
+			return closesDocument(stringIter, stringStart + scan.rawLength) ? parse_statuses::success : parse_statuses::unfinished_input;
 		}
 
 		JSONIFIER_INLINE void consume() const noexcept {

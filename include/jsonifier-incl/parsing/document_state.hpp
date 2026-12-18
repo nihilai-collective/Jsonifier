@@ -90,6 +90,17 @@ namespace jsonifier::internal {
 			}
 			int64_t openCount{ 1 };
 			++iter;
+			while (limit - iter >= 4) {
+				const int64_t depth0{ openCount + depthDeltaTable[base[iter[0]]] };
+				const int64_t depth1{ depth0 + depthDeltaTable[base[iter[1]]] };
+				const int64_t depth2{ depth1 + depthDeltaTable[base[iter[2]]] };
+				const int64_t depth3{ depth2 + depthDeltaTable[base[iter[3]]] };
+				if ((depth0 == 0) | (depth1 == 0) | (depth2 == 0) | (depth3 == 0)) {
+					return iter + (depth0 == 0 ? 1 : depth1 == 0 ? 2 : depth2 == 0 ? 3 : 4);
+				}
+				openCount = depth3;
+				iter += 4;
+			}
 			while (iter < limit) {
 				openCount += depthDeltaTable[base[*iter]];
 				++iter;
