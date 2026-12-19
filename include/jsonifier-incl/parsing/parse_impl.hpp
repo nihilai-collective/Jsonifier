@@ -1465,7 +1465,7 @@ namespace jsonifier::internal {
 			}
 			const element_count_hint& hint{ documentHint<value_type>() };
 			const uint64_t highWater{ hint.previous > hint.current ? hint.previous : hint.current };
-			const bool smallArrays{ highWater > 0 && (highWater <= maxHintedElements<value_type> || value.capacity() >= highWater) };
+			const bool smallArrays{ highWater > 0 && highWater <= maxHintedElements<value_type> };
 			const iterator_type result{ smallArrays ? implDirect(value, iter, innerDepth, context, highWater) : implStaged(value, iter, innerDepth, context) };
 			if (result) [[likely]] {
 				finishInPlace(value, value.size(), value.size());
