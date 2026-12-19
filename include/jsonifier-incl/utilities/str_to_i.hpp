@@ -1685,12 +1685,16 @@ namespace jsonifier::internal {
 		static constexpr uint64_t zeroBytes{ int_swar::repeatBytes<static_cast<uint8_t>(0x30), uint64_t> };
 
 		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> parseInt(value_type& value, read_buffer_ptr iter, read_buffer_ptr end) noexcept {
-			read_buffer_ptr digitStart{ iter };
-			uint64_t negative{};
 			if constexpr (int_types<value_type>) {
-				negative = static_cast<uint64_t>(iter < end && *iter == uint_c_v<'-'>);
-				digitStart += negative;
+				if (iter < end && *iter == uint_c_v<'-'>) [[unlikely]] {
+					return parseSigned<1>(value, iter, end);
+				}
 			}
+			return parseSigned<0>(value, iter, end);
+		}
+
+		template<uint64_t negative> JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> parseSigned(value_type& value, read_buffer_ptr iter, read_buffer_ptr end) noexcept {
+			read_buffer_ptr const digitStart{ iter + negative };
 			if (end - digitStart < static_cast<int64_t>(sizeof(uint64_t))) [[unlikely]] {
 				return integer_parser<value_type>::parseInt(value, iter, end);
 			}
@@ -1703,7 +1707,34 @@ namespace jsonifier::internal {
 			if (digits == 0 || ( digits > 1 && *digitStart == uint_c_v<'0'> ) || expFracTable[digitStart[digits]]) [[unlikely]] {
 				return integer_parser<value_type>::parseInt(value, iter, end);
 			}
-			const uint64_t shift{ (sizeof(uint64_t) - digits) << 3 };
+			switch (digits) {
+				case 4: {
+					return finishDigits<4>(value, digitStart, word, negative);
+				}
+				case 3: {
+					return finishDigits<3>(value, digitStart, word, negative);
+				}
+				case 2: {
+					return finishDigits<2>(value, digitStart, word, negative);
+				}
+				case 1: {
+					return finishDigits<1>(value, digitStart, word, negative);
+				}
+				case 5: {
+					return finishDigits<5>(value, digitStart, word, negative);
+				}
+				case 6: {
+					return finishDigits<6>(value, digitStart, word, negative);
+				}
+				default: {
+					return finishDigits<7>(value, digitStart, word, negative);
+				}
+			}
+		}
+
+		template<uint64_t digitCount>
+		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> finishDigits(value_type& value, read_buffer_ptr digitStart, const uint64_t word, const uint64_t negative) noexcept {
+			static constexpr uint64_t shift{ (sizeof(uint64_t) - digitCount) << 3 };
 			wide_type wide{ static_cast<wide_type>(int_swar::fold<uint64_t>::impl((word << shift) | (zeroBytes >> (64 - shift)))) };
 			if constexpr (int_types<value_type>) {
 				wide = static_cast<wide_type>((static_cast<uint64_t>(wide) ^ (0ULL - negative)) + negative);
@@ -1715,7 +1746,7 @@ namespace jsonifier::internal {
 				}
 			}
 			value = static_cast<value_type>(wide);
-			return digitStart + digits;
+			return digitStart + digitCount;
 		}
 	};
 
