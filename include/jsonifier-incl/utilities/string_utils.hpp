@@ -514,6 +514,22 @@ namespace jsonifier::internal {
 		template<typename basic_iterator> JSONIFIER_INLINE static uint64_t escapedSize(basic_iterator stringStart, uint64_t length) noexcept {
 			uint64_t requiredSize{};
 			const auto stringEnd{ stringStart + length };
+			if (length >= simdBytesPerRegister) {
+				const jsonifier_simd_int_t quotes{ simd::setValues<jsonifier_simd_int_t, '"'>() };
+				const jsonifier_simd_int_t slashes{ simd::setValues<jsonifier_simd_int_t, '\\'>() };
+				const jsonifier_simd_int_t controls{ simd::setValues<jsonifier_simd_int_t, 0x20>() };
+				while (stringEnd - stringStart >= static_cast<int64_t>(simdBytesPerRegister)) {
+					const jsonifier_simd_int_t block{ simd::gatherValuesU<jsonifier_simd_int_t>(stringStart) };
+					if (!escapeBits<uint64_t>(block, quotes, slashes, controls)) [[likely]] {
+						requiredSize += simdBytesPerRegister;
+					} else {
+						for (uint64_t index{}; index < simdBytesPerRegister; ++index) {
+							requiredSize += escapedByteSize(static_cast<uint8_t>(stringStart[index]));
+						}
+					}
+					stringStart += simdBytesPerRegister;
+				}
+			}
 			while (stringEnd - stringStart >= 8) {
 				uint64_t word{ val_loader<uint64_t>::impl(stringStart) };
 				if (!flagMask(word)) {
