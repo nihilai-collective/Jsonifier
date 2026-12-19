@@ -90,6 +90,8 @@ namespace jsonifier::internal {
 
 	inline constexpr uint64_t hintDecayShift{ 5ull };
 
+	inline constexpr uint64_t prescanLimit{ 1ull << 20 };
+
 	template<serialize_options options, typename value_type> struct serialize_bounded_writer_ro {
 		JSONIFIER_INLINE serialize_bounded_writer_ro(value_type& __restrict objectNew, const uint64_t reservedNew) noexcept : object{ objectNew }, reserved{ reservedNew } {
 		}
@@ -112,6 +114,12 @@ namespace jsonifier::internal {
 		uint64_t reserved{};
 		bool fitted{};
 	};
+
+	template<serialize_options options> consteval serialize_options withPrescannedStrings() noexcept {
+		serialize_options returnValue{ options };
+		returnValue.prescanStrings = true;
+		return returnValue;
+	}
 
 	template<serialize_options options, bool deferred> consteval serialize_options withDeferredSizing() noexcept {
 		serialize_options returnValue{ options };
@@ -288,8 +296,14 @@ namespace jsonifier::internal {
 				}
 			}
 			uint64_t sizeIndent{};
-			const uint64_t newSize{ get_size<options>::impl(object, sizeIndent) + 64ull };
+			uint64_t newSize{ get_size<options>::impl(object, sizeIndent) + 64ull };
 			if constexpr (resize_and_overwriteable_types<remove_cvref_t<buffer_type>>) {
+				if constexpr (!options.prescanStrings) {
+					if (newSize > prescanLimit && buffer.capacity() < prescanLimit) [[unlikely]] {
+						uint64_t prescanIndent{};
+						newSize = get_size<withPrescannedStrings<options>()>::impl(object, prescanIndent) + 64ull;
+					}
+				}
 				buffer.resize_and_overwrite(newSize, serialize_writer_ro<options, remove_reference_t<value_type>>{ object });
 #if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC
 				if constexpr (bounded) {
