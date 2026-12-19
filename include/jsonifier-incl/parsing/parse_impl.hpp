@@ -682,6 +682,12 @@ namespace jsonifier::internal {
 				}
 			}
 			if constexpr (options.knownOrder) {
+				if constexpr (json_entity_type::index + 1 < memberCount) {
+					if (auto step = parse_types_impl<value_type, context_type, options>::template processIndex<json_entity_type::index + 1>(value, iter, depth, context);
+						step.parse_result != parse_results::inactive_member) [[likely]] {
+						return step;
+					}
+				}
 				return processMissOutline(value, iter, depth, context);
 			} else {
 				while (true) {
@@ -863,6 +869,12 @@ namespace jsonifier::internal {
 				}
 			}
 			if constexpr (options.knownOrder) {
+				if constexpr (json_entity_type::index + 1 < memberCount) {
+					if (auto step = parse_types_impl<value_type, context_type, options>::template processIndex<json_entity_type::index + 1>(value, iter, depth, context);
+						step.parse_result != parse_results::inactive_member) [[likely]] {
+						return step;
+					}
+				}
 				return processMissOutline(value, iter, depth, context);
 			} else {
 				while (true) {
