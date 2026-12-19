@@ -1282,12 +1282,7 @@ namespace jsonifier::internal {
 		if constexpr (std::is_trivially_copyable_v<typename value_type::value_type>) {
 			value.assign(first, last);
 		} else {
-			const uint64_t count{ static_cast<uint64_t>(last - first) };
-			value.resize(count);
-			auto* const slots{ value.data() };
-			for (uint64_t index{}; index < count; ++index) {
-				std::swap(slots[index], first[static_cast<int64_t>(index)]);
-			}
+			value.assign(std::make_move_iterator(first), std::make_move_iterator(last));
 		}
 	}
 
