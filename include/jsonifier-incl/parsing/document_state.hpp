@@ -75,13 +75,38 @@ namespace jsonifier::internal {
 			const uint64_t span{ static_cast<uint64_t>(*(iter + 1) - *iter) };
 			read_buffer_ptr keyStart{ root + *iter + 1 };
 			if (span == keySize + 2) [[likely]] {
-				return comparison::compare(keyStart, key.data(), keySize);
+				return sameKeyBytes(keyStart, key.data(), keySize);
 			}
 			if constexpr (minified) {
 				return false;
 			} else {
-				return span > keySize + 2 && keyStart[keySize] == uint_c_v<'"'> && comparison::compare(keyStart, key.data(), keySize);
+				return span > keySize + 2 && keyStart[keySize] == uint_c_v<'"'> && sameKeyBytes(keyStart, key.data(), keySize);
 			}
+		}
+
+		template<uint_types word_type> JSONIFIER_INLINE static word_type wordDifference(read_buffer_ptr lhs, const char* rhs, uint64_t offset) noexcept {
+			return static_cast<word_type>(val_loader<word_type>::impl(lhs + offset) ^ val_loader<word_type>::impl(rhs + offset));
+		}
+
+		JSONIFIER_INLINE static bool sameKeyBytes(read_buffer_ptr lhs, const char* rhs, uint64_t length) noexcept {
+			if (length >= 8) {
+				if (length > 32) [[unlikely]] {
+					return comparison::compare(lhs, rhs, length);
+				}
+				const uint64_t tail{ length - 8 };
+				uint64_t difference{ wordDifference<uint64_t>(lhs, rhs, 0) | wordDifference<uint64_t>(lhs, rhs, tail) };
+				if (length > 16) {
+					difference |= wordDifference<uint64_t>(lhs, rhs, 8) | wordDifference<uint64_t>(lhs, rhs, tail - 8);
+				}
+				return difference == 0;
+			}
+			if (length >= 4) {
+				return (wordDifference<uint32_t>(lhs, rhs, 0) | wordDifference<uint32_t>(lhs, rhs, length - 4)) == 0;
+			}
+			if (length >= 2) {
+				return (wordDifference<uint16_t>(lhs, rhs, 0) | wordDifference<uint16_t>(lhs, rhs, length - 2)) == 0;
+			}
+			return length == 0 || *lhs == static_cast<uint8_t>(*rhs);
 		}
 
 		JSONIFIER_INLINE static unrestrict_t<read_structural_index_ptr> skipValue(read_buffer_ptr base, read_structural_index_ptr iter, read_structural_index_ptr limit) noexcept {

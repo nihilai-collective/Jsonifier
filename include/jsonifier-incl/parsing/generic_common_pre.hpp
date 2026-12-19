@@ -163,7 +163,7 @@ namespace jsonifier::internal {
 		plain_string_copy_context& operator=(const plain_string_copy_context&) = delete;
 		plain_string_copy_context(const plain_string_copy_context&)			   = delete;
 
-		JSONIFIER_INLINE_EXCEPT_GCC uint64_t operator()(char* __restrict ptrNew, uint64_t length) const noexcept {
+		JSONIFIER_INLINE uint64_t operator()(char* __restrict ptrNew, uint64_t length) const noexcept {
 			jsonifierMemcpy(ptrNew, source, length);
 			return length;
 		}

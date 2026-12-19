@@ -68,6 +68,7 @@ namespace jsonifier::generic {
 #endif
 		static constexpr uint32_t wrapThreshold{ 2 };
 		static constexpr uint32_t trailCapacity{ 16 };
+		static constexpr int64_t ownerStride{ 8 };
 
 		JSONIFIER_INLINE generic_object() noexcept = default;
 
@@ -184,11 +185,11 @@ namespace jsonifier::generic {
 			return value{ parse_statuses::no_such_field };
 		}
 
-		JSONIFIER_INLINE value extendTrail(string_view key, internal::read_structural_index_ptr resumePoint, bool resumed) noexcept {
+		JSONIFIER_INLINE value extendTrail(string_view key, internal::read_structural_index_ptr resumePoint, bool resumed, internal::read_structural_index_ptr stop) noexcept {
 			document_state* const state = doc;
 			internal::read_structural_index_ptr tapeEnd{ state->tapeEnd };
 			internal::read_structural_index_ptr cursor{ trailCount == 0 ? open + 1 : state->skipValue(state->tape + trailEntry(trailCount - 1) + 2) };
-			while (cursor < tapeEnd) {
+			while (cursor < stop) {
 				const uint8_t current{ state->charAt(cursor) };
 				if (current == internal::uint_c_v<'}'>) {
 					trailComplete = true;
@@ -213,7 +214,7 @@ namespace jsonifier::generic {
 				}
 				cursor = state->skipValue(cursor);
 			}
-			trailOverflow = true;
+			trailOverflow = stop == tapeEnd;
 			return value{ parse_statuses::no_such_field };
 		}
 
@@ -302,7 +303,7 @@ namespace jsonifier::generic {
 				}
 			}
 			if (!trailComplete) {
-				value found{ extendTrail(key, resumePoint, resumed) };
+				value found{ extendTrail(key, resumePoint, resumed, state->tapeEnd) };
 				if (found.error_code == parse_statuses::success || trailOverflow) {
 					return found;
 				}
@@ -333,12 +334,16 @@ namespace jsonifier::generic {
 					const bool resumed{ resumePoint != open + 1 };
 					if (!trailOverflow) {
 						if (trailCount == 0 && !trailComplete && !(resumed && state->reverseMode())) {
+							const uint32_t skippedBefore{ skippedKeys };
 							found = scanFields<false>(key, state->tapeEnd);
 							if (found.error_code != parse_statuses::no_such_field) {
 								if (found.error_code == parse_statuses::success && resumed) {
 									state->noteForwardHit();
 								}
 								return found;
+							}
+							if (skippedKeys != skippedBefore) {
+								return wrapAfterForwardMiss(key, resumePoint, resumed);
 							}
 						}
 						found = trailLookup(key, resumePoint, resumed);
@@ -388,6 +393,23 @@ namespace jsonifier::generic {
 			return found;
 		}
 
+		JSONIFIER_INLINE value wrapAfterForwardMiss(string_view key, internal::read_structural_index_ptr resumePoint, bool resumed) noexcept {
+			if (!escapeFree) {
+				escapeFree = !keyBackslashWithin(doc->cursor);
+			}
+			value found{ parse_statuses::no_such_field };
+			if (resumed) {
+				found = extendTrail(key, resumePoint, resumed, resumePoint);
+				if (trailOverflow) {
+					found = scanBeforeResume(key, resumePoint);
+				}
+			}
+			if (found.error_code == parse_statuses::no_such_field) {
+				found = escapeAwareRetry(key, resumePoint);
+			}
+			return found;
+		}
+
 		JSONIFIER_INLINE value escapeAwareRetry(string_view key, internal::read_structural_index_ptr restorePoint) noexcept {
 			if (escapeFree) {
 				doc->cursor = restorePoint;
@@ -419,17 +441,12 @@ namespace jsonifier::generic {
 					return false;
 				}
 				const uint64_t backslash{ static_cast<uint64_t>(backslashAt - root) };
-				internal::read_structural_index_ptr low{ owner };
-				internal::read_structural_index_ptr high{ closer };
-				while (high - low > 1) {
-					internal::read_structural_index_ptr const middle{ low + (high - low) / 2 };
-					if (*middle <= backslash) {
-						low = middle;
-					} else {
-						high = middle;
-					}
+				while (closer - owner > ownerStride && owner[ownerStride] <= backslash) {
+					owner += ownerStride;
 				}
-				owner = low;
+				while (owner[1] <= backslash) {
+					++owner;
+				}
 				if (doc->template charAt<internal::uint_c_v<':'>>(owner + 1)) {
 					return true;
 				}
