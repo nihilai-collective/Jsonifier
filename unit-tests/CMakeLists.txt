@@ -38,6 +38,12 @@ foreach(JSONIFIER_DATA_ALIAS_INDEX RANGE ${JSONIFIER_DATA_ALIAS_LAST})
     endif()
 endforeach()
 
+foreach(JSONIFIER_CORPUS_NAME "Mesh" "Semantic Scholar" "Update Center")
+    foreach(JSONIFIER_CORPUS_FORMAT "Minified" "Prettified")
+        file(COPY "${jsonifier-data_SOURCE_DIR}/corpus-files/${JSONIFIER_CORPUS_NAME} Test (${JSONIFIER_CORPUS_FORMAT}).json" DESTINATION "${JSONIFIER_TEST_DATA_DIR}/json")
+    endforeach()
+endforeach()
+
 target_link_libraries(jsonifier-unit-tests
     PUBLIC
         Jsonifier::Jsonifier rt-ut::rt-ut 

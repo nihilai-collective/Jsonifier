@@ -159,12 +159,16 @@ namespace bounds_tests {
 		genericBoundsTestsImpl<"Instruments Test (Prettified)", true, nullTerminated>();
 		genericBoundsTestsImpl<"Marine IK Test (Minified)", false, nullTerminated>();
 		genericBoundsTestsImpl<"Marine IK Test (Prettified)", true, nullTerminated>();
-		genericBoundsTestsImpl<"Random Test (Minified)", false, nullTerminated>();
-		genericBoundsTestsImpl<"Random Test (Prettified)", true, nullTerminated>();
+		genericBoundsTestsImpl<"Mesh Test (Minified)", false, nullTerminated>();
+		genericBoundsTestsImpl<"Mesh Test (Prettified)", true, nullTerminated>();
+		genericBoundsTestsImpl<"Semantic Scholar Test (Minified)", false, nullTerminated>();
+		genericBoundsTestsImpl<"Semantic Scholar Test (Prettified)", true, nullTerminated>();
 		genericBoundsTestsImpl<"Twitter Partial Test (Minified)", false, nullTerminated>();
 		genericBoundsTestsImpl<"Twitter Partial Test (Prettified)", true, nullTerminated>();
 		genericBoundsTestsImpl<"Twitter Test (Minified)", false, nullTerminated>();
 		genericBoundsTestsImpl<"Twitter Test (Prettified)", true, nullTerminated>();
+		genericBoundsTestsImpl<"Update Center Test (Minified)", false, nullTerminated>();
+		genericBoundsTestsImpl<"Update Center Test (Prettified)", true, nullTerminated>();
 	}
 
 	template<bool partial, bool knownOrder, bool nullTerminated> inline void boundsTestsImpl() {
@@ -186,12 +190,16 @@ namespace bounds_tests {
 		boundsTestsImpl<"Instruments Test (Prettified)", instruments_message, true, partial, knownOrder, nullTerminated>();
 		boundsTestsImpl<"Marine IK Test (Minified)", marine_ik, false, partial, knownOrder, nullTerminated>();
 		boundsTestsImpl<"Marine IK Test (Prettified)", marine_ik, true, partial, knownOrder, nullTerminated>();
-		boundsTestsImpl<"Random Test (Minified)", random_message, false, partial, knownOrder, nullTerminated>();
-		boundsTestsImpl<"Random Test (Prettified)", random_message, true, partial, knownOrder, nullTerminated>();
+		boundsTestsImpl<"Mesh Test (Minified)", mesh_message, false, partial, knownOrder, nullTerminated>();
+		boundsTestsImpl<"Mesh Test (Prettified)", mesh_message, true, partial, knownOrder, nullTerminated>();
+		boundsTestsImpl<"Semantic Scholar Test (Minified)", semantic_scholar_message, false, partial, knownOrder, nullTerminated>();
+		boundsTestsImpl<"Semantic Scholar Test (Prettified)", semantic_scholar_message, true, partial, knownOrder, nullTerminated>();
 		boundsTestsImpl<"Twitter Partial Test (Minified)", twitter_partial_message, false, partial, knownOrder, nullTerminated>();
 		boundsTestsImpl<"Twitter Partial Test (Prettified)", twitter_partial_message, true, partial, knownOrder, nullTerminated>();
 		boundsTestsImpl<"Twitter Test (Minified)", twitter_message, false, partial, knownOrder, nullTerminated>();
 		boundsTestsImpl<"Twitter Test (Prettified)", twitter_message, true, partial, knownOrder, nullTerminated>();
+		boundsTestsImpl<"Update Center Test (Minified)", update_center_message, false, partial, knownOrder, nullTerminated>();
+		boundsTestsImpl<"Update Center Test (Prettified)", update_center_message, true, partial, knownOrder, nullTerminated>();
 	}
 
 	inline void runTests() {
