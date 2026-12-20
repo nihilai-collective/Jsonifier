@@ -343,7 +343,8 @@ namespace jsonifier::generic {
 								return found;
 							}
 							if (resumed && skippedKeys != skippedBefore) {
-								return wrapAfterForwardMiss(key, resumePoint);
+								found = wrapAfterForwardMiss(key, resumePoint);
+								return found;
 							}
 						}
 						found = trailLookup(key, resumePoint, resumed);
