@@ -437,6 +437,26 @@ namespace jsonifier::internal {
 			return escapeLane<bitsPerByte>(string1Start, string1Start + length, string2, escapeMask);
 		}
 
+		template<typename basic_iterator> JSONIFIER_INLINE static bool loadInlineWords(basic_iterator stringStart, const uint64_t length, uint64_t (&words)[2]) noexcept {
+			using simd_list_local = type_list_element_t<2, simd::avx_integer_list>;
+			using integer_type	  = typename simd_list_local::integer_type;
+			using simd_type		  = typename simd_list_local::type::type;
+			static constexpr uint64_t bitsPerByte{ sizeof(integer_type) * 8 / 16 };
+			if ((std::bit_cast<uint64_t>(&*stringStart) & (pageSize - 1)) > pageSize - 16) [[unlikely]] {
+				return false;
+			}
+			const simd_type simdValue{ loadPageSafe16<simd_type>(&*stringStart) };
+			const simd_type simdValues01{ simd::setValues<simd_type, '"'>() };
+			const simd_type simdValues02{ simd::setValues<simd_type, '\\'>() };
+			const simd_type simdValues03{ simd::setValues<simd_type, 0x20>() };
+			const integer_type lengthMask{ static_cast<integer_type>((uint64_t{ 1 } << (bitsPerByte * length)) - 1) };
+			if (static_cast<integer_type>(escapeBits<integer_type>(simdValue, simdValues01, simdValues02, simdValues03) & lengthMask) != 0) [[unlikely]] {
+				return false;
+			}
+			pow2_memcpy::impl<16>(words, &simdValue);
+			return true;
+		}
+
 		template<uint64_t index, typename basic_iterator01, typename basic_iterator02>
 		JSONIFIER_INLINE static bool copyIfClean(basic_iterator01 string1Start, basic_iterator02 string2, const uint64_t length) noexcept {
 			using simd_list_local = type_list_element_t<index, simd::avx_integer_list>;

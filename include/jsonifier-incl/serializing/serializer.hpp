@@ -86,6 +86,38 @@ namespace jsonifier::internal {
 		value_type& __restrict object;
 	};
 
+	template<serialize_options options, typename value_type> struct serialize_string_writer_ro {
+		JSONIFIER_INLINE serialize_string_writer_ro(value_type& __restrict objectNew) noexcept : object{ objectNew } {
+		}
+
+		serialize_string_writer_ro& operator=(serialize_string_writer_ro&&)		 = delete;
+		serialize_string_writer_ro(serialize_string_writer_ro&&)				 = delete;
+		serialize_string_writer_ro& operator=(const serialize_string_writer_ro&) = delete;
+		serialize_string_writer_ro(const serialize_string_writer_ro&)			 = delete;
+
+		JSONIFIER_INLINE_EXCEPT_GCC uint64_t operator()(char* ptrNew, uint64_t) noexcept {
+			write_buffer_ptr start{ std::bit_cast<write_buffer_ptr>(ptrNew) };
+			return static_cast<uint64_t>(serialize<options>::impl(object, start, 0) - start);
+		}
+
+		value_type& __restrict object;
+	};
+
+	inline constexpr uint64_t inlineStringCapacity{ 15ull };
+
+	struct serialize_inline_string_writer_ro {
+		JSONIFIER_INLINE uint64_t operator()(char* ptrNew, uint64_t) const noexcept {
+			pow2_memcpy::impl<8>(ptrNew, &low);
+			pow2_memcpy::impl<8>(ptrNew + 8, &high);
+			ptrNew[length + 1] = '"';
+			return length + 2;
+		}
+
+		uint64_t length{};
+		uint64_t high{};
+		uint64_t low{};
+	};
+
 	inline constexpr uint64_t boundSlack{ 64ull };
 
 	inline constexpr uint64_t hintDecayShift{ 5ull };
@@ -240,7 +272,16 @@ namespace jsonifier::internal {
 			static constexpr serialize_options options{ optionsNew };
 			const auto newSize{ object.size() * 6ull + 2ull + simdBytesPerRegister };
 			if constexpr (resize_and_overwriteable_types<remove_cvref_t<buffer_type>>) {
-				buffer.resize_and_overwrite(newSize, serialize_writer_ro<options, remove_reference_t<value_type>>{ object });
+				if constexpr (std::endian::native == std::endian::little) {
+					const uint64_t length{ object.size() };
+					uint64_t words[2];
+					if (length - 1 < inlineStringCapacity - 2 && buffer.capacity() >= inlineStringCapacity && string_serializer<options>::loadInlineWords(object.data(), length, words)) {
+						buffer.resize_and_overwrite(inlineStringCapacity,
+							serialize_inline_string_writer_ro{ .length = length, .high = (words[1] << 8) | (words[0] >> 56), .low = (words[0] << 8) | static_cast<uint8_t>('"') });
+						return true;
+					}
+				}
+				buffer.resize_and_overwrite(newSize, serialize_string_writer_ro<options, remove_reference_t<value_type>>{ object });
 			} else {
 				if (buffer.size() < newSize) {
 					buffer.resize(newSize);
