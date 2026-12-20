@@ -342,8 +342,8 @@ namespace jsonifier::generic {
 								}
 								return found;
 							}
-							if (skippedKeys != skippedBefore) {
-								return wrapAfterForwardMiss(key, resumePoint, resumed);
+							if (resumed && skippedKeys != skippedBefore) {
+								return wrapAfterForwardMiss(key, resumePoint);
 							}
 						}
 						found = trailLookup(key, resumePoint, resumed);
@@ -393,16 +393,13 @@ namespace jsonifier::generic {
 			return found;
 		}
 
-		JSONIFIER_INLINE value wrapAfterForwardMiss(string_view key, internal::read_structural_index_ptr resumePoint, bool resumed) noexcept {
+		JSONIFIER_INLINE value wrapAfterForwardMiss(string_view key, internal::read_structural_index_ptr resumePoint) noexcept {
 			if (!escapeFree) {
 				escapeFree = !keyBackslashWithin(doc->cursor);
 			}
-			value found{ parse_statuses::no_such_field };
-			if (resumed) {
-				found = extendTrail(key, resumePoint, resumed, resumePoint);
-				if (trailOverflow) {
-					found = scanBeforeResume(key, resumePoint);
-				}
+			value found{ extendTrail(key, resumePoint, true, resumePoint) };
+			if (trailOverflow) {
+				found = scanBeforeResume(key, resumePoint);
 			}
 			if (found.error_code == parse_statuses::no_such_field) {
 				found = escapeAwareRetry(key, resumePoint);
