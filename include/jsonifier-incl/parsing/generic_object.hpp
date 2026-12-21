@@ -245,6 +245,9 @@ namespace jsonifier::generic {
 			internal::read_structural_index_ptr tapeEnd{ state->tapeEnd };
 			uint32_t skipped{ skippedKeys };
 			parse_statuses status{ parse_statuses::no_such_field };
+			if (cursor > open + 1 && cursor < stop && state->template charAt<internal::uint_c_v<':'>>(cursor - 1)) {
+				cursor = state->skipValue(cursor);
+			}
 			if (cursor < stop && state->template charAt<internal::uint_c_v<','>>(cursor)) {
 				++cursor;
 			}
