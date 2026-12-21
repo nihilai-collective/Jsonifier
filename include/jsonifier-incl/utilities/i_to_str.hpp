@@ -47,7 +47,25 @@ namespace jsonifier::internal {
 		alignas(64) static constexpr auto values{ genTable() };
 	};
 
+	consteval array<uint32_t, 1000> genPackedThreeDigitTable() noexcept {
+		array<uint32_t, 1000> returnValue{};
+		for (uint32_t i{ 0 }; i < 1000; ++i) {
+			const uint32_t length{ i > 99U ? 3U : i > 9U ? 2U : 1U };
+			const uint32_t first{ static_cast<uint32_t>('0' + i / 100) };
+			const uint32_t second{ static_cast<uint32_t>('0' + i / 10 % 10) };
+			const uint32_t third{ static_cast<uint32_t>('0' + i % 10) };
+			if constexpr (std::endian::native == std::endian::little) {
+				returnValue[i] = ((first | (second << 8) | (third << 16)) >> (8U * (3U - length))) | (length << 24);
+			} else {
+				returnValue[i] = (((first << 24) | (second << 16) | (third << 8)) << (8U * (3U - length))) | length;
+			}
+		}
+		return returnValue;
+	}
+
 	alignas(64) inline constexpr auto oneOrTwoDigitTable{ genOneOrTwoDigitTable() };
+	alignas(64) inline constexpr auto packedThreeDigitTable{ genPackedThreeDigitTable() };
+	inline constexpr const auto* __restrict packedThreeDigitData{ packedThreeDigitTable.data() };
 	inline constexpr const auto* __restrict oneOrTwoDigitData{ oneOrTwoDigitTable.data() };
 	inline constexpr const auto* __restrict twoDigitData{ table_gen<2>::values.data() };
 	inline constexpr const auto* __restrict threeDigitData{ table_gen<3>::values.data() };
@@ -294,6 +312,12 @@ namespace jsonifier::internal {
 			return buf + 4 - zerosLocal;
 		}
 
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeOneToThree(write_buffer_ptr buf, const uint32_t value) noexcept {
+			const uint32_t packed{ packedThreeDigitData[value] };
+			pow2_memcpy::impl<4ULL>(buf, &packed);
+			return buf + (std::endian::native == std::endian::little ? packed >> 24 : packed & 0xFFU);
+		}
+
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeEight(write_buffer_ptr buf, const uint32_t value) noexcept {
 			const uint32_t high{ static_cast<uint32_t>((static_cast<uint64_t>(value) * 109951163ULL) >> 40) };
 			writeFour(buf, high);
@@ -302,8 +326,8 @@ namespace jsonifier::internal {
 		}
 
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeBelow1e8(write_buffer_ptr buf, const uint32_t value) noexcept {
-			if (value < 100U) {
-				return writeOneOrTwo(buf, value);
+			if (value < 1000U) {
+				return writeOneToThree(buf, value);
 			}
 			if (value < 10000U) {
 				return writeOneToFour(buf, value);
@@ -322,11 +346,13 @@ namespace jsonifier::internal {
 			}
 			const uint64_t high{ static_cast<uint64_t>(value) / 100000000ULL };
 			const uint32_t low{ static_cast<uint32_t>(static_cast<uint64_t>(value) - high * 100000000ULL) };
-			if (high < 100000000ULL) {
+			if (high < 100ULL) {
+				buf = digit_writer::writeOneOrTwo(buf, static_cast<uint32_t>(high));
+			} else if (high < 100000000ULL) {
 				buf = digit_writer::writeBelow1e8(buf, static_cast<uint32_t>(high));
 			} else {
 				const uint64_t top{ high / 100000000ULL };
-				buf = digit_writer::writeBelow1e8(buf, static_cast<uint32_t>(top));
+				buf = digit_writer::writeOneToFour(buf, static_cast<uint32_t>(top));
 				buf = digit_writer::writeEight(buf, static_cast<uint32_t>(high - top * 100000000ULL));
 			}
 			return digit_writer::writeEight(buf, low);
@@ -365,31 +391,12 @@ namespace jsonifier::internal {
 	};
 
 	template<int_types v_type> struct to_chars<v_type> {
-		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> implNegative(write_buffer_ptr buf, const v_type value) noexcept {
-			using unsigned_type = std::make_unsigned_t<v_type>;
-			static constexpr unsigned_type shiftAmount{ static_cast<unsigned_type>(sizeof(v_type) * 8ULL - 1ULL) };
-			*buf = '-';
-			return to_chars<unsigned_type>::impl(buf + 1,
-				static_cast<unsigned_type>(
-					(static_cast<unsigned_type>(value) ^ static_cast<unsigned_type>(value >> shiftAmount)) - static_cast<unsigned_type>(value >> shiftAmount)));
-		}
-
-		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> implBranchlessSign(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
-			using unsigned_type = std::make_unsigned_t<v_type>;
-			static constexpr unsigned_type shiftAmount{ static_cast<unsigned_type>(sizeof(v_type) * 8ULL - 1ULL) };
-			*buf = '-';
-			return to_chars<unsigned_type>::impl(buf + (value < 0),
-				static_cast<unsigned_type>(
-					(static_cast<unsigned_type>(value) ^ static_cast<unsigned_type>(value >> shiftAmount)) - static_cast<unsigned_type>(value >> shiftAmount)));
-		}
-
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			using unsigned_type = std::make_unsigned_t<v_type>;
-			static constexpr unsigned_type shiftAmount{ static_cast<unsigned_type>(sizeof(v_type) * 8ULL - 1ULL) };
-			return (value < 0) ? implNegative(buf, value)
-							   : to_chars<unsigned_type>::impl(buf,
-									 static_cast<unsigned_type>((static_cast<unsigned_type>(value) ^ static_cast<unsigned_type>(value >> shiftAmount)) -
-										 static_cast<unsigned_type>(value >> shiftAmount)));
+			const bool negative{ value < 0 };
+			const unsigned_type magnitude{ negative ? static_cast<unsigned_type>(unsigned_type{ 0 } - static_cast<unsigned_type>(value)) : static_cast<unsigned_type>(value) };
+			*buf = '-';
+			return to_chars<unsigned_type>::impl(buf + negative, magnitude);
 		}
 	};
 }

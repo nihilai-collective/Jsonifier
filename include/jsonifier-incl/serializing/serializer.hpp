@@ -176,7 +176,7 @@ namespace jsonifier::internal {
 		JSONIFIER_INLINE_EXCEPT_GCC_LINUX uint64_t operator()(char* ptrNew, uint64_t) noexcept {
 			write_buffer_ptr start{ std::bit_cast<write_buffer_ptr>(ptrNew) };
 			if constexpr (int_types<value_type>) {
-				return static_cast<uint64_t>(to_chars<value_type>::implBranchlessSign(start, value) - start);
+				return static_cast<uint64_t>(to_chars<value_type>::impl(start, value) - start);
 			} else {
 				return static_cast<uint64_t>(serialize<options>::impl(value, start, 0) - start);
 			}
@@ -224,7 +224,7 @@ namespace jsonifier::internal {
 
 	template<typename value_type> JSONIFIER_INLINE constexpr bool fitsSmallIntegerBytes(const value_type value) noexcept {
 		if constexpr (std::is_signed_v<value_type>) {
-			return static_cast<uint64_t>(static_cast<int64_t>(value)) + 99999999999999ull < 199999999999999ull;
+			return static_cast<uint64_t>(static_cast<int64_t>(value)) + 99999999999999ull < 1099999999999999ull;
 		} else {
 			return static_cast<uint64_t>(value) < 1000000000000000ull;
 		}
@@ -251,7 +251,7 @@ namespace jsonifier::internal {
 				return true;
 			}
 #endif
-			if constexpr (resize_and_overwriteable_types<remove_cvref_t<buffer_type>> && uint_types<value_type> && newSize > smallIntegerBytes) {
+			if constexpr (resize_and_overwriteable_types<remove_cvref_t<buffer_type>> && (uint_types<value_type> || int_types<value_type>) && newSize > smallIntegerBytes) {
 				buffer.resize_and_overwrite(fitsSmallIntegerBytes(object) ? smallIntegerBytes : newSize, serialize_value_writer_ro<options, scalar_value_t<value_type>>{ object });
 			} else if constexpr (resize_and_overwriteable_types<remove_cvref_t<buffer_type>> && float_types<value_type> && JSONIFIER_COMPILER_GCC) {
 				buffer.resize_and_overwrite(newSize, serialize_float_writer_ro<options, scalar_value_t<value_type>>{ object });
