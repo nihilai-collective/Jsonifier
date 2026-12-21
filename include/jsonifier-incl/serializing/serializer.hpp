@@ -39,13 +39,11 @@ namespace jsonifier::internal {
 		static inline thread_local constinit uint64_t length{};
 	};
 
-#if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC
 	template<typename value_type> struct serialize_size_memo {
 		static inline thread_local constinit uint64_t length{};
 	};
 
 	inline constexpr uint64_t sizeOnceLimit{ 32768ull };
-#endif
 
 	template<serialize_options options> struct serialize {
 		template<typename value_type_new>
@@ -315,12 +313,8 @@ namespace jsonifier::internal {
 			static constexpr serialize_options deferredOptions{ withDeferredSizing<options, true>() };
 			static constexpr bool bounded{ resize_and_overwriteable_types<remove_cvref_t<buffer_type>> && !options.prettify &&
 				defers_vector_sizing<remove_cvref_t<value_type>, deferredOptions, deferredSizingDepth>::value };
-#if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC
 			using size_memo_type = serialize_size_memo<remove_cvref_t<value_type>>;
 			[[maybe_unused]] const bool attemptBounded{ !bounded || size_memo_type::length > sizeOnceLimit };
-#else
-			[[maybe_unused]] static constexpr bool attemptBounded{ true };
-#endif
 			if constexpr (bounded) {
 				if (attemptBounded) {
 					uint64_t shallowIndent{};
@@ -329,9 +323,7 @@ namespace jsonifier::internal {
 					buffer.resize_and_overwrite(hint_type::length + reservedSize, std::ref(boundedWriter));
 					if (boundedWriter.fitted) [[likely]] {
 						hint_type::length >>= static_cast<uint64_t>(hint_type::length > (buffer.size() << hintDecayShift) + boundSlack);
-#if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC
 						size_memo_type::length = buffer.size();
-#endif
 						return true;
 					}
 				}
@@ -346,11 +338,9 @@ namespace jsonifier::internal {
 					}
 				}
 				buffer.resize_and_overwrite(newSize, serialize_writer_ro<options, remove_reference_t<value_type>>{ object });
-#if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC
 				if constexpr (bounded) {
 					size_memo_type::length = buffer.size();
 				}
-#endif
 				if constexpr (bounded) {
 					if (attemptBounded) {
 						const uint64_t grownHint{ hint_type::length ? hint_type::length << 1 : buffer.size() + (buffer.size() >> 2) + boundSlack };
