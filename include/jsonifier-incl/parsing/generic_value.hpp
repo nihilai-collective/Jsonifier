@@ -443,7 +443,7 @@ namespace jsonifier::generic {
 					}
 				}
 			}
-			if (const uint64_t directLength = zeroCopyLength<true>(stringStart); directLength != noZeroCopy) [[likely]] {
+			if (const uint64_t directLength = zeroCopyLength<true, true>(stringStart); directLength != noZeroCopy) [[likely]] {
 				if constexpr (!hasColon) {
 					if (!closesDocument(stringIter, stringStart + directLength)) [[unlikely]] {
 						return parse_statuses::unfinished_input;
@@ -466,7 +466,7 @@ namespace jsonifier::generic {
 
 		template<bool hasColon, internal::string_types value_type> JSONIFIER_INLINE parse_statuses unescape(internal::read_structural_index_ptr stringIter, value_type& result) const noexcept {
 			internal::read_buffer_ptr stringStart{ doc->root + *stringIter + 1 };
-			if (const uint64_t directLength = zeroCopyLength<true>(stringStart); directLength != noZeroCopy) [[likely]] {
+			if (const uint64_t directLength = zeroCopyLength<true, false>(stringStart); directLength != noZeroCopy) [[likely]] {
 				if constexpr (!hasColon) {
 					if (!closesDocument(stringIter, stringStart + directLength)) [[unlikely]] {
 						return parse_statuses::unfinished_input;
@@ -608,7 +608,9 @@ namespace jsonifier::generic {
 		}
 #endif
 
-		template<bool allowNonAscii> JSONIFIER_INLINE uint64_t zeroCopyLength(internal::read_buffer_ptr stringStart) const noexcept {
+		template<bool copiesString> static constexpr bool scansOutOfLine{ JSONIFIER_COMPILER_MSVC || (JSONIFIER_COMPILER_GCC && (JSONIFIER_AVX512 || !copiesString)) };
+
+		template<bool allowNonAscii, bool copiesString> JSONIFIER_INLINE uint64_t zeroCopyLength(internal::read_buffer_ptr stringStart) const noexcept {
 			if (static_cast<uint64_t>(doc->end - stringStart) >= internal::simdBytesPerRegister) [[likely]] {
 				if (const uint64_t stops = firstStopsOf(internal::simd::gatherValuesU<internal::jsonifier_simd_int_t>(stringStart)); stops != 0) [[likely]] {
 					const uint64_t length{ internal::simd::countrZeroUnsafe(stops) >> stopMaskLaneShift };
@@ -617,14 +619,18 @@ namespace jsonifier::generic {
 					}
 				}
 			}
-			return zeroCopyLengthOutline<allowNonAscii>(doc, stringStart);
+			if constexpr (scansOutOfLine<copiesString>) {
+				return zeroCopyLengthOutline<allowNonAscii>(doc, stringStart);
+			} else {
+				return zeroCopyLengthScan<allowNonAscii>(doc, stringStart);
+			}
 		}
 
-#if JSONIFIER_COMPILER_MSVC || (JSONIFIER_AVX512 && JSONIFIER_COMPILER_GCC)
 		template<bool allowNonAscii> JSONIFIER_NOINLINE static uint64_t zeroCopyLengthOutline(const document_state* doc, internal::read_buffer_ptr stringStart) noexcept {
-#else
-		template<bool allowNonAscii> JSONIFIER_INLINE static uint64_t zeroCopyLengthOutline(const document_state* doc, internal::read_buffer_ptr stringStart) noexcept {
-#endif
+			return zeroCopyLengthScan<allowNonAscii>(doc, stringStart);
+		}
+
+		template<bool allowNonAscii> JSONIFIER_INLINE static uint64_t zeroCopyLengthScan(const document_state* doc, internal::read_buffer_ptr stringStart) noexcept {
 			internal::read_buffer_ptr current{ stringStart };
 			bool sawNonAscii{};
 			if (static_cast<uint64_t>(doc->end - current) >= internal::simdBytesPerRegister) [[likely]] {
