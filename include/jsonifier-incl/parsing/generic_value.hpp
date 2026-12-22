@@ -512,7 +512,11 @@ namespace jsonifier::generic {
 			return zeroCopyLengthOutline<allowNonAscii>(doc, stringStart);
 		}
 
+#if JSONIFIER_COMPILER_MSVC
+		template<bool allowNonAscii> JSONIFIER_NOINLINE static uint64_t zeroCopyLengthOutline(const document_state* doc, internal::read_buffer_ptr stringStart) noexcept {
+#else
 		template<bool allowNonAscii> JSONIFIER_INLINE static uint64_t zeroCopyLengthOutline(const document_state* doc, internal::read_buffer_ptr stringStart) noexcept {
+#endif
 			internal::read_buffer_ptr current{ stringStart };
 			bool sawNonAscii{};
 			if (static_cast<uint64_t>(doc->end - current) >= internal::simdBytesPerRegister) [[likely]] {
