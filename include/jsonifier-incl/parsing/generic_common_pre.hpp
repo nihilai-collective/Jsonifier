@@ -171,4 +171,30 @@ namespace jsonifier::internal {
 		read_buffer_ptr source{};
 	};
 
+	template<uint64_t width> struct register_string_copy_context {
+		register_string_copy_context() = delete;
+
+		JSONIFIER_INLINE register_string_copy_context(read_buffer_ptr sourceNew, uint64_t lengthNew) noexcept : source{ sourceNew }, length{ lengthNew } {
+		}
+
+		register_string_copy_context& operator=(register_string_copy_context&&)		 = delete;
+		register_string_copy_context(register_string_copy_context&&)				 = delete;
+		register_string_copy_context& operator=(const register_string_copy_context&) = delete;
+		register_string_copy_context(const register_string_copy_context&)			 = delete;
+
+		JSONIFIER_INLINE uint64_t operator()(char* __restrict ptrNew, uint64_t) const noexcept {
+			pow2_memcpy::impl<width>(ptrNew, source);
+			return length;
+		}
+
+		read_buffer_ptr source{};
+		uint64_t length{};
+	};
+
+	template<typename value_type>
+	concept register_copyable_types = buffer_like_types<value_type> && requires(value_type& value) {
+		{ value.capacity() } -> std::convertible_to<uint64_t>;
+		{ value.data() } -> std::same_as<char*>;
+	};
+
 }

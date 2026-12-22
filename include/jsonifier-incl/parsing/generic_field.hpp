@@ -48,7 +48,11 @@ namespace jsonifier::generic {
 		}
 
 		template<internal::string_view_types string_view_type> [[nodiscard]] JSONIFIER_INLINE parse_statuses unescapedKey(string_view_type& out) const noexcept {
-			return generic_value<minified>{ doc, iter, depth }.unescape(iter, out);
+			return generic_value<minified>{ doc, iter, depth }.template unescape<true>(iter, out);
+		}
+
+		template<internal::buffer_like_types string_type> [[nodiscard]] JSONIFIER_INLINE parse_statuses unescapedKey(string_type& out) const {
+			return generic_value<minified>{ doc, iter, depth }.template copyUnescaped<true>(iter, out);
 		}
 
 		JSONIFIER_INLINE bool keyEquals(string_view keyNew) const noexcept {

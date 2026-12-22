@@ -34,6 +34,9 @@ namespace jsonifier::generic {
 					iter = nullptr;
 					return *this;
 				}
+				if (doc->advanceField(iter + 2, depth, iter)) [[likely]] {
+					return *this;
+				}
 				error_code = doc->advanceChild(iter + 2, depth, internal::uint_c_v<'}'>, iter);
 				validateFieldStart();
 				return *this;
@@ -49,9 +52,12 @@ namespace jsonifier::generic {
 
 		  protected:
 			JSONIFIER_INLINE void validateFieldStart() noexcept {
-				if (error_code == parse_statuses::success && iter &&
-					(!doc->template charAt<internal::uint_c_v<'"'>>(iter) || iter + 1 >= doc->tapeEnd || !doc->template charAt<internal::uint_c_v<':'>>(iter + 1))) [[unlikely]] {
-					error_code = parse_statuses::unexpected_token;
+				if (error_code == parse_statuses::success && iter) [[likely]] {
+					if (!doc->template charAt<internal::uint_c_v<'"'>>(iter) || iter + 1 >= doc->tapeEnd || !doc->template charAt<internal::uint_c_v<':'>>(iter + 1)) [[unlikely]] {
+						error_code = parse_statuses::unexpected_token;
+					} else {
+						doc->cursor = iter + 2;
+					}
 				}
 			}
 
@@ -142,7 +148,9 @@ namespace jsonifier::generic {
 				settle();
 				found = scanFields<false>(key, doc->tapeEnd);
 				if (found.error_code == parse_statuses::no_such_field) [[unlikely]] {
-					found = escapeAwareRetryOutline(key, doc->cursor);
+					const retry_result retried{ escapeAwareRetryOutline(doc, open, depth, key, escapeFree) };
+					escapeFree = retried.escapeFree;
+					found	   = retried.found;
 				}
 			}
 			return found;
@@ -157,6 +165,11 @@ namespace jsonifier::generic {
 		}
 
 	  protected:
+		struct retry_result {
+			value found{};
+			bool escapeFree{};
+		};
+
 		JSONIFIER_INLINE void recordField(internal::read_structural_index_ptr keyIter) const noexcept {
 			document_state* const state = doc;
 			internal::read_buffer_ptr keyStart{ state->root + *keyIter + 1 };
@@ -245,11 +258,15 @@ namespace jsonifier::generic {
 			internal::read_structural_index_ptr tapeEnd{ state->tapeEnd };
 			uint32_t skipped{ skippedKeys };
 			parse_statuses status{ parse_statuses::no_such_field };
-			if (cursor > open + 1 && cursor < stop && state->template charAt<internal::uint_c_v<':'>>(cursor - 1)) {
-				cursor = state->skipValue(cursor);
-			}
-			if (cursor < stop && state->template charAt<internal::uint_c_v<','>>(cursor)) {
-				++cursor;
+			if (cursor < stop) {
+				if (state->template charAt<internal::uint_c_v<','>>(cursor)) [[likely]] {
+					++cursor;
+				} else if (cursor > open + 1 && state->template charAt<internal::uint_c_v<':'>>(cursor - 1)) {
+					cursor = state->skipValue(cursor);
+					if (cursor < stop && state->template charAt<internal::uint_c_v<','>>(cursor)) {
+						++cursor;
+					}
+				}
 			}
 			while (cursor < stop) {
 				const uint8_t current{ state->charAt(cursor) };
@@ -424,11 +441,16 @@ namespace jsonifier::generic {
 			return found;
 		}
 
-		JSONIFIER_COLD value escapeAwareRetryOutline(string_view key, internal::read_structural_index_ptr restorePoint) noexcept {
-			if (!escapeFree && restorePoint < doc->tapeEnd && doc->template charAt<internal::uint_c_v<'}'>>(restorePoint)) {
-				escapeFree = !keyBackslashWithin(restorePoint);
+		JSONIFIER_COLD static retry_result escapeAwareRetryOutline(document_state* docNew, internal::read_structural_index_ptr openNew, uint64_t depthNew, string_view key,
+			bool escapeFreeNew) noexcept {
+			generic_object object{ docNew, openNew, depthNew };
+			internal::read_structural_index_ptr const restorePoint{ docNew->cursor };
+			object.escapeFree = escapeFreeNew;
+			if (!escapeFreeNew && restorePoint < docNew->tapeEnd && docNew->template charAt<internal::uint_c_v<'}'>>(restorePoint)) {
+				object.escapeFree = !object.keyBackslashWithin(restorePoint);
 			}
-			return escapeAwareRetry(key, restorePoint);
+			const value found{ object.escapeAwareRetry(key, restorePoint) };
+			return retry_result{ found, object.escapeFree };
 		}
 
 		JSONIFIER_INLINE bool keyBackslashWithin(internal::read_structural_index_ptr closer) const noexcept {

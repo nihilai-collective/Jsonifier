@@ -46,17 +46,50 @@ namespace jsonifier::internal {
 			return error_code;
 		}
 
+		JSONIFIER_INLINE bool advanceField(read_structural_index_ptr childValue, uint64_t containerDepth, read_structural_index_ptr& next) noexcept {
+			read_structural_index_ptr position{ cursor };
+			if (depth != containerDepth || position <= childValue) [[unlikely]] {
+				return false;
+			}
+			if (position <= childValue + 1) [[likely]] {
+				return stepToField(childValue + 1, next);
+			}
+			return stepToField(position, next);
+		}
+
+		JSONIFIER_INLINE bool stepToField(read_structural_index_ptr position, read_structural_index_ptr& next) noexcept {
+			read_buffer_ptr base{ root };
+			if (position + 2 >= tapeEnd) [[unlikely]] {
+				return false;
+			}
+			if (base[position[0]] != uint_c_v<','> || base[position[1]] != uint_c_v<'"'> || base[position[2]] != uint_c_v<':'>) {
+				return false;
+			}
+			next   = position + 1;
+			cursor = position + 3;
+			return true;
+		}
+
 		JSONIFIER_INLINE static unrestrict_t<read_structural_index_ptr> finishToDepth(read_buffer_ptr base, read_structural_index_ptr position, read_structural_index_ptr limit,
 			uint64_t& currentDepth, uint64_t targetDepth) noexcept {
 			int64_t localDepth{ static_cast<int64_t>(currentDepth) };
 			const int64_t target{ static_cast<int64_t>(targetDepth) };
-#if JSONIFIER_PLATFORM_LINUX && JSONIFIER_COMPILER_GCC
-			while (localDepth > target && position < limit) {
-				localDepth += depthDeltaTable[base[*position]];
-				++position;
-			}
-#else
 			if (localDepth > target) {
+				if (localDepth == target + 1 && position < limit && base[*position] == uint_c_v<'}'>) {
+					currentDepth = targetDepth;
+					return position + 1;
+				}
+				while (limit - position >= 4) {
+					const int64_t depth0{ localDepth + depthDeltaTable[base[position[0]]] };
+					const int64_t depth1{ depth0 + depthDeltaTable[base[position[1]]] };
+					const int64_t depth2{ depth1 + depthDeltaTable[base[position[2]]] };
+					const int64_t depth3{ depth2 + depthDeltaTable[base[position[3]]] };
+					if ((depth0 == target) | (depth1 == target) | (depth2 == target) | (depth3 == target)) {
+						break;
+					}
+					localDepth = depth3;
+					position += 4;
+				}
 				while (position < limit) {
 					localDepth += depthDeltaTable[base[*position]];
 					++position;
@@ -65,7 +98,6 @@ namespace jsonifier::internal {
 					}
 				}
 			}
-#endif
 			currentDepth = static_cast<uint64_t>(localDepth);
 			return position;
 		}

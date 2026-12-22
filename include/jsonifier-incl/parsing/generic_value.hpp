@@ -7,6 +7,7 @@
 #pragma once
 
 #include <jsonifier-incl/parsing/document_state.hpp>
+#include <jsonifier-incl/parsing/generic_number.hpp>
 
 namespace jsonifier::generic {
 
@@ -71,27 +72,7 @@ namespace jsonifier::generic {
 				return parse_statuses::incorrect_type;
 			}
 			consume();
-			internal::read_buffer_ptr stringStart{ doc->root + *iter + 1 };
-			if (const uint64_t directLength = zeroCopyLength<true>(stringStart); directLength != noZeroCopy) [[likely]] {
-				if (!closesDocument(iter, stringStart + directLength)) [[unlikely]] {
-					return parse_statuses::unfinished_input;
-				}
-				if constexpr (internal::resize_and_overwriteable_types<string_type>) {
-					out.resize_and_overwrite(directLength, internal::plain_string_copy_context{ stringStart });
-				} else {
-					out.resize(directLength);
-					internal::plain_string_copy_context{ stringStart }(out.data(), directLength);
-				}
-				return parse_statuses::success;
-			}
-			if (const parse_statuses closeStatus = closesEscapedDocument(iter, stringStart); closeStatus != parse_statuses::success) [[unlikely]] {
-				return closeStatus;
-			}
-			uint64_t rawLength{};
-			if (!internal::assignBoundedString<minified>(out, stringStart, doc->root + *(iter + 1), doc->end, rawLength)) [[unlikely]] {
-				return parse_statuses::invalid_string_characters;
-			}
-			return parse_statuses::success;
+			return copyUnescaped<false>(iter, out);
 		}
 
 		[[nodiscard]] JSONIFIER_INLINE bool isNull() const noexcept {
@@ -130,7 +111,7 @@ namespace jsonifier::generic {
 			}
 			internal::read_buffer_ptr valueStart{ doc->root + *iter };
 			internal::read_buffer_ptr valueEnd{ doc->root + *(iter + 1) };
-			internal::read_buffer_ptr parsedEnd{ internal::float_parser<double>::parseFloat(out, valueStart, valueEnd) };
+			internal::read_buffer_ptr parsedEnd{ internal::tape_double_parser::impl(out, valueStart, valueEnd, doc->end) };
 			consume();
 			return finishNumber(parsedEnd, valueEnd);
 		}
@@ -147,7 +128,7 @@ namespace jsonifier::generic {
 				return parse_statuses::incorrect_type;
 			}
 			consume();
-			return unescape(iter, out);
+			return unescape<false>(iter, out);
 		}
 
 		[[nodiscard]] JSONIFIER_INLINE parse_statuses getBool(bool& out) const noexcept {
@@ -232,11 +213,158 @@ namespace jsonifier::generic {
 #endif
 		}
 
-		template<internal::string_types value_type> JSONIFIER_INLINE parse_statuses unescape(internal::read_structural_index_ptr stringIter, value_type& result) const noexcept {
+		JSONIFIER_INLINE static bool validUtf8Within(internal::read_buffer_ptr source, internal::read_buffer_ptr close, [[maybe_unused]] internal::read_buffer_ptr docEnd) noexcept {
+#if JSONIFIER_AVX2 && !JSONIFIER_AVX512
+			return internal::cascade_exact_validation<internal::cascade_bounded_loader>::impl(source, close, docEnd);
+#else
+			return validUtf8(source, static_cast<uint64_t>(close - source));
+#endif
+		}
+
+		template<uint64_t width, internal::buffer_like_types string_type> JSONIFIER_INLINE static void copyRegister(string_type& out, internal::read_buffer_ptr stringStart, uint64_t length) {
+			if constexpr (internal::resize_and_overwriteable_types<string_type>) {
+				out.resize_and_overwrite(width, internal::register_string_copy_context<width>{ stringStart, length });
+			} else {
+				out.resize(width);
+				internal::register_string_copy_context<width>{ stringStart, length }(out.data(), length);
+				out.resize(length);
+			}
+		}
+
+		template<internal::buffer_like_types string_type> JSONIFIER_INLINE static void copyExact(string_type& out, internal::read_buffer_ptr stringStart, uint64_t length) {
+			if constexpr (internal::resize_and_overwriteable_types<string_type>) {
+				out.resize_and_overwrite(length, internal::plain_string_copy_context{ stringStart });
+			} else {
+				out.resize(length);
+				internal::plain_string_copy_context{ stringStart }(out.data(), length);
+			}
+		}
+
+		struct streaming_copy_context {
+			streaming_copy_context() = delete;
+
+			JSONIFIER_INLINE streaming_copy_context(internal::read_buffer_ptr sourceNew, internal::read_buffer_ptr endNew, internal::read_buffer_ptr& closeNew) noexcept
+				: source{ sourceNew }, end{ endNew }, close{ closeNew } {
+			}
+
+			streaming_copy_context& operator=(streaming_copy_context&&)		 = delete;
+			streaming_copy_context(streaming_copy_context&&)				 = delete;
+			streaming_copy_context& operator=(const streaming_copy_context&) = delete;
+			streaming_copy_context(const streaming_copy_context&)			 = delete;
+
+			JSONIFIER_INLINE uint64_t operator()(char* __restrict ptrNew, uint64_t) const noexcept {
+				internal::read_buffer_ptr current{ source };
+				internal::write_buffer_ptr output{ std::bit_cast<internal::write_buffer_ptr>(ptrNew) };
+				bool sawNonAscii{};
+				while (static_cast<uint64_t>(end - current) >= internal::simdBytesPerRegister) {
+					const internal::jsonifier_simd_int_t values{ internal::simd::gatherValuesU<internal::jsonifier_simd_int_t>(current) };
+					internal::simd::storeU(values, output);
+					const string_stop_masks masks{ stringStopMasksOf(values) };
+					if (masks.stops == 0) {
+						sawNonAscii = sawNonAscii || masks.nonAscii != 0;
+						current += internal::simdBytesPerRegister;
+						output += internal::simdBytesPerRegister;
+						continue;
+					}
+					sawNonAscii = sawNonAscii || (masks.nonAscii & ((masks.stops & (0 - masks.stops)) - 1)) != 0;
+					const uint64_t offset{ internal::simd::countrZeroUnsafe(masks.stops) >> stopMaskLaneShift };
+					current += offset;
+					output += offset;
+					if (*current == internal::uint_c_v<'"'>) {
+						if (sawNonAscii && !validUtf8Within(source, current, end)) [[unlikely]] {
+							return 0;
+						}
+						close = current;
+						return static_cast<uint64_t>(output - std::bit_cast<internal::write_buffer_ptr>(ptrNew));
+					}
+					if (*current != internal::uint_c_v<'\\'> || !internal::cascade_unescaper::impl(current, end, output)) [[unlikely]] {
+						return 0;
+					}
+				}
+				return 0;
+			}
+
+			internal::read_buffer_ptr source;
+			internal::read_buffer_ptr end;
+			internal::read_buffer_ptr& close;
+		};
+
+		template<internal::register_copyable_types string_type>
+		JSONIFIER_INLINE static internal::unrestrict_t<internal::read_buffer_ptr> copyStreaming(string_type& out, internal::read_buffer_ptr stringStart, internal::read_buffer_ptr docEnd, uint64_t room) {
+			internal::read_buffer_ptr close{};
+			if constexpr (internal::resize_and_overwriteable_types<string_type>) {
+				out.resize_and_overwrite(room, streaming_copy_context{ stringStart, docEnd, close });
+			} else {
+				out.resize(room);
+				out.resize(streaming_copy_context{ stringStart, docEnd, close }(out.data(), room));
+			}
+			return close;
+		}
+
+		template<bool hasColon, internal::buffer_like_types string_type>
+		JSONIFIER_INLINE parse_statuses copyUnescaped(internal::read_structural_index_ptr stringIter, string_type& out) const {
+			if constexpr (internal::register_copyable_types<string_type>) {
+				static constexpr uint64_t width{ hasColon ? internal::cascadeMidBytes : internal::simdBytesPerRegister };
+				internal::read_buffer_ptr stringStart{ doc->root + *stringIter + 1 };
+				if (static_cast<uint64_t>(doc->end - stringStart) >= width && static_cast<uint64_t>(out.capacity()) >= width) [[likely]] {
+					if (const uint64_t stops = firstStopsOf(internal::simd::gatherValuesU<internal::simd_register_t<width>>(stringStart)); stops != 0) [[likely]] {
+						const uint64_t length{ internal::simd::countrZeroUnsafe(stops) >> stopMaskLaneShift };
+						if (stringStart[length] == internal::uint_c_v<'"'> && (hasColon || closesDocument(stringIter, stringStart + length))) [[likely]] {
+							copyRegister<width>(out, stringStart, length);
+							return parse_statuses::success;
+						}
+					}
+				}
+				return copyUnescapedOutline<hasColon>(doc, stringIter, out);
+			} else {
+				return copyUnescapedFrom<hasColon>(stringIter, out);
+			}
+		}
+
+		template<bool hasColon, internal::buffer_like_types string_type>
+		JSONIFIER_NOINLINE static parse_statuses copyUnescapedOutline(document_state* doc, internal::read_structural_index_ptr stringIter, string_type& out) {
+			return generic_value{ doc, stringIter, 0 }.template copyUnescapedFrom<hasColon>(stringIter, out);
+		}
+
+		template<bool hasColon, internal::buffer_like_types string_type>
+		JSONIFIER_INLINE parse_statuses copyUnescapedFrom(internal::read_structural_index_ptr stringIter, string_type& out) const {
+			internal::read_buffer_ptr stringStart{ doc->root + *stringIter + 1 };
+			if constexpr (internal::register_copyable_types<string_type>) {
+				const uint64_t room{ static_cast<uint64_t>(*(stringIter + 1) - *stringIter) + internal::simdBytesPerRegister };
+				if (static_cast<uint64_t>(out.capacity()) >= room) [[likely]] {
+					if (internal::read_buffer_ptr close = copyStreaming(out, stringStart, doc->end, room); close != nullptr) [[likely]] {
+						return hasColon || closesDocument(stringIter, close) ? parse_statuses::success : parse_statuses::unfinished_input;
+					}
+				}
+			}
+			if (const uint64_t directLength = zeroCopyLength<true>(stringStart); directLength != noZeroCopy) [[likely]] {
+				if constexpr (!hasColon) {
+					if (!closesDocument(stringIter, stringStart + directLength)) [[unlikely]] {
+						return parse_statuses::unfinished_input;
+					}
+				}
+				copyExact(out, stringStart, directLength);
+				return parse_statuses::success;
+			}
+			if constexpr (!hasColon) {
+				if (const parse_statuses closeStatus = closesEscapedDocument(stringIter, stringStart); closeStatus != parse_statuses::success) [[unlikely]] {
+					return closeStatus;
+				}
+			}
+			uint64_t rawLength{};
+			if (!internal::assignBoundedString<minified>(out, stringStart, doc->root + *(stringIter + 1), doc->end, rawLength)) [[unlikely]] {
+				return parse_statuses::invalid_string_characters;
+			}
+			return parse_statuses::success;
+		}
+
+		template<bool hasColon, internal::string_types value_type> JSONIFIER_INLINE parse_statuses unescape(internal::read_structural_index_ptr stringIter, value_type& result) const noexcept {
 			internal::read_buffer_ptr stringStart{ doc->root + *stringIter + 1 };
 			if (const uint64_t directLength = zeroCopyLength<true>(stringStart); directLength != noZeroCopy) [[likely]] {
-				if (!closesDocument(stringIter, stringStart + directLength)) [[unlikely]] {
-					return parse_statuses::unfinished_input;
+				if constexpr (!hasColon) {
+					if (!closesDocument(stringIter, stringStart + directLength)) [[unlikely]] {
+						return parse_statuses::unfinished_input;
+					}
 				}
 				result = value_type{ std::bit_cast<const char*>(stringStart), directLength };
 				return parse_statuses::success;
@@ -274,17 +402,31 @@ namespace jsonifier::generic {
 		}
 #endif
 
-		JSONIFIER_INLINE static string_stop_masks stringStopMasksOf(const internal::jsonifier_simd_int_t values) noexcept {
+#if JSONIFIER_AVX || JSONIFIER_AVX2 || JSONIFIER_AVX512
+		JSONIFIER_INLINE static uint64_t stopsAndHighOf(const internal::jsonifier_simd_int_t values) noexcept {
 			const internal::jsonifier_simd_int_t backslashes{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<'\\'>) };
 			const internal::jsonifier_simd_int_t quotes{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<'"'>) };
 			const internal::jsonifier_simd_int_t controlCeiling{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<0x20>) };
+	#if JSONIFIER_AVX512
+			return static_cast<uint64_t>(_mm512_cmpeq_epi8_mask(values, backslashes) | _mm512_cmpeq_epi8_mask(values, quotes) | _mm512_cmplt_epi8_mask(values, controlCeiling));
+	#else
+			using mask_type = std::make_unsigned_t<decltype(internal::simd::opBitMask(internal::jsonifier_simd_int_t{}))>;
+			return static_cast<uint64_t>(static_cast<mask_type>(
+				internal::simd::opBitMask(internal::simd::opOr(internal::simd::opOr(internal::simd::opCmpEqRaw(values, backslashes), internal::simd::opCmpEqRaw(values, quotes)),
+					internal::simd::opCmpLtSignedRaw(values, controlCeiling)))));
+	#endif
+		}
+#endif
+
+		JSONIFIER_INLINE static string_stop_masks stringStopMasksOf(const internal::jsonifier_simd_int_t values) noexcept {
 #if JSONIFIER_AVX || JSONIFIER_AVX2 || JSONIFIER_AVX512
 			using mask_type = std::make_unsigned_t<decltype(internal::simd::opBitMask(internal::jsonifier_simd_int_t{}))>;
 			const uint64_t nonAscii{ static_cast<uint64_t>(static_cast<mask_type>(internal::simd::opBitMask(values))) };
-			const auto stopsAndHigh{ internal::simd::opOr(internal::simd::opOr(internal::simd::opCmpEqRaw(values, backslashes), internal::simd::opCmpEqRaw(values, quotes)),
-				internal::simd::opCmpLtSignedRaw(values, controlCeiling)) };
-			return { nonAscii, static_cast<uint64_t>(static_cast<mask_type>(internal::simd::opBitMask(stopsAndHigh))) & ~nonAscii };
+			return { nonAscii, stopsAndHighOf(values) & ~nonAscii };
 #else
+			const internal::jsonifier_simd_int_t backslashes{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<'\\'>) };
+			const internal::jsonifier_simd_int_t quotes{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<'"'>) };
+			const internal::jsonifier_simd_int_t controlCeiling{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<0x20>) };
 			const internal::jsonifier_simd_int_t asciiCeiling{ internal::simd::setValues<internal::jsonifier_simd_int_t>(static_cast<uint8_t>(0x7F)) };
 			const auto stops{ internal::simd::opOr(internal::simd::opOr(internal::simd::opCmpEqRaw(values, backslashes), internal::simd::opCmpEqRaw(values, quotes)),
 				internal::simd::opCmpLtRaw(values, controlCeiling)) };
@@ -338,7 +480,37 @@ namespace jsonifier::generic {
 			return valueStart + atomSize == doc->end || internal::validPostPrimitiveTable[static_cast<uint64_t>(valueStart[atomSize])];
 		}
 
+		JSONIFIER_INLINE static uint64_t firstStopsOf(const internal::jsonifier_simd_int_t values) noexcept {
+#if JSONIFIER_AVX || JSONIFIER_AVX2 || JSONIFIER_AVX512
+			return stopsAndHighOf(values);
+#else
+			const string_stop_masks masks{ stringStopMasksOf(values) };
+			return masks.stops | masks.nonAscii;
+#endif
+		}
+
+#if JSONIFIER_AVX512
+		JSONIFIER_INLINE static uint64_t firstStopsOf(const internal::simd_register_t<32> values) noexcept {
+			using lane = internal::cascade_lanes<32>;
+			return lane::bits(internal::simd::opOr(internal::simd::opOr(internal::simd::opCmpEqRaw(values, lane::template splat<internal::uint_c_v<'\\'>>()),
+													   internal::simd::opCmpEqRaw(values, lane::template splat<internal::uint_c_v<'"'>>())),
+				internal::simd::opCmpLtSignedRaw(values, lane::template splat<0x20>())));
+		}
+#endif
+
 		template<bool allowNonAscii> JSONIFIER_INLINE uint64_t zeroCopyLength(internal::read_buffer_ptr stringStart) const noexcept {
+			if (static_cast<uint64_t>(doc->end - stringStart) >= internal::simdBytesPerRegister) [[likely]] {
+				if (const uint64_t stops = firstStopsOf(internal::simd::gatherValuesU<internal::jsonifier_simd_int_t>(stringStart)); stops != 0) [[likely]] {
+					const uint64_t length{ internal::simd::countrZeroUnsafe(stops) >> stopMaskLaneShift };
+					if (stringStart[length] == internal::uint_c_v<'"'>) [[likely]] {
+						return length;
+					}
+				}
+			}
+			return zeroCopyLengthOutline<allowNonAscii>(doc, stringStart);
+		}
+
+		template<bool allowNonAscii> JSONIFIER_NOINLINE static uint64_t zeroCopyLengthOutline(const document_state* doc, internal::read_buffer_ptr stringStart) noexcept {
 			internal::read_buffer_ptr current{ stringStart };
 			bool sawNonAscii{};
 			if (static_cast<uint64_t>(doc->end - current) >= internal::simdBytesPerRegister) [[likely]] {

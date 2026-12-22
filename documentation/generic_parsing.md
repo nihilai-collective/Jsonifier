@@ -95,7 +95,7 @@ auto err = doc["venue"]["location"]["lat"].get(lat);
 | `countFields(uint64_t&)` | Number of members |
 | `rawJson(string_view&)` / `atPointer(pointer)` / `error()` | As on `value` |
 
-A `field` has `key()` (raw, escaped key text), `unescapedKey(std::string_view&)`, `keyEquals(key)` and `value()`.
+A `field` has `key()` (raw, escaped key text), `unescapedKey(std::string_view&)`, `unescapedKey(buffer&)` (copies the unescaped key straight into any resizable string or buffer), `keyEquals(key)` and `value()`.
 
 In-order lookups cost a cursor step and a key compare. Out-of-order lookups rewind to the object, and an object that keeps being read out of order gets a SIMD-hashed field index built on demand, so their cost stays close to linear regardless of the order you ask for keys in.
 
