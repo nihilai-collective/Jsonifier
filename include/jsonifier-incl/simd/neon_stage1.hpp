@@ -248,6 +248,11 @@ namespace jsonifier::internal::simd {
 			const uint64_t quotes{ (quotesLocal & ~escaped) };
 			rope_block::escaped = escaped;
 			rope_block::quotes	= quotes;
+	#if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC && JSONIFIER_CLMUL
+			if constexpr (!gateQuotes && sizeof...(prefixXorArgs) == 0) {
+				return finishNextGated(prefix_xor_op::ones());
+			}
+	#endif
 			return finishNextGated(prefixXorArgs...);
 		}
 

@@ -99,4 +99,16 @@ namespace jsonifier::internal {
 
 	inline constexpr const bool* __restrict asciiStringStopTable{ asciiStringStopTableRaw.data() };
 
+	consteval array<uint8_t, 128ULL> genStringStopSignTable() noexcept {
+		array<uint8_t, 128ULL> returnValues{};
+		for (uint64_t x{ 0 }; x < 0x20; ++x) {
+			returnValues[x] = 0x80;
+		}
+		returnValues[uint_c_v<'"'>]	 = 0x80;
+		returnValues[uint_c_v<'\\'>] = 0x80;
+		return returnValues;
+	}
+
+	alignas(64) inline constexpr auto stringStopSignTable{ genStringStopSignTable() };
+
 }

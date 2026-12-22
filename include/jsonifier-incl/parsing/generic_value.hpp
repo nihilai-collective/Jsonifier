@@ -188,6 +188,33 @@ namespace jsonifier::generic {
 			uint64_t stops{};
 		};
 
+		template<bool hasColon> struct string_probe {
+#if JSONIFIER_PLATFORM_MAC && JSONIFIER_NEON
+			static constexpr uint64_t width{ 32 };
+			static constexpr uint64_t minCapacity{ 16 };
+			static constexpr uint64_t laneShift{ 1 };
+
+			JSONIFIER_INLINE static uint8x16_t stopsOf(const uint8x16_t values) noexcept {
+				return vorrq_u8(vorrq_u8(vceqq_u8(values, vdupq_n_u8('\\')), vceqq_u8(values, vdupq_n_u8('"'))),
+					vcltq_s8(vreinterpretq_s8_u8(values), vdupq_n_s8(0x20)));
+			}
+
+			JSONIFIER_INLINE static uint64_t impl(internal::read_buffer_ptr stringStart) noexcept {
+				static constexpr uint8x16_t pairBits{ 0x01, 0x04, 0x10, 0x40, 0x01, 0x04, 0x10, 0x40, 0x01, 0x04, 0x10, 0x40, 0x01, 0x04, 0x10, 0x40 };
+				const uint8x16_t stops{ vpaddq_u8(vandq_u8(stopsOf(vld1q_u8(stringStart)), pairBits), vandq_u8(stopsOf(vld1q_u8(stringStart + 16)), pairBits)) };
+				return vgetq_lane_u64(vreinterpretq_u64_u8(vpaddq_u8(stops, stops)), 0);
+			}
+#else
+			static constexpr uint64_t width{ hasColon ? internal::cascadeMidBytes : internal::simdBytesPerRegister };
+			static constexpr uint64_t minCapacity{ width };
+			static constexpr uint64_t laneShift{ stopMaskLaneShift };
+
+			JSONIFIER_INLINE static uint64_t impl(internal::read_buffer_ptr stringStart) noexcept {
+				return firstStopsOf(internal::simd::gatherValuesU<internal::simd_register_t<width>>(stringStart));
+			}
+#endif
+		};
+
 		friend class generic_object<minified>;
 		friend class generic_array<minified>;
 		friend class generic_field<minified>;
@@ -213,9 +240,47 @@ namespace jsonifier::generic {
 #endif
 		}
 
+#if JSONIFIER_PLATFORM_MAC && JSONIFIER_NEON
+		struct quoted_utf8_validator {
+			static constexpr uint64_t width{ 16 };
+
+			JSONIFIER_INLINE static uint8x16_t errorsOf(const uint8x16_t values, const uint8x16_t previous) noexcept {
+				const uint8x16_t nibbles{ vdupq_n_u8(0x0F) };
+				const uint8x16_t back1{ vextq_u8(previous, values, 15) };
+				const uint8x16_t back2{ vextq_u8(previous, values, 14) };
+				const uint8x16_t back3{ vextq_u8(previous, values, 13) };
+				const uint8x16_t firstHigh{ vqtbl1q_u8(vld1q_u8(internal::byte1HighTable), vshrq_n_u8(back1, 4)) };
+				const uint8x16_t firstLow{ vqtbl1q_u8(vld1q_u8(internal::byte1LowTable), vandq_u8(back1, nibbles)) };
+				const uint8x16_t secondHigh{ vqtbl1q_u8(vld1q_u8(internal::byte2HighTable), vshrq_n_u8(values, 4)) };
+				const uint8x16_t longLeads{ vorrq_u8(vqsubq_u8(back2, vdupq_n_u8(0xE0u - 0x80u)), vqsubq_u8(back3, vdupq_n_u8(0xF0u - 0x80u))) };
+				return veorq_u8(vandq_u8(longLeads, vdupq_n_u8(0x80)), vandq_u8(vandq_u8(firstHigh, firstLow), secondHigh));
+			}
+
+			JSONIFIER_INLINE static bool impl(internal::read_buffer_ptr source, internal::read_buffer_ptr close, internal::read_buffer_ptr docEnd) noexcept {
+				static constexpr uint8x16_t positions{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
+				internal::read_buffer_ptr current{ source };
+				uint8x16_t previous{ vdupq_n_u8(0) };
+				uint8x16_t errors{ vdupq_n_u8(0) };
+				while (static_cast<uint64_t>(close - current) >= width) {
+					const uint8x16_t values{ vld1q_u8(current) };
+					errors	 = vorrq_u8(errors, errorsOf(values, previous));
+					previous = values;
+					current += width;
+				}
+				internal::read_buffer_ptr tail{ static_cast<uint64_t>(docEnd - current) >= width ? current : close - (width - 1) };
+				const uint8x16_t shifted{ vaddq_u8(positions, vdupq_n_u8(static_cast<uint8_t>(current - tail))) };
+				const uint8x16_t beyond{ vcgtq_u8(positions, vdupq_n_u8(static_cast<uint8_t>(close - current))) };
+				errors = vorrq_u8(errors, errorsOf(vqtbl1q_u8(vld1q_u8(tail), vorrq_u8(shifted, beyond)), previous));
+				return vmaxvq_u8(errors) == 0;
+			}
+		};
+#endif
+
 		JSONIFIER_INLINE static bool validUtf8Within(internal::read_buffer_ptr source, internal::read_buffer_ptr close, [[maybe_unused]] internal::read_buffer_ptr docEnd) noexcept {
 #if JSONIFIER_AVX2 && !JSONIFIER_AVX512
 			return internal::cascade_exact_validation<internal::cascade_bounded_loader>::impl(source, close, docEnd);
+#elif JSONIFIER_PLATFORM_MAC && JSONIFIER_NEON
+			return quoted_utf8_validator::impl(source, close, docEnd);
 #else
 			return validUtf8(source, static_cast<uint64_t>(close - source));
 #endif
@@ -240,6 +305,38 @@ namespace jsonifier::generic {
 			}
 		}
 
+		struct streaming_block {
+#if JSONIFIER_PLATFORM_MAC && JSONIFIER_NEON
+			static constexpr uint64_t width{ 32 };
+			static constexpr uint64_t laneShift{ 1 };
+
+			JSONIFIER_INLINE static uint8x16_t stopsOf(const uint8x16_t values) noexcept {
+				return vorrq_u8(vorrq_u8(vceqq_u8(values, vdupq_n_u8('\\')), vceqq_u8(values, vdupq_n_u8('"'))), vcltq_u8(values, vdupq_n_u8(0x20)));
+			}
+
+			JSONIFIER_INLINE static string_stop_masks impl(internal::read_buffer_ptr source, internal::write_buffer_ptr output) noexcept {
+				static constexpr uint8x16_t pairBits{ 0x01, 0x04, 0x10, 0x40, 0x01, 0x04, 0x10, 0x40, 0x01, 0x04, 0x10, 0x40, 0x01, 0x04, 0x10, 0x40 };
+				const uint8x16_t low{ vld1q_u8(source) };
+				const uint8x16_t high{ vld1q_u8(source + 16) };
+				vst1q_u8(output, low);
+				vst1q_u8(output + 16, high);
+				const uint8x16_t stops{ vpaddq_u8(vandq_u8(stopsOf(low), pairBits), vandq_u8(stopsOf(high), pairBits)) };
+				const uint8x16_t nonAscii{ vpaddq_u8(vandq_u8(vcltzq_s8(vreinterpretq_s8_u8(low)), pairBits), vandq_u8(vcltzq_s8(vreinterpretq_s8_u8(high)), pairBits)) };
+				const uint64x2_t packed{ vreinterpretq_u64_u8(vpaddq_u8(nonAscii, stops)) };
+				return { vgetq_lane_u64(packed, 0), vgetq_lane_u64(packed, 1) };
+			}
+#else
+			static constexpr uint64_t width{ internal::simdBytesPerRegister };
+			static constexpr uint64_t laneShift{ stopMaskLaneShift };
+
+			JSONIFIER_INLINE static string_stop_masks impl(internal::read_buffer_ptr source, internal::write_buffer_ptr output) noexcept {
+				const internal::jsonifier_simd_int_t values{ internal::simd::gatherValuesU<internal::jsonifier_simd_int_t>(source) };
+				internal::simd::storeU(values, output);
+				return stringStopMasksOf(values);
+			}
+#endif
+		};
+
 		struct streaming_copy_context {
 			streaming_copy_context() = delete;
 
@@ -256,18 +353,16 @@ namespace jsonifier::generic {
 				internal::read_buffer_ptr current{ source };
 				internal::write_buffer_ptr output{ std::bit_cast<internal::write_buffer_ptr>(ptrNew) };
 				bool sawNonAscii{};
-				while (static_cast<uint64_t>(end - current) >= internal::simdBytesPerRegister) {
-					const internal::jsonifier_simd_int_t values{ internal::simd::gatherValuesU<internal::jsonifier_simd_int_t>(current) };
-					internal::simd::storeU(values, output);
-					const string_stop_masks masks{ stringStopMasksOf(values) };
+				while (static_cast<uint64_t>(end - current) >= streaming_block::width) {
+					const string_stop_masks masks{ streaming_block::impl(current, output) };
 					if (masks.stops == 0) {
 						sawNonAscii = sawNonAscii || masks.nonAscii != 0;
-						current += internal::simdBytesPerRegister;
-						output += internal::simdBytesPerRegister;
+						current += streaming_block::width;
+						output += streaming_block::width;
 						continue;
 					}
 					sawNonAscii = sawNonAscii || (masks.nonAscii & ((masks.stops & (0 - masks.stops)) - 1)) != 0;
-					const uint64_t offset{ internal::simd::countrZeroUnsafe(masks.stops) >> stopMaskLaneShift };
+					const uint64_t offset{ internal::simd::countrZeroUnsafe(masks.stops) >> streaming_block::laneShift };
 					current += offset;
 					output += offset;
 					if (*current == internal::uint_c_v<'"'>) {
@@ -306,13 +401,22 @@ namespace jsonifier::generic {
 			if constexpr (internal::resize_and_overwriteable_types<string_type>) {
 				return copyUnescapedFrom<hasColon>(stringIter, out);
 			} else if constexpr (internal::register_copyable_types<string_type>) {
-				static constexpr uint64_t width{ hasColon ? internal::cascadeMidBytes : internal::simdBytesPerRegister };
+				using probe = string_probe<hasColon>;
 				internal::read_buffer_ptr stringStart{ doc->root + *stringIter + 1 };
-				if (static_cast<uint64_t>(doc->end - stringStart) >= width && static_cast<uint64_t>(out.capacity()) >= width) [[likely]] {
-					if (const uint64_t stops = firstStopsOf(internal::simd::gatherValuesU<internal::simd_register_t<width>>(stringStart)); stops != 0) [[likely]] {
-						const uint64_t length{ internal::simd::countrZeroUnsafe(stops) >> stopMaskLaneShift };
+				if (static_cast<uint64_t>(doc->end - stringStart) >= probe::width && static_cast<uint64_t>(out.capacity()) >= probe::minCapacity) [[likely]] {
+					if (const uint64_t stops = probe::impl(stringStart); stops != 0) [[likely]] {
+						const uint64_t length{ internal::simd::countrZeroUnsafe(stops) >> probe::laneShift };
 						if (stringStart[length] == internal::uint_c_v<'"'> && (hasColon || closesDocument(stringIter, stringStart + length))) [[likely]] {
-							copyRegister<width>(out, stringStart, length);
+							if constexpr (probe::minCapacity < probe::width) {
+								if (static_cast<uint64_t>(out.capacity()) < probe::width) {
+									if (length > probe::minCapacity) {
+										return copyUnescapedOutline<hasColon>(doc, stringIter, out);
+									}
+									copyRegister<probe::minCapacity>(out, stringStart, length);
+									return parse_statuses::success;
+								}
+							}
+							copyRegister<probe::width>(out, stringStart, length);
 							return parse_statuses::success;
 						}
 					}
@@ -332,7 +436,7 @@ namespace jsonifier::generic {
 		JSONIFIER_INLINE parse_statuses copyUnescapedFrom(internal::read_structural_index_ptr stringIter, string_type& out) const {
 			internal::read_buffer_ptr stringStart{ doc->root + *stringIter + 1 };
 			if constexpr (internal::register_copyable_types<string_type> && !internal::resize_and_overwriteable_types<string_type>) {
-				const uint64_t room{ static_cast<uint64_t>(*(stringIter + 1) - *stringIter) + internal::simdBytesPerRegister };
+				const uint64_t room{ static_cast<uint64_t>(*(stringIter + 1) - *stringIter) + streaming_block::width };
 				if (static_cast<uint64_t>(out.capacity()) >= room) [[likely]] {
 					if (internal::read_buffer_ptr close = copyStreaming(out, stringStart, doc->end, room); close != nullptr) [[likely]] {
 						return hasColon || closesDocument(stringIter, close) ? parse_statuses::success : parse_statuses::unfinished_input;
@@ -483,7 +587,11 @@ namespace jsonifier::generic {
 		}
 
 		JSONIFIER_INLINE static uint64_t firstStopsOf(const internal::jsonifier_simd_int_t values) noexcept {
-#if JSONIFIER_AVX || JSONIFIER_AVX2 || JSONIFIER_AVX512
+#if JSONIFIER_AVX512 && JSONIFIER_COMPILER_GCC && defined(__AVX512VBMI__)
+			const internal::jsonifier_simd_int_t lowHalf{ _mm512_load_si512(internal::stringStopSignTable.data()) };
+			const internal::jsonifier_simd_int_t highHalf{ _mm512_load_si512(internal::stringStopSignTable.data() + internal::simdBytesPerRegister) };
+			return static_cast<uint64_t>(_mm512_movepi8_mask(_mm512_or_si512(values, _mm512_permutex2var_epi8(lowHalf, values, highHalf))));
+#elif JSONIFIER_AVX || JSONIFIER_AVX2 || JSONIFIER_AVX512
 			return stopsAndHighOf(values);
 #else
 			const string_stop_masks masks{ stringStopMasksOf(values) };
@@ -512,7 +620,7 @@ namespace jsonifier::generic {
 			return zeroCopyLengthOutline<allowNonAscii>(doc, stringStart);
 		}
 
-#if JSONIFIER_COMPILER_MSVC
+#if JSONIFIER_COMPILER_MSVC || (JSONIFIER_AVX512 && JSONIFIER_COMPILER_GCC)
 		template<bool allowNonAscii> JSONIFIER_NOINLINE static uint64_t zeroCopyLengthOutline(const document_state* doc, internal::read_buffer_ptr stringStart) noexcept {
 #else
 		template<bool allowNonAscii> JSONIFIER_INLINE static uint64_t zeroCopyLengthOutline(const document_state* doc, internal::read_buffer_ptr stringStart) noexcept {

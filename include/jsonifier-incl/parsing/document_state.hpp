@@ -127,10 +127,18 @@ namespace jsonifier::internal {
 			return static_cast<word_type>(val_loader<word_type>::impl(lhs + offset) ^ val_loader<word_type>::impl(rhs + offset));
 		}
 
+#if JSONIFIER_AVX512 && JSONIFIER_COMPILER_GCC
+		JSONIFIER_NOINLINE static bool sameLongKeyBytes(read_buffer_ptr lhs, const char* rhs, uint64_t length) noexcept {
+#else
+		JSONIFIER_INLINE static bool sameLongKeyBytes(read_buffer_ptr lhs, const char* rhs, uint64_t length) noexcept {
+#endif
+			return comparison::compare(lhs, rhs, length);
+		}
+
 		JSONIFIER_INLINE static bool sameKeyBytes(read_buffer_ptr lhs, const char* rhs, uint64_t length) noexcept {
 			if (length >= 8) {
 				if (length > 32) [[unlikely]] {
-					return comparison::compare(lhs, rhs, length);
+					return sameLongKeyBytes(lhs, rhs, length);
 				}
 				const uint64_t tail{ length - 8 };
 				uint64_t difference{ wordDifference<uint64_t>(lhs, rhs, 0) | wordDifference<uint64_t>(lhs, rhs, tail) };

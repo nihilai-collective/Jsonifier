@@ -404,7 +404,7 @@ namespace jsonifier::internal {
 				}
 			}
 
-			add_tape_values<make_integer_sequence<blockCount>>::impl(bitsArr, cntsArr, tape + tapeCount, stepBaseIndex);
+			add_tape_values<make_integer_sequence<blockCount>>::template impl<gateQuotes>(bitsArr, cntsArr, tape + tapeCount, stepBaseIndex);
 
 			tapeCount += cntsArr[0];
 			if constexpr (blockCount > 1) {
@@ -476,7 +476,7 @@ namespace jsonifier::internal {
 			array<uint64_t, 1> bitsArr;
 			array<uint64_t, 1> cntsArr;
 			processBlocksImpl<0, gateQuotes>(bitsArr, cntsArr, blockPtr, bsRegister, quoteRegister, opTable, spaceMask, args...);
-			add_tape_values<make_integer_sequence<1>>::impl(bitsArr, cntsArr, tape + tapeCount, blockBaseIndex);
+			add_tape_values<make_integer_sequence<1>>::template impl<gateQuotes>(bitsArr, cntsArr, tape + tapeCount, blockBaseIndex);
 			tapeCount += cntsArr[0];
 		}
 
@@ -627,7 +627,7 @@ namespace jsonifier::internal {
 			array<uint64_t, 1> bitsArr;
 			array<uint64_t, 1> cntsArr;
 			processBlocksImpl<0, gateQuotes>(rope, bitsArr, cntsArr, blockPtr, bsRegister, quoteRegister, opTable, spaceMask, args...);
-			add_tape_values<make_integer_sequence<1>>::impl(bitsArr, cntsArr, tapePtr, blockBaseIndex);
+			add_tape_values<make_integer_sequence<1>>::template impl<gateQuotes>(bitsArr, cntsArr, tapePtr, blockBaseIndex);
 			return cntsArr[0];
 		}
 
@@ -656,7 +656,7 @@ namespace jsonifier::internal {
 			}
 #endif
 
-			add_tape_values<make_integer_sequence<blockCount>>::impl(bitsArr, cntsArr, tapePtr, stepBaseIndex);
+			add_tape_values<make_integer_sequence<blockCount>>::template impl<gateQuotes>(bitsArr, cntsArr, tapePtr, stepBaseIndex);
 
 			uint64_t stepCount{ cntsArr[0] };
 			if constexpr (blockCount > 1) {

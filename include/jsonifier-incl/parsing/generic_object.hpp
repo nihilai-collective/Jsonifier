@@ -146,11 +146,10 @@ namespace jsonifier::generic {
 			value found{ error_code };
 			if (error_code == parse_statuses::success) [[likely]] {
 				settle();
+				internal::read_structural_index_ptr const scanStart{ doc->cursor };
 				found = scanFields<false>(key, doc->tapeEnd);
 				if (found.error_code == parse_statuses::no_such_field) [[unlikely]] {
-					const retry_result retried{ escapeAwareRetryOutline(doc, open, depth, key, escapeFree) };
-					escapeFree = retried.escapeFree;
-					found	   = retried.found;
+					found = escapeAwareRetryOutline(doc, open, depth, key, scanStart);
 				}
 			}
 			return found;
@@ -165,11 +164,6 @@ namespace jsonifier::generic {
 		}
 
 	  protected:
-		struct retry_result {
-			value found{};
-			bool escapeFree{};
-		};
-
 		JSONIFIER_INLINE void recordField(internal::read_structural_index_ptr keyIter) const noexcept {
 			document_state* const state = doc;
 			internal::read_buffer_ptr keyStart{ state->root + *keyIter + 1 };
@@ -329,18 +323,25 @@ namespace jsonifier::generic {
 				}
 			}
 			if (!escapeFree) {
-				bool sawEscape{};
-				for (uint32_t x{ 0 }; x < trailCount; ++x) {
-					internal::read_structural_index_ptr keyIter{ state->tape + trailEntry(x) };
-					if (state->keyHasEscape(keyIter)) {
-						sawEscape = true;
-						if (state->unescapedKeyMatches(keyIter, key)) {
-							return trailHit(keyIter, resumePoint, resumed);
-						}
+				return escapedTrailLookup(key, resumePoint, resumed);
+			}
+			state->cursor = resumePoint;
+			return value{ parse_statuses::no_such_field };
+		}
+
+		JSONIFIER_NOINLINE_LINUX_GCC value escapedTrailLookup(string_view key, internal::read_structural_index_ptr resumePoint, bool resumed) noexcept {
+			document_state* const state = doc;
+			bool sawEscape{};
+			for (uint32_t x{ 0 }; x < trailCount; ++x) {
+				internal::read_structural_index_ptr keyIter{ state->tape + trailEntry(x) };
+				if (state->keyHasEscape(keyIter)) {
+					sawEscape = true;
+					if (state->unescapedKeyMatches(keyIter, key)) {
+						return trailHit(keyIter, resumePoint, resumed);
 					}
 				}
-				escapeFree = !sawEscape;
 			}
+			escapeFree	  = !sawEscape;
 			state->cursor = resumePoint;
 			return value{ parse_statuses::no_such_field };
 		}
@@ -397,10 +398,18 @@ namespace jsonifier::generic {
 					}
 					return found;
 				}
+			}
+			found = hashedField(key, resumePoint);
+			return found;
+		}
+
+		JSONIFIER_NOINLINE_LINUX_GCC value hashedField(string_view key, internal::read_structural_index_ptr resumePoint) noexcept {
+			document_state* const state = doc;
+			value found{ parse_statuses::no_such_field };
+			if (!indexed) {
 				indexAllFields();
 				indexed = true;
 			}
-
 			const uint32_t object{ objectIndex() };
 			const uint64_t hash{ internal::field_index_map::hashKey(std::bit_cast<internal::read_buffer_ptr>(key.data()), key.size(), object) };
 			const uint32_t hit = state->fieldIndex->template find<minified, internal::key_matcher>(hash, object, state, key);
@@ -416,7 +425,7 @@ namespace jsonifier::generic {
 
 		JSONIFIER_INLINE value wrapAfterForwardMiss(string_view key, internal::read_structural_index_ptr resumePoint) noexcept {
 			if (!escapeFree) {
-				escapeFree = !keyBackslashWithin(doc->cursor);
+				noteKeyEscapes(doc->cursor);
 			}
 			value found{ extendTrail(key, resumePoint, true, resumePoint) };
 			if (trailOverflow) {
@@ -428,7 +437,7 @@ namespace jsonifier::generic {
 			return found;
 		}
 
-		JSONIFIER_INLINE value escapeAwareRetry(string_view key, internal::read_structural_index_ptr restorePoint) noexcept {
+		JSONIFIER_NOINLINE_LINUX_GCC value escapeAwareRetry(string_view key, internal::read_structural_index_ptr restorePoint) noexcept {
 			if (escapeFree) {
 				doc->cursor = restorePoint;
 				return value{ parse_statuses::no_such_field };
@@ -441,23 +450,30 @@ namespace jsonifier::generic {
 			return found;
 		}
 
-		JSONIFIER_COLD static retry_result escapeAwareRetryOutline(document_state* docNew, internal::read_structural_index_ptr openNew, uint64_t depthNew, string_view key,
-			bool escapeFreeNew) noexcept {
+		JSONIFIER_COLD static value escapeAwareRetryOutline(document_state* docNew, internal::read_structural_index_ptr openNew, uint64_t depthNew, string_view key,
+			internal::read_structural_index_ptr scanStart) noexcept {
 			generic_object object{ docNew, openNew, depthNew };
-			internal::read_structural_index_ptr const restorePoint{ docNew->cursor };
-			object.escapeFree = escapeFreeNew;
-			if (!escapeFreeNew && restorePoint < docNew->tapeEnd && docNew->template charAt<internal::uint_c_v<'}'>>(restorePoint)) {
-				object.escapeFree = !object.keyBackslashWithin(restorePoint);
+			internal::read_structural_index_ptr const closer{ docNew->cursor };
+			value found{ parse_statuses::no_such_field };
+			if (object.keyBackslashWithin(scanStart, closer)) {
+				docNew->cursor = scanStart;
+				found		   = object.template scanFields<true>(key, docNew->tapeEnd);
+				if (found.error_code == parse_statuses::no_such_field) {
+					docNew->cursor = closer;
+				}
 			}
-			const value found{ object.escapeAwareRetry(key, restorePoint) };
-			return retry_result{ found, object.escapeFree };
+			return found;
 		}
 
-		JSONIFIER_INLINE bool keyBackslashWithin(internal::read_structural_index_ptr closer) const noexcept {
+		JSONIFIER_NOINLINE_LINUX_GCC void noteKeyEscapes(internal::read_structural_index_ptr closer) noexcept {
+			escapeFree = !keyBackslashWithin(open, closer);
+		}
+
+		JSONIFIER_INLINE bool keyBackslashWithin(internal::read_structural_index_ptr first, internal::read_structural_index_ptr closer) const noexcept {
 			internal::read_buffer_ptr const root{ doc->root };
 			internal::read_buffer_ptr const spanEnd{ root + *closer };
-			internal::read_structural_index_ptr owner{ open };
-			internal::read_buffer_ptr searchFrom{ root + *open };
+			internal::read_structural_index_ptr owner{ first };
+			internal::read_buffer_ptr searchFrom{ root + *first };
 			while (searchFrom < spanEnd) {
 				internal::read_buffer_ptr const backslashAt{ internal::memchar<'\\', uint8_t>::impl(searchFrom, static_cast<uint64_t>(spanEnd - searchFrom)) };
 				if (backslashAt == nullptr) {
