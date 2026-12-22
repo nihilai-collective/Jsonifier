@@ -303,7 +303,9 @@ namespace jsonifier::generic {
 
 		template<bool hasColon, internal::buffer_like_types string_type>
 		JSONIFIER_INLINE parse_statuses copyUnescaped(internal::read_structural_index_ptr stringIter, string_type& out) const {
-			if constexpr (internal::register_copyable_types<string_type>) {
+			if constexpr (internal::resize_and_overwriteable_types<string_type>) {
+				return copyUnescapedFrom<hasColon>(stringIter, out);
+			} else if constexpr (internal::register_copyable_types<string_type>) {
 				static constexpr uint64_t width{ hasColon ? internal::cascadeMidBytes : internal::simdBytesPerRegister };
 				internal::read_buffer_ptr stringStart{ doc->root + *stringIter + 1 };
 				if (static_cast<uint64_t>(doc->end - stringStart) >= width && static_cast<uint64_t>(out.capacity()) >= width) [[likely]] {
@@ -329,7 +331,7 @@ namespace jsonifier::generic {
 		template<bool hasColon, internal::buffer_like_types string_type>
 		JSONIFIER_INLINE parse_statuses copyUnescapedFrom(internal::read_structural_index_ptr stringIter, string_type& out) const {
 			internal::read_buffer_ptr stringStart{ doc->root + *stringIter + 1 };
-			if constexpr (internal::register_copyable_types<string_type>) {
+			if constexpr (internal::register_copyable_types<string_type> && !internal::resize_and_overwriteable_types<string_type>) {
 				const uint64_t room{ static_cast<uint64_t>(*(stringIter + 1) - *stringIter) + internal::simdBytesPerRegister };
 				if (static_cast<uint64_t>(out.capacity()) >= room) [[likely]] {
 					if (internal::read_buffer_ptr close = copyStreaming(out, stringStart, doc->end, room); close != nullptr) [[likely]] {
@@ -510,7 +512,7 @@ namespace jsonifier::generic {
 			return zeroCopyLengthOutline<allowNonAscii>(doc, stringStart);
 		}
 
-		template<bool allowNonAscii> JSONIFIER_NOINLINE static uint64_t zeroCopyLengthOutline(const document_state* doc, internal::read_buffer_ptr stringStart) noexcept {
+		template<bool allowNonAscii> JSONIFIER_INLINE static uint64_t zeroCopyLengthOutline(const document_state* doc, internal::read_buffer_ptr stringStart) noexcept {
 			internal::read_buffer_ptr current{ stringStart };
 			bool sawNonAscii{};
 			if (static_cast<uint64_t>(doc->end - current) >= internal::simdBytesPerRegister) [[likely]] {

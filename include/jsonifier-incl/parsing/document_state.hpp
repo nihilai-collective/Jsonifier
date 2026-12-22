@@ -74,6 +74,12 @@ namespace jsonifier::internal {
 			uint64_t& currentDepth, uint64_t targetDepth) noexcept {
 			int64_t localDepth{ static_cast<int64_t>(currentDepth) };
 			const int64_t target{ static_cast<int64_t>(targetDepth) };
+#if JSONIFIER_PLATFORM_LINUX && JSONIFIER_COMPILER_GCC
+			while (localDepth > target && position < limit) {
+				localDepth += depthDeltaTable[base[*position]];
+				++position;
+			}
+#else
 			if (localDepth > target) {
 				if (localDepth == target + 1 && position < limit && base[*position] == uint_c_v<'}'>) {
 					currentDepth = targetDepth;
@@ -98,6 +104,7 @@ namespace jsonifier::internal {
 					}
 				}
 			}
+#endif
 			currentDepth = static_cast<uint64_t>(localDepth);
 			return position;
 		}
