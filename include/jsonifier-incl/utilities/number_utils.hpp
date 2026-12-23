@@ -40,7 +40,15 @@ namespace jsonifier {
 		return returnString;
 	}
 
-	template<uint64_t base = 10> double strToDouble(const string& stringNew) noexcept {
+	template<uint64_t base = 16> double strToDouble(const string& stringNew) noexcept {
+		double newValue{};
+		if (stringNew.size() > 0) [[likely]] {
+			newValue = std::strtod(stringNew.data(), nullptr);
+		}
+		return newValue;
+	}
+
+	template<> inline double strToDouble<10>(const string& stringNew) noexcept {
 		double newValue{};
 		if (stringNew.size() > 0) [[likely]] {
 			auto iter{ std::bit_cast<internal::read_buffer_ptr>(stringNew.data()) };
@@ -50,15 +58,15 @@ namespace jsonifier {
 		return newValue;
 	}
 
-	template<> inline double strToDouble<16>(const string& stringNew) noexcept {
-		double newValue{};
+	template<uint64_t base = 16> int64_t strToInt64(const string& stringNew) noexcept {
+		int64_t newValue{};
 		if (stringNew.size() > 0) [[likely]] {
-			newValue = std::strtod(stringNew.data(), nullptr);
+			newValue = std::strtoll(stringNew.data(), nullptr, base);
 		}
 		return newValue;
 	}
 
-	template<uint64_t base = 10> int64_t strToInt64(const string& stringNew) noexcept {
+	template<> inline int64_t strToInt64<10>(const string& stringNew) noexcept {
 		int64_t newValue{};
 		if (stringNew.size() > 0) [[likely]] {
 			auto iter{ std::bit_cast<internal::read_buffer_ptr>(stringNew.data()) };
@@ -68,15 +76,15 @@ namespace jsonifier {
 		return newValue;
 	}
 
-	template<> inline int64_t strToInt64<16>(const string& stringNew) noexcept {
-		int64_t newValue{};
+	template<uint64_t base = 16> uint64_t strToUint64(const string& stringNew) noexcept {
+		uint64_t newValue{};
 		if (stringNew.size() > 0) [[likely]] {
-			newValue = std::strtoll(stringNew.data(), nullptr, 16);
+			newValue = std::strtoull(stringNew.data(), nullptr, base);
 		}
 		return newValue;
 	}
 
-	template<uint64_t base = 10> uint64_t strToUint64(const string& stringNew) noexcept {
+	template<> inline uint64_t strToUint64<10>(const string& stringNew) noexcept {
 		uint64_t newValue{};
 		if (stringNew.size() > 0) [[likely]] {
 			auto iter{ std::bit_cast<internal::read_buffer_ptr>(stringNew.data()) };
@@ -86,11 +94,4 @@ namespace jsonifier {
 		return newValue;
 	}
 
-	template<> inline uint64_t strToUint64<16>(const string& stringNew) noexcept {
-		uint64_t newValue{};
-		if (stringNew.size() > 0) [[likely]] {
-			newValue = std::strtoull(stringNew.data(), nullptr, 16);
-		}
-		return newValue;
-	}
 }

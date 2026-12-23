@@ -262,7 +262,7 @@ namespace generic_parser_tests {
 		rt_ut::unit_test<"generic_string_copies_every_length", true>::assert_eq(true, [&] {
 			bool allMatch{ true };
 			for (uint64_t length = 0; length < 200; ++length) {
-				for (const auto& [insert, decoded]: std::initializer_list<std::pair<std::string, std::string>>{ { "", "" }, { "\xC3\xA9", "\xC3\xA9" }, { "\\n", "\n" },
+				for (const auto& [insert, decoded]: std::initializer_list<std::pair<const char*, const char*>>{ { "", "" }, { "\xC3\xA9", "\xC3\xA9" }, { "\\n", "\n" },
 						 { "\\/\\/", "//" }, { "\\u00e9", "\xC3\xA9" }, { "\\ud83d\\ude00", "\xF0\x9F\x98\x80" }, { "\xE3\x81\x82\\\"x\\\\", "\xE3\x81\x82\"x\\" } }) {
 					const std::string half(length / 2, 'q');
 					const std::string rest(length - length / 2, 'r');
@@ -443,10 +443,11 @@ namespace generic_parser_tests {
 		rt_ut::unit_test<"generic_unescaped_key_rejects_controls", true>::assert_eq(true, [&] {
 			const std::string input{ "{\"a\tb\":1}" };
 			std::string key{};
+			bool rejected{};
 			for (jsonifier::generic::generic_field<false> field: parser.iterate(input).getObject()) {
-				return field.unescapedKey(key) != parse_statuses::success;
+				rejected = field.unescapedKey(key) != parse_statuses::success;
 			}
-			return false;
+			return rejected;
 		});
 
 		rt_ut::unit_test<"generic_get_double_matches_strtod", true>::assert_eq(true, [&] {
