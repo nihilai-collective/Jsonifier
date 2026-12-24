@@ -2,7 +2,7 @@ vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO nihilai-collective/jsonifier
     REF "v${VERSION}"
-    SHA512 1a4c64a19fc4964ec7ac4111bbde055ea2ca56be0fe667ac86ff7ac5ca6de87eabd5d2878f67cec80921c94c8a6c61292c227082b6d7741b12b71020687246dc
+    SHA512 9a1f6d72e8daddeaa13b35784ac6a3dad760b94a5389226ae3b04b7a5782879368cff41dfbd7a65febc34729bf78b531377db194c74ef0e42dcc9a4c3ad575ea
     HEAD_REF main
 )
 
