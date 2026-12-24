@@ -24,23 +24,19 @@ Unlike `parseJson` and `serializeJson`, minifying doesn't involve your registere
 
 ## How It Works
 
-Minifying uses the same stage-1 structural scanner that powers [Partial Reading](partial_reading.md). Stage-1 scans the input once and builds a tape of offsets to every structural character (`{ } [ ] " , :`) and every value. Minifying then walks that tape, emitting each structural character directly and copying string and number values verbatim, with any whitespace between them stripped out.
-
-Booleans and nulls are normalized to canonical form (`true`, `false`, `null`) rather than copied byte-for-byte from the source. In practice this changes nothing because valid JSON already uses those exact literals, but if your input has any oddities the output will always be canonical.
+Minifying makes one pass over the input, a SIMD block at a time. For each block it works out which bytes are inside strings, marks the whitespace outside them, and compresses the remaining bytes straight into the output buffer. Everything that isn't whitespace is copied byte for byte.
 
 ## Error Handling
 
-Minifying reports errors through the same `parser.getErrors()` mechanism as parsing:
+Minifying reports errors through the same `parser.getError()` mechanism as parsing:
 
 ```cpp
 if (!parser.minifyJson(input, output)) {
-    for (auto& error : parser.getErrors()) {
-        std::cout << "Minify error: " << error << std::endl;
-    }
+    std::cout << "Minify error: " << parser.getError() << std::endl;
 }
 ```
 
-Minifier-specific error statuses live in a `minify_statuses` enum, covering cases like empty input, malformed strings, invalid numbers, unexpected structural characters, and unclosed objects or arrays. See [Error Handling](errors.md) for the full breakdown.
+Minifier-specific error statuses live in a `minify_statuses` enum. `minifyJson` reports empty input and unterminated strings. It does not check the rest of the grammar, so an unclosed object or array passes through; call `validateJson` first if you need that. See [Error Handling](errors.md) for the full breakdown.
 
 ## What Stays the Same
 
@@ -93,9 +89,7 @@ int32_t main() {
 
     std::string minified;
     if (!parser.minifyJson(pretty, minified)) {
-        for (auto& error : parser.getErrors()) {
-            std::cout << "Minify error: " << error << std::endl;
-        }
+        std::cout << "Minify error: " << parser.getError() << std::endl;
         return 1;
     }
 

@@ -28,23 +28,21 @@ UTF-8 validation is enabled by default in `validateJson`, so you don't need to o
 
 ## How It Works
 
-Validation uses the same stage-1 structural scanner that powers [Partial Reading](partial_reading.md), [Minifying](minifying.md), and [Prettifying](prettifying.md). Stage-1 scans the input once and builds the structural tape. Stage-2 then walks the tape recursively: for each structural position, it dispatches on the leading character (`{`, `[`, `"`, digit, `t`/`f`, `n`) and validates that value's grammar.
+Validation uses the same stage-1 structural scanner that powers [Partial Reading](partial_reading.md) and [Prettifying](prettifying.md). Stage-1 scans the input once and builds the structural tape. Stage-2 then walks the tape recursively: for each structural position, it dispatches on the leading character (`{`, `[`, `"`, digit, `t`/`f`, `n`) and validates that value's grammar.
 
 Because validation only walks structure and character classes without extracting values into typed destinations, it's faster than a full `parseJson` for the same input.
 
 ## Error Reporting
 
-When validation fails, details land in `parser.getErrors()`, the same mechanism as parsing:
+When validation fails, details land in `parser.getError()`, the same mechanism as parsing:
 
 ```cpp
 if (!parser.validateJson(json)) {
-    for (auto& error : parser.getErrors()) {
-        std::cout << error << std::endl;
-    }
+    std::cout << parser.getError() << std::endl;
 }
 ```
 
-Validation errors use the `validate_statuses` enum. See [Error Handling](errors.md) for the full breakdown of status codes and error record fields.
+Validation errors have the `parsing` class and a `parse_statuses` value, and point at the byte that broke the grammar. Malformed UTF-8 is reported as `invalid_string_characters`. See [Error Handling](errors.md) for the status codes and error fields.
 
 ## When to Use `validateJson` vs. `parseJson`
 
@@ -78,9 +76,7 @@ int32_t main() {
 
     if (!parser.validateJson(bad)) {
         std::cout << "bad failed validation:" << std::endl;
-        for (auto& error : parser.getErrors()) {
-            std::cout << error << std::endl;
-        }
+        std::cout << parser.getError() << std::endl;
     }
 
     return 0;
@@ -90,7 +86,7 @@ int32_t main() {
 ## What's Next
 
 - **[UTF-8 Validation](utf8_validation.md)**: details on the UTF-8 validator that `validateJson` uses under the hood
-- **[Error Handling](errors.md)**: full breakdown of `validate_statuses` and the `error` type
+- **[Error Handling](errors.md)**: full breakdown of the status codes and the `error` type
 - **[Serializing & Parsing](usage_serializing_parsing.md)**: when you need typed values, not just a valid/invalid answer
 
 ---

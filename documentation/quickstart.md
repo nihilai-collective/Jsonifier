@@ -84,7 +84,7 @@ parser.parseJson(data, json);
 
 That's it. `parseJson` takes the destination object first, then the source JSON. The nested structs, the map, the optional handling `null`, the renamed key: all handled automatically because the schema was registered.
 
-If parsing fails, `parser.getErrors()` returns a list of errors with source location tracking. See [Error Handling](errors.md) for the details.
+If parsing fails, `parser.getError()` returns the error, with source location tracking. See [Error Handling](errors.md) for the details.
 
 ## Serialize
 
@@ -142,10 +142,9 @@ int32_t main() {
 
     std::string json = R"({"events":{"42":{"id":42,"name":"Concert","logo":null,"topicIds":[1,2,3]}},"schema-version":"1.0"})";
     catalog data;
-    parser.parseJson(data, json);
-
-    for (auto& error : parser.getErrors()) {
-        std::cout << "Parse error: " << error << std::endl;
+    if (!parser.parseJson(data, json)) {
+        std::cout << "Parse error: " << parser.getError() << std::endl;
+        return 1;
     }
 
     std::string output;

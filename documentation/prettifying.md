@@ -68,17 +68,15 @@ Empty objects (`{}`) and empty arrays (`[]`) are kept on a single line rather th
 
 ## Error Handling
 
-Prettifying reports errors through `parser.getErrors()`:
+Prettifying reports errors through `parser.getError()`:
 
 ```cpp
 if (!parser.prettifyJson(input, output)) {
-    for (auto& error : parser.getErrors()) {
-        std::cout << "Prettify error: " << error << std::endl;
-    }
+    std::cout << "Prettify error: " << parser.getError() << std::endl;
 }
 ```
 
-Prettifier-specific error statuses live in a `prettify_statuses` enum, covering cases like empty input, excessive nesting, unexpected structural characters, and unclosed objects or arrays. See [Error Handling](errors.md) for the full breakdown.
+Prettifier-specific error statuses live in a `prettify_statuses` enum, covering cases like empty input, imbalanced braces, unexpected structural characters, and unclosed objects or arrays. See [Error Handling](errors.md) for the full breakdown.
 
 ## What Stays the Same
 
@@ -116,9 +114,7 @@ int32_t main() {
 
     std::string pretty;
     if (!parser.prettifyJson<jsonifier::prettify_options{ .indentSize = 2 }>(minified, pretty)) {
-        for (auto& error : parser.getErrors()) {
-            std::cout << "Prettify error: " << error << std::endl;
-        }
+        std::cout << "Prettify error: " << parser.getError() << std::endl;
         return 1;
     }
 

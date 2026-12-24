@@ -10,6 +10,57 @@
 
 namespace core_tests {
 
+	struct validate_error_case {
+		std::string_view json{};
+		uint64_t position{};
+		jsonifier::internal::parse_statuses status{};
+	};
+
+	inline constexpr validate_error_case validateErrorCases[]{
+		{ "{\"a\" 1}", 5, jsonifier::internal::parse_statuses::missing_colon },
+		{ "{\"a\":1 \"b\":2}", 7, jsonifier::internal::parse_statuses::missing_comma },
+		{ "[1 2]", 3, jsonifier::internal::parse_statuses::missing_comma },
+		{ "{\"a\":1,}", 7, jsonifier::internal::parse_statuses::missing_key_start },
+		{ "{a:1}", 1, jsonifier::internal::parse_statuses::missing_key_start },
+		{ "[1,]", 3, jsonifier::internal::parse_statuses::unexpected_token },
+		{ "[1", 2, jsonifier::internal::parse_statuses::missing_array_end },
+		{ "{\"a\":1", 6, jsonifier::internal::parse_statuses::missing_object_end },
+		{ "{\"a\":", 5, jsonifier::internal::parse_statuses::unexpected_end_of_input },
+		{ "[01]", 2, jsonifier::internal::parse_statuses::invalid_number_value },
+		{ "[1.]", 3, jsonifier::internal::parse_statuses::invalid_number_value },
+		{ "[tru]", 1, jsonifier::internal::parse_statuses::invalid_bool_value },
+		{ "[nul]", 1, jsonifier::internal::parse_statuses::invalid_null_value },
+		{ "[\"\x01\"]", 2, jsonifier::internal::parse_statuses::invalid_string_characters },
+		{ "[\"\\q\"]", 2, jsonifier::internal::parse_statuses::invalid_string_characters },
+		{ "[\"\x80\"]", 2, jsonifier::internal::parse_statuses::invalid_string_characters },
+		{ "[\"\xC3\xA9\xC3\"]", 4, jsonifier::internal::parse_statuses::invalid_string_characters },
+		{ "1 2", 2, jsonifier::internal::parse_statuses::unfinished_input },
+	};
+
+	inline bool validateRecordsError(const validate_error_case& testCase) {
+		jsonifier::jsonifier_core<> parser{};
+		const std::string json{ testCase.json };
+		if (parser.validateJson(json) || !parser.hasError()) {
+			std::cout << "validateJson recorded no error for: " << json << std::endl;
+			return false;
+		}
+		const auto& error = parser.getError();
+		if (error.operator jsonifier::internal::parse_statuses() != testCase.status || static_cast<uint64_t>(error.errorPos - error.rootIter) != testCase.position) {
+			std::cout << "validateJson recorded the wrong error for: " << json << "\n" << error << std::endl;
+			return false;
+		}
+		return parser.validateJson(std::string{ "[1]" }) && !parser.hasError();
+	}
+
+	template<typename value_type> inline bool rootParseClearsError(const std::string& json) {
+		jsonifier::jsonifier_core<> parser{};
+		value_type value{};
+		if (parser.validateJson(std::string{ "[1" }) || !parser.hasError()) {
+			return false;
+		}
+		return parser.parseJson(value, json) && !parser.hasError();
+	}
+
 	inline void runTests() {
 		{
 			jsonifier::jsonifier_core<> parserA{};
@@ -98,6 +149,19 @@ namespace core_tests {
 				return parserB.hasError() && parserB.parseJson(dataB, testInput) && dataB.test_string == "rebound" && dataB.test_int == 3;
 			});
 		}
+
+		rt_ut::unit_test<"core, validate-records-errors", true>::assert_eq(true, [&]() {
+			bool passed{ true };
+			for (const auto& testCase: validateErrorCases) {
+				passed = validateRecordsError(testCase) && passed;
+			}
+			return passed;
+		});
+
+		rt_ut::unit_test<"core, root-parse-clears-errors", true>::assert_eq(true, [&]() {
+			return rootParseClearsError<bool>("true") && rootParseClearsError<int64_t>("42") && rootParseClearsError<double>("1.5") &&
+				rootParseClearsError<std::string>("\"a\"");
+		});
 
 		std::cout << "Core copy/move validation tests complete." << std::endl;
 	}

@@ -51,7 +51,7 @@ namespace jsonifier::internal {
 				return false;
 			}
 			if (!validateUtf8(rootIter, static_cast<uint64_t>(endIter - rootIter))) [[unlikely]] {
-				return false;
+				return context.template reject<parse_statuses::invalid_string_characters>(findInvalidUtf8(rootIter, endIter));
 			}
 			write_structural_index_ptr iterNew{ impl(iter, 0, context) };
 			if (!iterNew) {
@@ -68,10 +68,29 @@ namespace jsonifier::internal {
 		validator& operator=(const validator& other) = delete;
 		validator(const validator& other)			 = delete;
 
+		template<parse_statuses status, typename context_type>
+		JSONIFIER_COLD static unrestrict_t<write_structural_index_ptr> fail(read_buffer_ptr errorPos, context_type& context) noexcept {
+			static_cast<void>(context.template reject<status>(errorPos));
+			return nullptr;
+		}
+
+		JSONIFIER_COLD static unrestrict_t<read_buffer_ptr> findInvalidUtf8(read_buffer_ptr rootIter, read_buffer_ptr endIter) noexcept {
+			unrestrict_t<read_buffer_ptr> iter{ rootIter };
+			while (iter < endIter) {
+				const uint64_t leadingOnes{ static_cast<uint64_t>(std::countl_one(static_cast<uint8_t>(*iter))) };
+				const uint64_t length{ std::min(std::max(leadingOnes, static_cast<uint64_t>(1)), static_cast<uint64_t>(endIter - iter)) };
+				if (leadingOnes != 0 && !validateUtf8(iter, length)) {
+					return iter;
+				}
+				iter += length;
+			}
+			return endIter;
+		}
+
 		template<typename context_type>
 		inline static unrestrict_t<write_structural_index_ptr> impl(write_structural_index_ptr iter, uint64_t depth, context_type& context) noexcept {
 			if (!cursor::notAtEnd(iter, context)) {
-				return nullptr;
+				return fail<parse_statuses::unexpected_end_of_input>(context.stringEnd, context);
 			}
 			const auto c{ *cursor::valuePtr(iter, context) };
 			if (c == uint_c_v<'{'>) {
@@ -87,7 +106,7 @@ namespace jsonifier::internal {
 			} else if (c == uint_c_v<'n'>) {
 				return validateNull(iter, context);
 			} else {
-				return nullptr;
+				return fail<parse_statuses::unexpected_token>(cursor::valuePtr(iter, context), context);
 			}
 		}
 
@@ -110,7 +129,7 @@ namespace jsonifier::internal {
 					return nullptr;
 				}
 				if (!cursor::template checkChar<':'>(iter, context)) [[unlikely]] {
-					return nullptr;
+					return fail<parse_statuses::missing_colon>(scalarBound(iter, context), context);
 				}
 				++iter;
 				iter = validator<derived_type_new>::impl(iter, depth + 1, context);
@@ -121,11 +140,13 @@ namespace jsonifier::internal {
 					++iter;
 				} else if (cursor::template checkChar<'}'>(iter, context)) {
 					return ++iter;
+				} else if (cursor::notAtEnd(iter, context)) {
+					return fail<parse_statuses::missing_comma>(scalarBound(iter, context), context);
 				} else {
-					return nullptr;
+					return fail<parse_statuses::missing_object_end>(context.stringEnd, context);
 				}
 			}
-			return nullptr;
+			return fail<parse_statuses::missing_object_end>(context.stringEnd, context);
 		}
 
 		template<typename context_type>
@@ -146,17 +167,19 @@ namespace jsonifier::internal {
 					++iter;
 				} else if (cursor::template checkChar<']'>(iter, context)) {
 					return ++iter;
+				} else if (cursor::notAtEnd(iter, context)) {
+					return fail<parse_statuses::missing_comma>(scalarBound(iter, context), context);
 				} else {
-					return nullptr;
+					return fail<parse_statuses::missing_array_end>(context.stringEnd, context);
 				}
 			}
-			return nullptr;
+			return fail<parse_statuses::missing_array_end>(context.stringEnd, context);
 		}
 
 		template<typename context_type>
 		JSONIFIER_INLINE static unrestrict_t<write_structural_index_ptr> validateString(write_structural_index_ptr iter, context_type& context) noexcept {
 			if (!cursor::template checkChar<'"'>(iter, context)) [[unlikely]] {
-				return nullptr;
+				return fail<parse_statuses::missing_key_start>(scalarBound(iter, context), context);
 			}
 			const auto contentPtr{ cursor::valuePtr(iter, context) + 1 };
 			++iter;
@@ -184,14 +207,14 @@ namespace jsonifier::internal {
 					++ptr;
 				}
 				if (ptr >= bound) [[unlikely]] {
-					return nullptr;
+					return fail<parse_statuses::unexpected_end_of_input>(contentPtr - 1, context);
 				}
 			}
 			if (*ptr == uint_c_v<'"'>) [[likely]] {
-				return onlyWhitespace(ptr + 1, bound) ? iter : nullptr;
+				return onlyWhitespace(ptr + 1, bound) ? iter : fail<parse_statuses::unexpected_token>(ptr + 1, context);
 			}
 			if (*ptr < 0x20) [[unlikely]] {
-				return nullptr;
+				return fail<parse_statuses::invalid_string_characters>(ptr, context);
 			}
 
 			auto& scratch{ context.getStringBuffer() };
@@ -201,9 +224,9 @@ namespace jsonifier::internal {
 			}
 			const auto result{ string_cascade::open(contentPtr, bound, scratch.data()) };
 			if (result.outLength == std::numeric_limits<uint64_t>::max()) [[unlikely]] {
-				return nullptr;
+				return fail<parse_statuses::invalid_string_characters>(ptr, context);
 			}
-			return onlyWhitespace(contentPtr + result.rawLength + 1, bound) ? iter : nullptr;
+			return onlyWhitespace(contentPtr + result.rawLength + 1, bound) ? iter : fail<parse_statuses::unexpected_token>(contentPtr + result.rawLength + 1, context);
 		}
 
 		template<typename context_type>
@@ -215,43 +238,44 @@ namespace jsonifier::internal {
 			consumeChar(uint_c_v<'-'>, newPtr, bound);
 			if (consumeChar(uint_c_v<'0'>, newPtr, bound)) {
 				if (newPtr < bound && isDigit(static_cast<uint8_t>(*newPtr))) [[unlikely]] {
-					return nullptr;
+					return fail<parse_statuses::invalid_number_value>(newPtr, context);
 				}
 			} else if (!consumeDigits(newPtr, bound, readEnd)) [[unlikely]] {
-				return nullptr;
+				return fail<parse_statuses::invalid_number_value>(newPtr, context);
 			}
 			if (consumeChar(uint_c_v<'.'>, newPtr, bound) && !consumeDigits(newPtr, bound, readEnd)) [[unlikely]] {
-				return nullptr;
+				return fail<parse_statuses::invalid_number_value>(newPtr, context);
 			}
 			if (consumeChar(uint_c_v<'e'>, newPtr, bound) || consumeChar(uint_c_v<'E'>, newPtr, bound)) {
 				if (!consumeChar(uint_c_v<'-'>, newPtr, bound)) {
 					consumeChar(uint_c_v<'+'>, newPtr, bound);
 				}
 				if (!consumeDigits(newPtr, bound, readEnd)) [[unlikely]] {
-					return nullptr;
+					return fail<parse_statuses::invalid_number_value>(newPtr, context);
 				}
 			}
-			return onlyWhitespace(newPtr, bound) ? iter : nullptr;
+			return onlyWhitespace(newPtr, bound) ? iter : fail<parse_statuses::invalid_number_value>(newPtr, context);
 		}
 
 		template<typename context_type>
 		JSONIFIER_INLINE static unrestrict_t<write_structural_index_ptr> validateBool(write_structural_index_ptr iter, context_type& context) noexcept {
 			const auto newPtr{ cursor::valuePtr(iter, context) };
 			if (!internal::validateBool(newPtr, context.stringEnd)) [[unlikely]] {
-				return nullptr;
+				return fail<parse_statuses::invalid_bool_value>(newPtr, context);
 			}
 			++iter;
-			return onlyWhitespace(newPtr + (*newPtr == uint_c_v<'t'> ? 4 : 5), scalarBound(iter, context)) ? iter : nullptr;
+			const auto literalEnd{ newPtr + (*newPtr == uint_c_v<'t'> ? 4 : 5) };
+			return onlyWhitespace(literalEnd, scalarBound(iter, context)) ? iter : fail<parse_statuses::invalid_bool_value>(literalEnd, context);
 		}
 
 		template<typename context_type>
 		JSONIFIER_INLINE static unrestrict_t<write_structural_index_ptr> validateNull(write_structural_index_ptr iter, context_type& context) noexcept {
 			const auto newPtr{ cursor::valuePtr(iter, context) };
 			if (!internal::validateNull(newPtr, context.stringEnd)) [[unlikely]] {
-				return nullptr;
+				return fail<parse_statuses::invalid_null_value>(newPtr, context);
 			}
 			++iter;
-			return onlyWhitespace(newPtr + 4, scalarBound(iter, context)) ? iter : nullptr;
+			return onlyWhitespace(newPtr + 4, scalarBound(iter, context)) ? iter : fail<parse_statuses::invalid_null_value>(newPtr + 4, context);
 		}
 
 		JSONIFIER_INLINE static bool consumeDigits(read_buffer_ptr& newerPtr, read_buffer_ptr bound, read_buffer_ptr readEnd) noexcept {

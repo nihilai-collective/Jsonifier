@@ -1,24 +1,24 @@
 # Error Handling
 
-Every Jsonifier operation reports failures through a unified error mechanism: the operation returns `false`, and detailed error records are pushed onto `parser.getErrors()`. This page covers everything the error type exposes and every status code you might encounter.
+Every Jsonifier operation reports failures through a unified error mechanism: the operation returns `false`, and the details are available from `parser.getError()`. This page covers everything the error type exposes and every status code you might encounter.
 
 ## The Basic Pattern
 
-Every parser method that can fail returns `bool`. Errors accumulate on the parser's error list, which you inspect after the fact:
+Every parser method that can fail returns `bool`. When one returns `false`, inspect the error:
 
 ```cpp
 if (!parser.parseJson(data, json)) {
-    for (auto& error : parser.getErrors()) {
-        std::cout << error << std::endl;
-    }
+    std::cout << parser.getError() << std::endl;
 }
 ```
 
-`parser.getErrors()` returns `std::vector<error>&`, a reference to the internal list. The list is cleared at the start of each parse, minify, prettify, and validate call, so inspect it before invoking the parser again.
+`parser.getError()` returns a reference to the parser's most recent `error`, and `parser.hasError()` tells you whether one is recorded. The parser keeps one error, not a list, so inspect it before calling the parser again.
+
+The error is cleared at the start of each parse, minify, prettify, and validate call, so `hasError()` is `false` after a successful one.
 
 ## What an `error` Contains
 
-Each `error` record carries enough information to diagnose exactly what went wrong and where. Streaming an `error` to `std::ostream` produces something like:
+An `error` carries enough information to diagnose exactly what went wrong and where. Streaming an `error` to `std::ostream` produces something like:
 
 ```
 Error of Class: parsing, of Type: missing_comma, at global index: 47, on line: 3, at local index: 12
@@ -28,7 +28,7 @@ In file: /path/to/jsonifier-incl/parsing/parse_impl.hpp, at line/column: 218:24
 
 Breaking that down:
 
-- **`Error of Class:`**: which operation produced the error (`parsing`, `minifying`, `prettifying`, `validating`)
+- **`Error of Class:`**: which operation produced the error (`parsing`, `minifying`, `prettifying`)
 - **`of Type:`**: the specific status enum value (`missing_comma`, `invalid_string_characters`, etc.) as a human-readable string
 - **`global index`**: the byte offset in your input where the error was detected
 - **`line`**: the line number within your input (1-indexed, counted by newlines)
@@ -41,10 +41,10 @@ Breaking that down:
 If you want to route errors into your own logging or telemetry system rather than printing them, the `error` type exposes a templated conversion operator and public fields:
 
 ```cpp
-for (auto& err : parser.getErrors()) {
+if (!parser.parseJson(data, json)) {
+    const auto& err = parser.getError();
     uint64_t raw_code = err;
     parse_statuses parse_code = err;
-    bool is_error = err;
 
     if (parse_code == parse_statuses::missing_comma) {
         // handle this specific case
@@ -52,28 +52,28 @@ for (auto& err : parser.getErrors()) {
 }
 ```
 
-- **`template<typename T> operator T()`**: `static_cast`s the raw status code to whatever you convert to: `uint64_t` for the integer, `parse_statuses` (or another status enum) for switching, `bool` for "is non-success"
-- **`operator==`**: compares two errors by class, type, global index, line, and local index
-- **Public fields**: `errorClass`, `errorType`, `errorIndex`, `line`, `localIndex`, `sourceLocation`, `reportString`, and the `rootIter` / `errorPos` / `endIter` pointers into the input the error was raised against (only valid while that input is alive)
+- **`template<typename T> operator T()`**: `static_cast`s the raw status code to whatever you convert to: `uint64_t` for the integer, `parse_statuses` (or another status enum) for switching
+- **`hasError()`**: whether an error is recorded
+- **`operator==`**: compares two errors by class, type, and their three input pointers
+- **Public fields**: `status_class`, `errorType`, `fileName`, `fileLine`, `fileColumn`, and the `rootIter` / `errorPos` / `endIter` pointers into the input the error was raised against (only valid while that input is alive). The byte offset of the error is `errorPos - rootIter`
 
-For the full formatted string, call `err.reportError()`; it returns a `std::string_view` of the same text that streaming to `std::ostream` produces.
+For the full formatted string, call `err.reportError()`. It builds the same text that streaming to `std::ostream` produces and returns it as a `jsonifier::string`, so call it while the input is still alive.
 
-## The Four Status Classes
+## The Status Classes
 
-Every error belongs to one of four status classes (`status_classes`), corresponding to the operation that produced it:
+Every error has a status class (`status_classes`). Three are in use:
 
 | Class | Operation | Status Enum |
 |-------|-----------|-------------|
-| `parsing` | `parseJson` | `parse_statuses` |
+| `parsing` | `parseJson`, `validateJson` | `parse_statuses` |
 | `minifying` | `minifyJson` | `minify_statuses` |
 | `prettifying` | `prettifyJson` | `prettify_statuses` |
-| `validating` | `validateJson` | `validate_statuses` |
 
-Each class has its own status enum; all of them live in `namespace jsonifier::internal`. The status names below are what you'll see in the `Error of Type:` field.
+Each class has its own status enum; all of them live in `namespace jsonifier::internal`. The status names below are what you'll see in the `of Type:` field. A `validating` class and a `validate_statuses` enum also exist, but nothing reports them today.
 
 ### Parse Statuses
 
-Produced by `parseJson`:
+Produced by `parseJson` and `validateJson`. The [generic parser](generic_parsing.md) returns the same enum from its accessors:
 
 | Status | Meaning |
 |--------|---------|
@@ -95,24 +95,11 @@ Produced by `parseJson`:
 | `unexpected_end_of_input` | Ran off the end of the buffer while inside a value |
 | `exceeded_max_depth` | JSON nesting exceeded the `maxDepth` parse option (default 1024) |
 | `unexpected_token` | Token at this position doesn't fit any type the parser expected |
-| `illegal_control_character` | Raw control character (U+0000–U+001F) inside a string without escaping |
-
-### Validate Statuses
-
-Produced by `validateJson`:
-
-| Status | Meaning |
-|--------|---------|
-| `success` | No error |
-| `missing_object_start` / `missing_object_end` / `missing_array_start` / `missing_array_end` | Structural characters missing where expected |
-| `invalid_string_characters` | String violates RFC8259 string rules |
-| `missing_colon` / `missing_comma` | Delimiter missing |
-| `invalid_number_value` / `invalid_null_value` / `invalid_bool_value` | Malformed literal |
-| `invalid_escape_characters` | Escape sequence isn't valid (bad `\u` sequence, unknown escape letter, etc.) |
-| `missing_comma_or_closing_brace` | Inside an object or array, expected either `,` or the closing bracket |
-| `no_input` | Input was empty |
-
-See [Validating](validating.md) for details on when to reach for `validateJson` vs. relying on `parseJson`'s built-in validation.
+| `incorrect_type` | Generic parser: the value is not the requested type |
+| `no_such_field` | Generic parser: the object has no such key |
+| `index_out_of_bounds` | Generic parser: array index past the end |
+| `invalid_json_pointer` | Generic parser: malformed JSON Pointer |
+| `capacity` | Generic parser: the input is larger than the parser can index |
 
 ### Minify Statuses
 
@@ -122,11 +109,7 @@ Produced by `minifyJson`:
 |--------|---------|
 | `success` | No error |
 | `no_input` | Input was empty |
-| `invalid_string_length` | String bounds don't match structural indices; usually indicates malformed input |
-| `invalid_number_value` | Number token doesn't parse |
-| `incorrect_structural_index` | Structural scanner produced an unexpected token; usually indicates malformed input |
-| `unclosed_object` | Input ended with an object still open |
-| `unclosed_array` | Input ended with an array still open |
+| `invalid_string_length` | A string was never closed |
 
 ### Prettify Statuses
 
@@ -136,20 +119,14 @@ Produced by `prettifyJson`:
 |--------|---------|
 | `success` | No error |
 | `no_input` | Input was empty |
-| `exceeded_max_depth` | JSON nesting exceeded the internal depth stack |
+| `imbalanced_braces` | More closing brackets than opening ones |
 | `incorrect_structural_index` | Structural scanner produced an unexpected token |
 | `unclosed_object` | Input ended with an object still open |
 | `unclosed_array` | Input ended with an array still open |
 
 ### Serialization
 
-`serializeJson` has no status enum and never pushes errors: it consumes a valid C++ object and produces valid JSON, returning `bool`.
-
-## Multiple Errors Per Call
-
-The parser can accumulate multiple errors from a single call. When one error is detected, the parser aborts the current value and unwinds, but partial state left behind can trigger follow-on errors as the unwind progresses. In practice the first error in the list is usually the actionable one; later errors are consequences.
-
-For diagnostic output, printing all errors gives the most context. For programmatic branching, checking just the first is usually enough.
+`serializeJson` has no status enum and never records an error: it consumes a valid C++ object and produces valid JSON, returning `bool`.
 
 ## Error Handling in Production
 
@@ -157,25 +134,22 @@ A reasonable pattern for production code:
 
 ```cpp
 if (!parser.parseJson(data, json)) {
-    auto& errors = parser.getErrors();
-    if (!errors.empty()) {
-        const auto& first = errors.front();
-        parse_statuses status = first;
+    const auto& err = parser.getError();
+    parse_statuses status = err;
 
-        switch (status) {
-            case parse_statuses::no_input:
-                return handle_empty_input();
-            case parse_statuses::exceeded_max_depth:
-                return handle_adversarial_input();
-            default:
-                log_parse_error(first.reportError());
-                return handle_malformed_input();
-        }
+    switch (status) {
+        case parse_statuses::no_input:
+            return handle_empty_input();
+        case parse_statuses::exceeded_max_depth:
+            return handle_adversarial_input();
+        default:
+            log_parse_error(err.reportError());
+            return handle_malformed_input();
     }
 }
 ```
 
-The first error's status is enough for high-level branching. The full `reportError()` string is what you want in logs.
+The status is enough for high-level branching. The full `reportError()` string is what you want in logs.
 
 ## What's Next
 
