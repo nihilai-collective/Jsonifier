@@ -37,12 +37,12 @@ Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to re
 | Suite | ISA | Builds | Wins | Ties | Losses | Win rate | Geomean vs fastest rival |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | Schema-aware | AVX2 / NEON | 5 | **1008** | 13 | 24 | **96.5%** | **1.74x** |
-| Schema-aware | AVX-512 | 3 | **611** | 8 | 8 | **97.4%** | **1.84x** |
+| Schema-aware | AVX-512 | 3 | **654** | 5 | 4 | **98.6%** | **1.75x** |
 | Generic (schemaless) | AVX2 / NEON | 5 | **1756** | 10 | 34 | **97.6%** | **1.37x** |
-| Generic (schemaless) | AVX-512 | 3 | **1026** | 8 | 46 | **95.0%** | **1.42x** |
-| Stage-1 (structural indexing) | AVX2 / NEON | 5 | **121** | 0 | 4 | **96.8%** | **1.27x** |
-| Stage-1 (structural indexing) | AVX-512 | 3 | **75** | 0 | 0 | **100.0%** | **1.33x** |
-| **Total** | | | **4597** | **39** | **116** | **96.7%** | |
+| Generic (schemaless) | AVX-512 | 3 | **1240** | 15 | 17 | **97.5%** | **1.41x** |
+| Stage-1 (structural indexing) | AVX2 / NEON | 5 | **133** | 6 | 6 | **91.7%** | **1.26x** |
+| Stage-1 (structural indexing) | AVX-512 | 3 | **87** | 0 | 0 | **100.0%** | **1.37x** |
+| **Total** | | | **4878** | **49** | **85** | **97.3%** | |
 
 ### Schema-aware
 
@@ -53,9 +53,9 @@ Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to re
 | macOS GCC 16.2.0 | 2.17x | 2.75x | 182-12-15 | 87.1% |
 | macOS Clang 23.1.6 | 2.03x | 2.06x | 204-1-4 | 97.6% |
 | Windows MSVC 19.52.37029.0 | 1.88x | 1.83x | 204-0-5 | 97.6% |
-| Linux GCC 16.2.0 (AVX-512) | 2.08x | 2.61x | 201-5-3 | 96.2% |
-| Linux Clang 24.0.0 (AVX-512) | 2.03x | 1.98x | 209-0-0 | 100.0% |
-| Windows MSVC 19.52.37029.0 (AVX-512) | 2.12x | 2.04x | 201-3-5 | 96.2% |
+| Linux GCC 16.2.0 (AVX-512) | 2.09x | 2.50x | 220-1-0 | 99.5% |
+| Linux Clang 24.0.0 (AVX-512) | 2.11x | 1.45x | 221-0-0 | 100.0% |
+| Windows MSVC 19.52.37032.0 (AVX-512) | 1.92x | 1.57x | 213-4-4 | 96.4% |
 
 ### Generic (schemaless)
 
@@ -66,22 +66,22 @@ Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to re
 | macOS GCC 16.2.0 | 1.41x | 350-5-5 | 97.2% |
 | macOS Clang 23.1.6 | 1.43x | 342-5-13 | 95.0% |
 | Windows MSVC 19.52.37029.0 | 1.36x | 358-0-2 | 99.4% |
-| Linux GCC 16.0.1 (AVX-512) | 1.31x | 336-4-20 | 93.3% |
-| Linux Clang 24.0.0 (AVX-512) | 1.41x | 344-2-14 | 95.6% |
-| Windows MSVC 19.52.37029.0 (AVX-512) | 1.55x | 346-2-12 | 96.1% |
+| Linux GCC 16.0.1 (AVX-512) | 1.31x | 411-6-7 | 96.9% |
+| Linux Clang 24.0.0 (AVX-512) | 1.37x | 411-5-8 | 96.9% |
+| Windows MSVC 19.52.37032.0 (AVX-512) | 1.56x | 418-4-2 | 98.6% |
 
 ### Stage-1 (structural indexing)
 
 | Build | vs simdjson stage 1 | W-T-L | Win rate |
 | :--- | :---: | :---: | :---: |
-| Linux GCC 16.2.1 | 1.21x | 25-0-0 | 100.0% |
-| Linux Clang 24.0.0 | 1.21x | 25-0-0 | 100.0% |
-| macOS GCC 16.2.0 | 1.29x | 24-0-1 | 96.0% |
-| macOS Clang 23.1.6 | 1.27x | 22-0-3 | 88.0% |
-| Windows MSVC 19.52.37029.0 | 1.36x | 25-0-0 | 100.0% |
-| Linux GCC 16.0.1 (AVX-512) | 1.37x | 25-0-0 | 100.0% |
-| Linux Clang 24.0.0 (AVX-512) | 1.27x | 25-0-0 | 100.0% |
-| Windows MSVC 19.52.37029.0 (AVX-512) | 1.35x | 25-0-0 | 100.0% |
+| Linux GCC 16.2.1 | 1.26x | 29-0-0 | 100.0% |
+| Linux Clang 24.0.0 | 1.19x | 29-0-0 | 100.0% |
+| macOS GCC 16.2.0 | 1.35x | 27-2-0 | 93.1% |
+| macOS Clang 23.1.7 | 1.19x | 19-4-6 | 65.5% |
+| Windows MSVC 19.52.37029.0 | 1.31x | 29-0-0 | 100.0% |
+| Linux GCC 16.0.1 (AVX-512) | 1.44x | 29-0-0 | 100.0% |
+| Linux Clang 24.0.0 (AVX-512) | 1.32x | 29-0-0 | 100.0% |
+| Windows MSVC 19.52.37032.0 (AVX-512) | 1.34x | 29-0-0 | 100.0% |
 
 <sub>Geometric mean of per-test throughput ratios: Jsonifier's best variant against each competitor's best variant ("fastest rival" takes the fastest non-Jsonifier library per test). W-T-L is Jsonifier's head-to-head record, decided by Welch's t-test. Glaze has no schemaless or stage-1 entry.</sub>
 <!-- dashboard:end -->
