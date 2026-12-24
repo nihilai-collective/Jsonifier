@@ -13,9 +13,7 @@ namespace jsonifier::internal {
 	// Sampled from Dr. Lemire's library, simdjson: https://github.com/simdjson/simdjson
 	consteval array<int8_t, 256> genDepthDeltaTable() noexcept {
 		array<int8_t, 256> returnValues{};
-		for (auto& entry: returnValues) {
-			entry = 0;
-		}
+		returnValues.fill(0);
 		returnValues[uint_c_v<'{'>] = 1;
 		returnValues[uint_c_v<'['>] = 1;
 		returnValues[uint_c_v<'}'>] = -1;
@@ -30,20 +28,26 @@ namespace jsonifier::internal {
 	using array_type_table = array<json_types, 256>;
 
 	consteval array_type_table genTypeTable() noexcept {
+		using enum json_types;
 		array_type_table returnValues{};
-		for (auto& entry: returnValues) {
-			entry = json_types::unset;
-		}
-		returnValues[uint_c_v<'{'>] = json_types::object;
-		returnValues[uint_c_v<'['>] = json_types::array;
-		returnValues[uint_c_v<'"'>] = json_types::string;
-		returnValues[uint_c_v<'t'>] = json_types::boolean;
-		returnValues[uint_c_v<'f'>] = json_types::boolean;
-		returnValues[uint_c_v<'n'>] = json_types::null;
-		returnValues[uint_c_v<'-'>] = json_types::number;
-		for (uint64_t x{ uint_c_v<'0'> }; x <= uint_c_v<'9'>; ++x) {
-			returnValues[x] = json_types::number;
-		}
+		returnValues.fill(unset);
+		returnValues[uint_c_v<'{'>] = object;
+		returnValues[uint_c_v<'['>] = array;
+		returnValues[uint_c_v<'"'>] = string;
+		returnValues[uint_c_v<'t'>] = boolean;
+		returnValues[uint_c_v<'f'>] = boolean;
+		returnValues[uint_c_v<'n'>] = null;
+		returnValues[uint_c_v<'-'>] = number;
+		returnValues[uint_c_v<'0'>] = number;
+		returnValues[uint_c_v<'1'>] = number;
+		returnValues[uint_c_v<'2'>] = number;
+		returnValues[uint_c_v<'3'>] = number;
+		returnValues[uint_c_v<'4'>] = number;
+		returnValues[uint_c_v<'5'>] = number;
+		returnValues[uint_c_v<'6'>] = number;
+		returnValues[uint_c_v<'7'>] = number;
+		returnValues[uint_c_v<'8'>] = number;
+		returnValues[uint_c_v<'9'>] = number;
 		return returnValues;
 	}
 
@@ -109,6 +113,8 @@ namespace jsonifier::internal {
 		return returnValues;
 	}
 
-	alignas(64) inline constexpr auto stringStopSignTable{ genStringStopSignTable() };
+	alignas(64) inline constexpr auto stringStopSignTableRaw{ genStringStopSignTable() };
+
+	inline constexpr const uint8_t* __restrict stringStopSignTable{ stringStopSignTableRaw.data() };
 
 }

@@ -21,6 +21,12 @@ namespace jsonifier::internal {
 			read_structural_index_ptr limit{ tapeEnd };
 			read_structural_index_ptr position{ cursor };
 			uint64_t currentDepth{ depth };
+			if (currentDepth == containerDepth + 1 && limit - position > 2 && isCloser(base[position[0]]) && base[position[1]] == uint_c_v<','>) {
+				next   = position + 2;
+				cursor = position + 2;
+				depth  = containerDepth;
+				return generic::parse_statuses::success;
+			}
 			if (currentDepth == containerDepth) {
 				if (position <= childValue) {
 					position = skipValue(base, childValue, limit);

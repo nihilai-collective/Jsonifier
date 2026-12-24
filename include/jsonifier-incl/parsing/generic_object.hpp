@@ -72,14 +72,16 @@ namespace jsonifier::generic {
 #else
 		static constexpr uint32_t indexThreshold{ 8 };
 #endif
+		static constexpr bool scansFieldsInline{ JSONIFIER_COMPILER_GCC && (JSONIFIER_AVX512 || !minified) };
+		static constexpr uint16_t commaQuote{ 0x222C };
 		static constexpr uint32_t wrapThreshold{ 2 };
-		static constexpr uint32_t trailCapacity{ 16 };
+		static constexpr uint32_t trailCapacity{ internal::field_trail::capacity };
 		static constexpr int64_t ownerStride{ 8 };
 
 		JSONIFIER_INLINE generic_object() noexcept = default;
 
 		JSONIFIER_INLINE generic_object(document_state* docNew, internal::read_structural_index_ptr openNew, uint64_t depthNew) noexcept
-			: open{ openNew }, doc{ docNew }, depth{ depthNew } {
+			: open{ openNew }, doc{ docNew }, depth{ static_cast<uint32_t>(depthNew) } {
 		}
 
 		JSONIFIER_INLINE generic_object(parse_statuses errorCodeNew) noexcept : error_code{ errorCodeNew } {
@@ -143,16 +145,25 @@ namespace jsonifier::generic {
 		}
 
 		JSONIFIER_INLINE value findField(string_view key) noexcept {
-			value found{ error_code };
-			if (error_code == parse_statuses::success) [[likely]] {
-				settle();
+			if (error_code != parse_statuses::success) [[unlikely]] {
+				return value{ error_code };
+			}
+			settle();
+			if constexpr (scansFieldsInline) {
 				internal::read_structural_index_ptr const scanStart{ doc->cursor };
-				found = scanFields<false>(key, doc->tapeEnd);
+				value found{ scanFields<false>(key, doc->tapeEnd) };
 				if (found.error_code == parse_statuses::no_such_field) [[unlikely]] {
 					found = escapeAwareRetryOutline(doc, open, depth, key, scanStart);
 				}
+				return found;
 			}
-			return found;
+			internal::read_structural_index_ptr position{ expectedPosition<true>(key) };
+			parse_statuses status{ parse_statuses::success };
+			if (position == nullptr) [[unlikely]] {
+				status	 = laterField(doc, open, depth, key);
+				position = doc->cursor;
+			}
+			return value{ doc, position, depth, status };
 		}
 
 		JSONIFIER_INLINE parse_statuses error() const noexcept {
@@ -178,24 +189,95 @@ namespace jsonifier::generic {
 				static_cast<uint32_t>(keyIter - state->tape));
 		}
 
-		JSONIFIER_INLINE value expectedField(string_view key) const noexcept {
+		JSONIFIER_NOINLINE static parse_statuses laterField(document_state* docNew, internal::read_structural_index_ptr openNew, uint64_t depthNew, string_view key) noexcept {
+			JSONIFIER_INDETERMINATE generic_object object{ docNew, openNew, depthNew };
+			internal::read_structural_index_ptr const scanStart{ docNew->cursor };
+			if constexpr (minified && std::endian::native == std::endian::little) {
+				if (object.skimFields(key)) [[likely]] {
+					return parse_statuses::success;
+				}
+			}
+			value found{ object.template scanFields<false>(key, docNew->tapeEnd) };
+			if (found.error_code == parse_statuses::no_such_field) [[unlikely]] {
+				found = escapeAwareRetryOutline(docNew, openNew, depthNew, key, scanStart);
+			}
+			return found.error_code;
+		}
+
+		JSONIFIER_INLINE bool skimFields(string_view key) const noexcept {
+			document_state* const state = doc;
+			internal::read_buffer_ptr const root{ state->root };
+			internal::read_structural_index_ptr const tapeEnd{ state->tapeEnd };
+			internal::unrestrict_t<internal::read_structural_index_ptr> separator{ state->cursor };
+			if (separator == open + 1) {
+				if (tapeEnd - separator <= 3 || !state->template charAt<internal::uint_c_v<'"'>>(separator) || !state->template charAt<internal::uint_c_v<':'>>(separator + 1) || state->template keyMatches<minified>(separator, key)) [[unlikely]] {
+					return false;
+				}
+				separator = state->skipValue(separator + 2);
+			}
+			JSONIFIER_ALIGNED_LOOP while (tapeEnd - separator > 4) {
+				internal::read_buffer_ptr const separatorText{ root + separator[0] };
+				const uint16_t colonText{ internal::val_loader<uint16_t>::impl(root + separator[2]) };
+				if (internal::val_loader<uint16_t>::impl(separatorText) != commaQuote || static_cast<uint8_t>(colonText) != internal::uint_c_v<':'>) [[unlikely]] {
+					break;
+				}
+				if (separator[2] - separator[0] == key.size() + 3 && document_state::sameKeyBytes(separatorText + 2, key.data(), key.size())) [[unlikely]] {
+					state->cursor = separator + 3;
+					return true;
+				}
+				if (document_state::isOpener(static_cast<uint8_t>(colonText >> 8))) [[unlikely]] {
+					separator = state->skipValue(separator + 3);
+				} else {
+					separator += 4;
+				}
+			}
+			state->cursor = separator;
+			return false;
+		}
+
+		template<bool ordered> JSONIFIER_INLINE internal::unrestrict_t<internal::read_structural_index_ptr> expectedPosition(string_view key) const noexcept {
 			document_state* const state = doc;
 			internal::read_structural_index_ptr candidate{ state->cursor };
-			if (candidate < state->tapeEnd && state->template charAt<internal::uint_c_v<','>>(candidate)) {
-				++candidate;
+			if (state->tapeEnd - candidate <= 2) [[unlikely]] {
+				return nullptr;
 			}
-			if (candidate + 1 < state->tapeEnd && state->template charAt<internal::uint_c_v<'"'>>(candidate) && state->template charAt<internal::uint_c_v<':'>>(candidate + 1) &&
-				state->template keyMatches<minified>(candidate, key)) [[likely]] {
-				state->cursor = candidate + 2;
-				return value{ state, candidate + 2, depth };
+			internal::read_buffer_ptr const separator{ state->root + *candidate };
+			if constexpr (minified && std::endian::native == std::endian::little) {
+				if (internal::val_loader<uint16_t>::impl(separator) == commaQuote) [[likely]] {
+					if (static_cast<uint64_t>(candidate[2] - *candidate) == key.size() + 3 && separator[key.size() + 3] == internal::uint_c_v<':'> &&
+						document_state::sameKeyBytes(separator + 2, key.data(), key.size())) [[likely]] {
+						state->cursor = candidate + 3;
+						return candidate + 3;
+					}
+					return nullptr;
+				}
 			}
-			return value{ parse_statuses::no_such_field };
+			const bool afterComma{ *separator == internal::uint_c_v<','> };
+			if constexpr (ordered) {
+				if (!afterComma && candidate != open + 1) [[unlikely]] {
+					return nullptr;
+				}
+			}
+			internal::read_structural_index_ptr const keyIter{ candidate + afterComma };
+			if (state->template charAt<internal::uint_c_v<'"'>>(keyIter) && state->template charAt<internal::uint_c_v<':'>>(keyIter + 1) &&
+				state->template keyMatches<minified>(keyIter, key)) [[likely]] {
+				state->cursor = keyIter + 2;
+				return keyIter + 2;
+			}
+			return nullptr;
+		}
+
+		JSONIFIER_INLINE value expectedField(string_view key) const noexcept {
+			internal::read_structural_index_ptr const position{ expectedPosition<false>(key) };
+			return value{ doc, position, depth, position == nullptr ? parse_statuses::no_such_field : parse_statuses::success };
 		}
 
 		JSONIFIER_INLINE value extendTrail(string_view key, internal::read_structural_index_ptr resumePoint, bool resumed, internal::read_structural_index_ptr stop) noexcept {
 			document_state* const state = doc;
 			internal::read_structural_index_ptr tapeEnd{ state->tapeEnd };
-			internal::read_structural_index_ptr cursor{ trailCount == 0 ? open + 1 : state->skipValue(state->tape + trailEntry(trailCount - 1) + 2) };
+			internal::field_trail& trail{ state->fieldIndex->trail(depth) };
+			trail.claim(objectIndex());
+			internal::read_structural_index_ptr cursor{ trailCount == 0 ? open + 1 : state->skipValue(state->tape + trailEntry(trailCount - 1u) + 2) };
 			while (cursor < stop) {
 				const uint8_t current{ state->charAt(cursor) };
 				if (current == internal::uint_c_v<'}'>) {
@@ -211,8 +293,7 @@ namespace jsonifier::generic {
 						trailOverflow = true;
 						return value{ parse_statuses::no_such_field };
 					}
-					const uint32_t keyOffset{ static_cast<uint32_t>(cursor - state->tape) };
-					internal::pow2_memcpy::impl<sizeof(uint32_t)>(trailBytes + trailCount * sizeof(uint32_t), &keyOffset);
+					trail[trailCount] = static_cast<uint32_t>(cursor - state->tape);
 					++trailCount;
 					if (state->template keyMatches<minified>(cursor, key)) {
 						return trailHit(cursor, resumePoint, resumed);
@@ -352,6 +433,7 @@ namespace jsonifier::generic {
 			value found{ parse_statuses::no_such_field };
 			if (!indexed) {
 				if (!indexEarned) {
+					reclaimTrail();
 					const bool resumed{ resumePoint != open + 1 };
 					if (!trailOverflow) {
 						if (trailCount == 0 && !trailComplete && !(resumed && state->reverseMode())) {
@@ -452,7 +534,7 @@ namespace jsonifier::generic {
 
 		JSONIFIER_COLD static value escapeAwareRetryOutline(document_state* docNew, internal::read_structural_index_ptr openNew, uint64_t depthNew, string_view key,
 			internal::read_structural_index_ptr scanStart) noexcept {
-			generic_object object{ docNew, openNew, depthNew };
+			JSONIFIER_INDETERMINATE generic_object object{ docNew, openNew, depthNew };
 			internal::read_structural_index_ptr const closer{ docNew->cursor };
 			value found{ parse_statuses::no_such_field };
 			if (object.keyBackslashWithin(scanStart, closer)) {
@@ -497,7 +579,8 @@ namespace jsonifier::generic {
 		JSONIFIER_INLINE value scanBeforeResume(string_view key, internal::read_structural_index_ptr resumePoint) noexcept {
 			doc->cursor = open + 1;
 			value found{ scanFields<false>(key, resumePoint) };
-			indexEarned = ++wrapCount >= wrapThreshold && skippedKeys >= indexThreshold;
+			wrapCount += wrapCount < wrapThreshold;
+			indexEarned = wrapCount >= wrapThreshold && skippedKeys >= indexThreshold;
 			if (found.error_code == parse_statuses::success) {
 				doc->noteBackwardHit();
 			}
@@ -505,7 +588,14 @@ namespace jsonifier::generic {
 		}
 
 		JSONIFIER_INLINE uint32_t trailEntry(uint32_t index) const noexcept {
-			return internal::val_loader<uint32_t>::impl(trailBytes + index * sizeof(uint32_t));
+			return doc->fieldIndex->trail(depth)[index];
+		}
+
+		JSONIFIER_INLINE void reclaimTrail() noexcept {
+			if (trailCount != 0 && !doc->fieldIndex->trail(depth).ownedBy(objectIndex())) [[unlikely]] {
+				trailCount	  = 0;
+				trailComplete = false;
+			}
 		}
 
 		JSONIFIER_INLINE uint32_t objectIndex() const noexcept {
@@ -530,12 +620,11 @@ namespace jsonifier::generic {
 
 		internal::read_structural_index_ptr open{};
 		document_state* doc{};
-		uint64_t depth{};
 		uint32_t skippedKeys{};
-		uint32_t trailCount{};
-		uint32_t wrapCount{};
-		uint8_t trailBytes[trailCapacity * sizeof(uint32_t)];
+		uint32_t depth{};
 		parse_statuses error_code{ parse_statuses::success };
+		uint8_t trailCount{};
+		uint8_t wrapCount{};
 		bool trailComplete{};
 		bool trailOverflow{};
 		bool indexEarned{};

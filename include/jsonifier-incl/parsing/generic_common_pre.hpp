@@ -89,12 +89,14 @@ namespace jsonifier::internal {
 				buffer	   = internal::move(other.buffer);
 				scratchPtr = std::exchange(other.scratchPtr, nullptr);
 				slots	   = std::exchange(other.slots, nullptr);
+				slotsEnd   = std::exchange(other.slotsEnd, uint64_t{});
 			}
 			return *this;
 		}
 
 		JSONIFIER_INLINE string_arena(string_arena&& other) noexcept
-			: buffer{ internal::move(other.buffer) }, scratchPtr{ std::exchange(other.scratchPtr, nullptr) }, slots{ std::exchange(other.slots, nullptr) } {
+			: buffer{ internal::move(other.buffer) }, scratchPtr{ std::exchange(other.scratchPtr, nullptr) }, slots{ std::exchange(other.slots, nullptr) },
+			  slotsEnd{ std::exchange(other.slotsEnd, uint64_t{}) } {
 		}
 
 		string_arena& operator=(const string_arena&) = delete;
@@ -104,10 +106,19 @@ namespace jsonifier::internal {
 			buffer.reserve(documentLength * 2 + 128);
 			slots	   = buffer.data();
 			scratchPtr = buffer.data() + documentLength + 64;
+			slotsEnd   = 0;
 		}
 
 		JSONIFIER_INLINE char* slot(uint64_t offset) const noexcept {
 			return slots + offset;
+		}
+
+		JSONIFIER_INLINE bool canWriteSlot(uint64_t offset) const noexcept {
+			return offset >= slotsEnd;
+		}
+
+		JSONIFIER_INLINE void noteSlot(uint64_t offset, uint64_t length) noexcept {
+			slotsEnd = std::max(slotsEnd, offset + length);
 		}
 
 		JSONIFIER_INLINE char* scratch() const noexcept {
@@ -118,6 +129,7 @@ namespace jsonifier::internal {
 		alloc_buffer<char> buffer{};
 		char* scratchPtr{};
 		char* slots{};
+		uint64_t slotsEnd{};
 	};
 
 	struct utf8_span_step {

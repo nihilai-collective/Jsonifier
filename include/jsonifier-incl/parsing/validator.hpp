@@ -9,6 +9,7 @@
 #include <jsonifier-incl/utilities/utility.hpp>
 #include <jsonifier-incl/utilities/string_utils.hpp>
 #include <jsonifier-incl/utilities/json_iterator.hpp>
+#include <jsonifier-incl/parsing/validation_scanner.hpp>
 
 namespace jsonifier::internal {
 
@@ -38,6 +39,10 @@ namespace jsonifier::internal {
 		template<string_types string_type> inline bool validateJson(string_type&& in) noexcept {
 			auto rootIter{ getBeginIter(in) };
 			auto endIter{ getEndIter(in) };
+			if (validation_scanner::impl(rootIter, static_cast<uint64_t>(endIter - rootIter))) [[likely]] {
+				derivedRef.lastError.clear();
+				return true;
+			}
 			derivedRef.section.template reset<optionsVal.minified>(rootIter, static_cast<uint64_t>(endIter - rootIter));
 			parse_context<optionsVal, unrestrict_t<write_structural_index_ptr>, remove_reference_t<decltype(derivedRef.stringBuffer)>> context{ &derivedRef.stringBuffer,
 				&derivedRef.lastError, rootIter, endIter, derivedRef.section.end() };

@@ -237,7 +237,7 @@ namespace jsonifier::internal {
 			static constexpr uint64_t newSize{ digit_size_v<value_type> };
 #if JSONIFIER_COMPILER_MSVC
 			if (buffer.capacity() < newSize) {
-				alignas(64) uint8_t scratch[newSize];
+				JSONIFIER_INDETERMINATE alignas(64) uint8_t scratch[newSize];
 				const uint64_t length{ static_cast<uint64_t>(serialize<options>::impl(object, scratch, 0) - scratch) };
 				if constexpr (resize_and_overwriteable_types<remove_cvref_t<buffer_type>>) {
 					const uint64_t requestSize{ length > buffer.capacity() ? newSize : length };
