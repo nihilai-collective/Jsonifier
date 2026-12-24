@@ -34,6 +34,27 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		}
 	};
 
+	class field_trail {
+	  public:
+		static constexpr uint32_t capacity{ 16 };
+
+		JSONIFIER_INLINE bool ownedBy(uint32_t objectIndex) const noexcept {
+			return owner == objectIndex;
+		}
+
+		JSONIFIER_INLINE void claim(uint32_t objectIndex) noexcept {
+			owner = objectIndex;
+		}
+
+		JSONIFIER_INLINE uint32_t& operator[](uint32_t index) noexcept {
+			return offsets[index];
+		}
+
+	  protected:
+		uint32_t owner{ std::numeric_limits<uint32_t>::max() };
+		uint32_t offsets[capacity]{};
+	};
+
 	class field_index_map {
 	  public:
 		static constexpr uint32_t npos{ std::numeric_limits<uint32_t>::max() };
@@ -58,6 +79,10 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		field_index_map& operator=(const field_index_map&) = delete;
 		field_index_map(const field_index_map&)			   = delete;
+
+		JSONIFIER_INLINE field_trail& trail(uint64_t depth) noexcept {
+			return trails[depth % trailSlots];
+		}
 
 		JSONIFIER_INLINE static uint64_t hashKey(read_buffer_ptr keyData, uint64_t keyLength, uint32_t objectIndex) noexcept {
 			uint64_t low{};
@@ -129,6 +154,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		static constexpr uint64_t groupWidth{ 16 };
 		static constexpr uint64_t initialSlots{ 128 };
+		static constexpr uint64_t trailSlots{ 8 };
 		static constexpr int8_t emptyControl{ static_cast<int8_t>(-128) };
 		static constexpr uint64_t hashSeed{ 14695981039346656037ull };
 		static constexpr uint64_t mixMultiplier{ 0x9DDFEA08EB382D69ull };
@@ -237,6 +263,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		alloc_buffer<int8_t> controls{};
 		alloc_buffer<entry> entries{};
+		field_trail trails[trailSlots]{};
 		uint64_t groupMask{};
 		uint64_t count{};
 		uint32_t slotCount{};

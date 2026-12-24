@@ -140,6 +140,12 @@
 	#define JSONIFIER_BMI 0
 #endif
 
+#if defined(__BMI2__) || (JSONIFIER_COMPILER_MSVC && defined(__AVX2__))
+	#define JSONIFIER_BMI2 1
+#else
+	#define JSONIFIER_BMI2 0
+#endif
+
 #if defined(__PCLMUL__) || defined(__ARM_FEATURE_AES) || defined(__ARM_FEATURE_CRYPTO) || (JSONIFIER_COMPILER_MSVC && (defined(__AVX2__) || JSONIFIER_ARCH_ARM64)) || \
 	JSONIFIER_HAS_CLMUL
 	#define JSONIFIER_CLMUL 1
@@ -238,11 +244,41 @@
 	#endif
 #endif
 
+#if !defined(JSONIFIER_INDETERMINATE)
+	#if defined(__has_cpp_attribute)
+		#if __has_cpp_attribute(indeterminate)
+			#define JSONIFIER_INDETERMINATE [[indeterminate]]
+		#endif
+	#endif
+	#if !defined(JSONIFIER_INDETERMINATE)
+		#define JSONIFIER_INDETERMINATE
+	#endif
+#endif
+
+#if !defined(JSONIFIER_ALIGNED_LOOP)
+	#if JSONIFIER_COMPILER_CLANG && defined(__has_cpp_attribute)
+		#if __has_cpp_attribute(clang::code_align)
+			#define JSONIFIER_ALIGNED_LOOP [[clang::code_align(64)]]
+		#endif
+	#endif
+	#if !defined(JSONIFIER_ALIGNED_LOOP)
+		#define JSONIFIER_ALIGNED_LOOP
+	#endif
+#endif
+
 #if !defined(JSONIFIER_COLD)
 	#if JSONIFIER_COMPILER_MSVC
 		#define JSONIFIER_COLD __declspec(noinline) inline
 	#else
 		#define JSONIFIER_COLD inline __attribute__((cold, noinline))
+	#endif
+#endif
+
+#if !defined(JSONIFIER_NOINLINE_LINUX_GCC)
+	#if JSONIFIER_PLATFORM_LINUX && JSONIFIER_COMPILER_GCC
+		#define JSONIFIER_NOINLINE_LINUX_GCC JSONIFIER_NOINLINE
+	#else
+		#define JSONIFIER_NOINLINE_LINUX_GCC JSONIFIER_INLINE
 	#endif
 #endif
 

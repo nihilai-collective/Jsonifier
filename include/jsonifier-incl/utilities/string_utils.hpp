@@ -437,6 +437,26 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			return escapeLane<bitsPerByte>(string1Start, string1Start + length, string2, escapeMask);
 		}
 
+		template<typename basic_iterator> JSONIFIER_INLINE static bool loadInlineWords(basic_iterator stringStart, const uint64_t length, uint64_t (&words)[2]) noexcept {
+			using simd_list_local = type_list_element_t<2, simd::avx_integer_list>;
+			using integer_type	  = typename simd_list_local::integer_type;
+			using simd_type		  = typename simd_list_local::type::type;
+			static constexpr uint64_t bitsPerByte{ sizeof(integer_type) * 8 / 16 };
+			if ((std::bit_cast<uint64_t>(&*stringStart) & (pageSize - 1)) > pageSize - 16) [[unlikely]] {
+				return false;
+			}
+			const simd_type simdValue{ loadPageSafe16<simd_type>(&*stringStart) };
+			const simd_type simdValues01{ simd::setValues<simd_type, '"'>() };
+			const simd_type simdValues02{ simd::setValues<simd_type, '\\'>() };
+			const simd_type simdValues03{ simd::setValues<simd_type, 0x20>() };
+			const integer_type lengthMask{ static_cast<integer_type>((uint64_t{ 1 } << (bitsPerByte * length)) - 1) };
+			if (static_cast<integer_type>(escapeBits<integer_type>(simdValue, simdValues01, simdValues02, simdValues03) & lengthMask) != 0) [[unlikely]] {
+				return false;
+			}
+			pow2_memcpy::impl<16>(words, &simdValue);
+			return true;
+		}
+
 		template<uint64_t index, typename basic_iterator01, typename basic_iterator02>
 		JSONIFIER_INLINE static bool copyIfClean(basic_iterator01 string1Start, basic_iterator02 string2, const uint64_t length) noexcept {
 			using simd_list_local = type_list_element_t<index, simd::avx_integer_list>;
@@ -514,6 +534,22 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		template<typename basic_iterator> JSONIFIER_INLINE static uint64_t escapedSize(basic_iterator stringStart, uint64_t length) noexcept {
 			uint64_t requiredSize{};
 			const auto stringEnd{ stringStart + length };
+			if (length >= simdBytesPerRegister) {
+				const jsonifier_simd_int_t quotes{ simd::setValues<jsonifier_simd_int_t, '"'>() };
+				const jsonifier_simd_int_t slashes{ simd::setValues<jsonifier_simd_int_t, '\\'>() };
+				const jsonifier_simd_int_t controls{ simd::setValues<jsonifier_simd_int_t, 0x20>() };
+				while (stringEnd - stringStart >= static_cast<int64_t>(simdBytesPerRegister)) {
+					const jsonifier_simd_int_t block{ simd::gatherValuesU<jsonifier_simd_int_t>(stringStart) };
+					if (!escapeBits<uint64_t>(block, quotes, slashes, controls)) [[likely]] {
+						requiredSize += simdBytesPerRegister;
+					} else {
+						for (uint64_t index{}; index < simdBytesPerRegister; ++index) {
+							requiredSize += escapedByteSize(static_cast<uint8_t>(stringStart[index]));
+						}
+					}
+					stringStart += simdBytesPerRegister;
+				}
+			}
 			while (stringEnd - stringStart >= 8) {
 				uint64_t word{ val_loader<uint64_t>::impl(stringStart) };
 				if (!flagMask(word)) {

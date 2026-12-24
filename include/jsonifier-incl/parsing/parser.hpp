@@ -69,6 +69,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		template<parse_options options = parse_options{}, bool_types value_type, typename buffer_type> JSONIFIER_INLINE bool parseJson(value_type&& object, const buffer_type& in) {
 			static constexpr uint32_t trueVal{ 0b01100101'01110101'01110010'01110100 };
 			static constexpr uint32_t falseVal{ 0b01110011'01101100'01100001'01100110 };
+			derivedRef.lastError.clear();
 			auto* __restrict rootIter = getBeginIter(in);
 			auto* __restrict endIter  = getEndIter(in);
 			if (endIter - rootIter < 4) [[unlikely]] {
@@ -131,6 +132,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		template<parse_options options = parse_options{}, string_types value_type, typename buffer_type>
 		JSONIFIER_INLINE bool parseJson(value_type&& object, const buffer_type& in) {
+			derivedRef.lastError.clear();
 			auto* __restrict beginIter = getBeginIter(in);
 			auto* __restrict endIter   = getEndIter(in);
 			auto* rootIter			   = skipLeadingWhitespace<options>(beginIter, endIter);
@@ -197,6 +199,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		JSONIFIER_INLINE bool parseJson(value_type&& object, const buffer_type& in) {
 			auto* __restrict rootIter = getBeginIter(in);
 			auto* __restrict endIter  = getEndIter(in);
+			derivedRef.lastError.clear();
 			return parseRootNumber<options>(object, rootIter, skipLeadingWhitespace<options>(rootIter, endIter), endIter);
 		}
 

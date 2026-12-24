@@ -49,6 +49,41 @@ namespace generic_parser_tests {
 	alignas(64) inline constexpr jsonifier::parse_options comma{};
 	alignas(64) inline constexpr jsonifier::parse_options newLines{ .newLineDelimited = true };
 
+	class bounded_buffer {
+	  public:
+		using size_type		  = uint64_t;
+		using reference		  = char&;
+		using const_reference = const char&;
+
+		inline bounded_buffer(char* startNew, size_type roomNew) noexcept : start{ startNew }, room{ roomNew } {
+		}
+
+		inline reference operator[](size_type index) noexcept {
+			return start[index];
+		}
+
+		inline size_type capacity() const noexcept {
+			return room;
+		}
+
+		inline size_type size() const noexcept {
+			return length;
+		}
+
+		inline void resize(size_type lengthNew) noexcept {
+			length = lengthNew;
+		}
+
+		inline char* data() noexcept {
+			return start;
+		}
+
+	  protected:
+		size_type length{};
+		char* start{};
+		size_type room{};
+	};
+
 	struct stream_summary {
 		jsonifier::generic::parse_statuses lastError{ jsonifier::generic::parse_statuses::success };
 
@@ -186,6 +221,80 @@ namespace generic_parser_tests {
 			return summarizeStream(parser, std::string{}).sources.empty() && summarizeStream(parser, std::string{ " \n\t " }).sources.empty();
 		});
 
+		rt_ut::unit_test<"generic_object_iteration_mixed_reads", true>::assert_eq(true, [&] {
+			const std::string input{ "{ \"a\" : 1 , \"b\":[1,{\"c\":2}], \"d\":{} ,\"e\":null,\"f\":\"x\\ny\",\"g\":{\"h\":{\"i\":7}},\"j\":true, \"k\":[] }" };
+			bool allMatch{ true };
+			for (uint64_t mask = 0; mask < 256; ++mask) {
+				jsonifier::generic::generic_document<false> doc = parser.iterate(input);
+				std::string keys{};
+				uint64_t index{};
+				for (jsonifier::generic::generic_field<false> field: doc.getObject()) {
+					allMatch = allMatch && field.error() == parse_statuses::success;
+					keys.append(field.key().data(), field.key().size());
+					if ((mask >> index) & 1) {
+						jsonifier::generic::generic_value<false> value = field.value();
+						uint64_t count{};
+						std::string text{};
+						double number{};
+						bool flag{};
+						const jsonifier::json_types type{ value.type() };
+						if (type == jsonifier::json_types::object) {
+							allMatch = allMatch && value.getObject().countFields(count) == parse_statuses::success;
+						} else if (type == jsonifier::json_types::array) {
+							allMatch = allMatch && value.getArray().countElements(count) == parse_statuses::success;
+						} else if (type == jsonifier::json_types::string) {
+							allMatch = allMatch && value.getString(text) == parse_statuses::success && text == "x\ny";
+						} else if (type == jsonifier::json_types::number) {
+							allMatch = allMatch && value.getDouble(number) == parse_statuses::success && number == 1.0;
+						} else if (type == jsonifier::json_types::boolean) {
+							allMatch = allMatch && value.getBool(flag) == parse_statuses::success && flag;
+						} else {
+							allMatch = allMatch && value.isNull();
+						}
+					}
+					++index;
+				}
+				allMatch = allMatch && index == 8 && keys == "abdefgjk" && doc.atEnd();
+			}
+			return allMatch;
+		});
+
+		rt_ut::unit_test<"generic_string_copies_every_length", true>::assert_eq(true, [&] {
+			bool allMatch{ true };
+			for (uint64_t length = 0; length < 200; ++length) {
+				for (const auto& [insert, decoded]: std::initializer_list<std::pair<const char*, const char*>>{ { "", "" }, { "\xC3\xA9", "\xC3\xA9" }, { "\\n", "\n" },
+						 { "\\/\\/", "//" }, { "\\u00e9", "\xC3\xA9" }, { "\\ud83d\\ude00", "\xF0\x9F\x98\x80" }, { "\xE3\x81\x82\\\"x\\\\", "\xE3\x81\x82\"x\\" } }) {
+					const std::string half(length / 2, 'q');
+					const std::string rest(length - length / 2, 'r');
+					const std::string input{ "{\"" + half + insert + rest + "\":\"" + half + insert + rest + "\"}" };
+					const std::string expected{ half + decoded + rest };
+					for (uint64_t reserved: { 0ull, 32ull, 1024ull }) {
+						std::string key{};
+						std::string value{};
+						key.reserve(reserved);
+						value.reserve(reserved);
+						jsonifier::generic::generic_document<false> doc = parser.iterate(input);
+						for (jsonifier::generic::generic_field<false> field: doc.getObject()) {
+							allMatch = allMatch && field.unescapedKey(key) == parse_statuses::success && field.value().getString(value) == parse_statuses::success;
+						}
+						allMatch = allMatch && key == expected && value == expected && doc.atEnd();
+					}
+				}
+			}
+			for (const std::string bad: { "\xFF", "\n", "\\x", "\\u12g4", "\\ud83d", "\\n\xC3" }) {
+				for (uint64_t before: { 0ull, 5ull, 70ull, 130ull }) {
+					const std::string input{ "[\"" + std::string(before, 'a') + bad + std::string(90, 'b') + "\"]" };
+					std::string roomy(300, 'z');
+					roomy.reserve(1024);
+					std::string tight{};
+					const parse_statuses roomyStatus{ parser.iterate(input)[0].getString(roomy) };
+					const parse_statuses tightStatus{ parser.iterate(input)[0].getString(tight) };
+					allMatch = allMatch && roomyStatus != parse_statuses::success && roomyStatus == tightStatus;
+				}
+			}
+			return allMatch;
+		});
+
 		rt_ut::unit_test<"generic_stream_stray_closer", true>::assert_eq(static_cast<uint8_t>(parse_statuses::unexpected_token), [&] {
 			return static_cast<uint8_t>(summarizeStream(parser, std::string{ "[1] ] [2]" }).lastError);
 		});
@@ -286,6 +395,96 @@ namespace generic_parser_tests {
 			std::string out{ "previous contents that are longer" };
 			const auto errorCode = parser.iterate(sample)["b"][7].getString(out);
 			return errorCode == parse_statuses::success && out == "plain";
+		});
+
+		rt_ut::unit_test<"generic_unescaped_key_into_buffers", true>::assert_eq(true, [&] {
+			const std::string longKey(200, 'k');
+			const std::string input{ "{\"a\":1,\"x\\ny\":2,\"caf\xC3\xA9\":3,\"" + longKey + "\" : 4,\"\":5,\"exactly_thirty_two_bytes_long_key\":6}" };
+			const std::vector<std::string> expected{ "a", "x\ny", "caf\xC3\xA9", longKey, "", "exactly_thirty_two_bytes_long_key" };
+			std::string stringKey{};
+			jsonifier::string jsonifierKey{};
+			std::vector<char> reserved{};
+			reserved.reserve(256);
+			uint64_t index{};
+			for (jsonifier::generic::generic_field<false> field: parser.iterate(input).getObject()) {
+				std::vector<char> unreserved{};
+				if (field.unescapedKey(stringKey) != parse_statuses::success || field.unescapedKey(jsonifierKey) != parse_statuses::success ||
+					field.unescapedKey(reserved) != parse_statuses::success || field.unescapedKey(unreserved) != parse_statuses::success) {
+					return false;
+				}
+				const std::string& wanted{ expected[index++] };
+				if (stringKey != wanted || std::string_view{ jsonifierKey.data(), jsonifierKey.size() } != wanted ||
+					std::string_view{ reserved.data(), reserved.size() } != wanted || std::string_view{ unreserved.data(), unreserved.size() } != wanted) {
+					return false;
+				}
+			}
+			return index == expected.size();
+		});
+
+		rt_ut::unit_test<"generic_copies_stay_inside_reported_capacity", true>::assert_eq(true, [&] {
+			const std::string input{ "{\"key\":\"value\",\"other\":\"padding padding padding padding padding padding padding\"}" };
+			const volatile uint64_t storageSize{ 128 };
+			for (uint64_t room = 5; room < 70; ++room) {
+				std::vector<char> storage(storageSize, '#');
+				bounded_buffer out{ storage.data(), room };
+				auto doc = parser.iterate(input);
+				for (jsonifier::generic::generic_field<false> field: doc.getObject()) {
+					if (field.unescapedKey(out) != parse_statuses::success || storage[room] != '#') {
+						return false;
+					}
+				}
+				if (parser.iterate(input)["key"].getString(out) != parse_statuses::success || std::string_view{ out.data(), out.size() } != "value" || storage[room] != '#') {
+					return false;
+				}
+			}
+			return true;
+		});
+
+		rt_ut::unit_test<"generic_unescaped_key_rejects_controls", true>::assert_eq(true, [&] {
+			const std::string input{ "{\"a\tb\":1}" };
+			std::string key{};
+			bool rejected{};
+			for (jsonifier::generic::generic_field<false> field: parser.iterate(input).getObject()) {
+				rejected = field.unescapedKey(key) != parse_statuses::success;
+			}
+			return rejected;
+		});
+
+		rt_ut::unit_test<"generic_get_double_matches_strtod", true>::assert_eq(true, [&] {
+			std::mt19937_64 random{ 42 };
+			std::vector<std::string> numbers{ "0", "-0", "7", "9999", "10000", "12345678", "123456789", "9007199254740993", "-9007199254740993", "999999999999999999",
+				"9223372036854775807", "9223372036854775808", "9999999999999999999", "18446744073709551616", "0.1", "-0.0", "1234.5678", "12345.678901234567890123", "1e5",
+				"12345E-3", "123456789012345678901234567890", "0.000000000000000000001", "505874924095815681" };
+			for (uint64_t index = 0; index < 4000; ++index) {
+				std::string number{ index % 3 == 0 ? "-" : "" };
+				number += std::to_string(1 + random() % 9);
+				for (uint64_t digit = random() % 20; digit > 0; --digit) {
+					number += static_cast<char>('0' + random() % 10);
+				}
+				if (index % 2 == 0) {
+					number += '.';
+					for (uint64_t digit = 1 + random() % 20; digit > 0; --digit) {
+						number += static_cast<char>('0' + random() % 10);
+					}
+				}
+				numbers.emplace_back(number);
+			}
+			for (const std::string& number: numbers) {
+				for (const std::string_view suffix: { "]", "         ]", ",1234567890]" }) {
+					const std::string input{ "[" + number + std::string{ suffix } };
+					if (std::bit_cast<uint64_t>(extracted<double>(parser.iterate(input)[0])) != std::bit_cast<uint64_t>(std::strtod(number.c_str(), nullptr))) {
+						std::cout << "mismatch: " << input << std::endl;
+						return false;
+					}
+				}
+			}
+			for (const std::string_view bad: { "[01]", "[-]", "[1.]", "[.5]", "[00000000001]", "[1.a]", "[12345x]", "[-01234567890]" }) {
+				if (extractionError<double>(parser.iterate(bad)[0]) == parse_statuses::success) {
+					std::cout << "accepted: " << bad << std::endl;
+					return false;
+				}
+			}
+			return true;
 		});
 
 		rt_ut::unit_test<"generic_get_double", true>::assert_eq(true, [&] {

@@ -23,7 +23,7 @@ Every string the parser materializes is validated as it is unescaped:
 parser.parseJson(data, json);
 ```
 
-The validator is fused into the string-parsing SIMD path. Non-string JSON bytes (structural characters, numbers, keywords) are validated against JSON grammar during normal parsing, which implicitly guarantees they're 7-bit ASCII, so UTF-8 validation only needs to cover string content. If any string in the document contains malformed UTF-8, `parseJson` returns `false` and the error lands in `parser.getErrors()`.
+The validator is fused into the string-parsing SIMD path. Non-string JSON bytes (structural characters, numbers, keywords) are validated against JSON grammar during normal parsing, which implicitly guarantees they're 7-bit ASCII, so UTF-8 validation only needs to cover string content. If any string in the document contains malformed UTF-8, `parseJson` returns `false` and the error lands in `parser.getError()`.
 
 ### Inside `validateJson`
 
@@ -129,9 +129,7 @@ int32_t main() {
 
     if (!parser.parseJson(e, json_bad_utf8)) {
         std::cout << "Malformed UTF-8 caught:" << std::endl;
-        for (auto& err : parser.getErrors()) {
-            std::cout << err << std::endl;
-        }
+        std::cout << parser.getError() << std::endl;
     }
 
     read_buffer_ptr raw_bytes = std::bit_cast<read_buffer_ptr>(json_valid.data());
@@ -148,6 +146,6 @@ The `event` registration is omitted from this snippet; see [Reflection](reflecti
 
 - **[Validating](validating.md)**: the pure structural-check function that includes UTF-8 validation automatically
 - **[Serializing & Parsing](usage_serializing_parsing.md)**: the full `parse_options` reference
-- **[Error Handling](errors.md)**: how UTF-8 errors are reported through `parser.getErrors()`
+- **[Error Handling](errors.md)**: how UTF-8 errors are reported through `parser.getError()`
 
 ---

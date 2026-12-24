@@ -8,7 +8,7 @@ include(FetchContent)
 FetchContent_Declare(
     voided_hw_detection
     GIT_REPOSITORY https://github.com/nihilai-collective/voided-hw-detection.git
-    GIT_TAG main
+    GIT_TAG fa9ffa7f2745be065ec1250733246a6f7e044730
 )
 FetchContent_MakeAvailable(voided_hw_detection)
 

@@ -814,7 +814,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<uint16_t size> JSONIFIER_INLINE constexpr bool longMul(stackvec<size>& x, limb_span y) noexcept {
 		limb_span xs{ limb_span(x.data, x.data + x.length) };
-		stackvec<size> z(xs);
+		JSONIFIER_INDETERMINATE stackvec<size> z(xs);
 		limb_span zs{ limb_span(z.data, z.data + z.length) };
 
 		if ((y.end - y.ptr) != 0) {
@@ -824,7 +824,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			}
 			for (uint64_t index{ 1 }; index < static_cast<uint64_t>(y.end - y.ptr); index++) {
 				limb yi{ y.ptr[index] };
-				stackvec<size> zi;
+				JSONIFIER_INDETERMINATE stackvec<size> zi;
 				if (yi != 0) {
 					zi.setLen(0);
 					if (!zi.tryExtend(zs)) {
@@ -1309,7 +1309,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		value_type b;
 		toFloat(false, amB, b);
 		adjusted_mantissa theor{ toExtendedHalfway(b) };
-		bigint theorDigits(theor.mantissa);
+		JSONIFIER_INDETERMINATE bigint theorDigits(theor.mantissa);
 		int32_t theorExp{ theor.power2 };
 
 		int32_t pow2Exp{ theorExp - realExp };
@@ -1348,7 +1348,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		int32_t sciExp{ static_cast<int32_t>(scientificExponent(mantissa, exponent)) };
 		uint64_t digits{ 0 };
-		bigint bigmant;
+		JSONIFIER_INDETERMINATE bigint bigmant;
 		parseMantissa<binary_format<value_type>::maxDigits>(bigmant, integer, fraction, digits);
 
 		int32_t exponentNew{ sciExp + 1 - int32_t(digits) };

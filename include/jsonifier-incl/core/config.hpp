@@ -57,6 +57,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE {
 	struct prettify_options {
 		uint64_t indentSize{ 3 };
 		char indentChar{ ' ' };
+		bool minified{};
 	};
 
 }

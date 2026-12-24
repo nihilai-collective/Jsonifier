@@ -167,23 +167,37 @@ jobs:
               return '\n'.join(out)
 
 
-          main, generic = stats('main'), stats('generic-parsing-main')
+          SCHEMA = SUITES[0][1:3]
+          GENERIC = SUITES[1][1:3]
           cols = {k: [] for k in ('g', 's', 'o', 'rg', 'rs', 'rr', 'wg', 'ws')}
-          for plat in platforms('main'):
-              cols['g'].append(ratio('main', plat, 'glaze'))
-              cols['s'].append(ratio('main', plat, 'simdjson'))
-              cols['rg'].append(ratio('main', plat, 'glaze', 'Read'))
-              cols['rs'].append(ratio('main', plat, 'simdjson (ondemand)', 'Read'))
-              cols['rr'].append(ratio('main', plat, 'simdjson (reflection)', 'Read'))
-              cols['wg'].append(ratio('main', plat, 'glaze', 'Write'))
-              cols['ws'].append(ratio('main', plat, 'simdjson (reflection)', 'Write'))
-          for plat in platforms('generic-parsing-main'):
-              cols['o'].append(ratio('generic-parsing-main', plat, 'simdjson (ondemand)'))
+          for branch in SCHEMA:
+              for plat in platforms(branch):
+                  cols['g'].append(ratio(branch, plat, 'glaze'))
+                  cols['s'].append(ratio(branch, plat, 'simdjson'))
+                  cols['rg'].append(ratio(branch, plat, 'glaze', 'Read'))
+                  cols['rs'].append(ratio(branch, plat, 'simdjson (ondemand)', 'Read'))
+                  cols['rr'].append(ratio(branch, plat, 'simdjson (reflection)', 'Read'))
+                  cols['wg'].append(ratio(branch, plat, 'glaze', 'Write'))
+                  cols['ws'].append(ratio(branch, plat, 'simdjson (reflection)', 'Write'))
+          for branch in GENERIC:
+              for plat in platforms(branch):
+                  cols['o'].append(ratio(branch, plat, 'simdjson (ondemand)'))
 
 
-          def tally(st, library):
-              t = pick(st['summary'], library)
-              return f"{t['wins']} wins, {t['ties']} ties, and {t['losses']} losses in {t['wins'] + t['ties'] + t['losses']}"
+          def tally(branches, library):
+              picked = [pick(stats(branch)['summary'], library) for branch in branches]
+              wins, ties, losses = (sum(t[k] for t in picked) for k in ('wins', 'ties', 'losses'))
+              return f"{wins} wins, {ties} ties, and {losses} losses in {wins + ties + losses}"
+
+
+          def day(value):
+              return value.strftime('%b %d, %Y').replace(' 0', ' ')
+
+
+          def result_dates():
+              stamps = [datetime.fromisoformat(stats(branch)['generatedAt'][:19]) for branch in SCHEMA + GENERIC]
+              first, last = day(min(stamps)), day(max(stamps))
+              return first if first == last else f'{first} to {last}'
 
 
           with open(README, encoding='utf-8') as f:
@@ -194,20 +208,19 @@ jobs:
           b = text.index(end, a)
           text = text[:a] + dashboard() + '\n' + text[b:]
 
-          date = datetime.fromisoformat(main['generatedAt'][:19]).strftime('%b %d, %Y').replace(' 0', ' ')
           text = re.sub(r'\*\*[\d.]+x(?: to [\d.]+x)? faster than Glaze\*\*', f"**{span(cols['g'], 1)} faster than Glaze**", text)
           text = re.sub(r'\*\*[\d.]+x(?: to [\d.]+x)? faster than simdjson\*\*', f"**{span(cols['s'], 1)} faster than simdjson**", text)
-          text = re.sub(r'\(\[\w{3} \d{1,2}, \d{4} results\]', f'([{date} results]', text)
+          text = re.sub(r'\(\[\w{3} \d{1,2}, \d{4}(?: to \w{3} \d{1,2}, \d{4})? results\]', f'([{result_dates()} results]', text)
           text = re.sub(r'(\* \*\*Schema-aware \(reflected structs\):\*\* ).*?( head-to-head)',
-                        lambda m: m.group(1) + tally(main, 'jsonifier (combined)') + m.group(2), text)
+                        lambda m: m.group(1) + tally(SCHEMA, 'jsonifier (combined)') + m.group(2), text)
           text = re.sub(r'(\* \*\*Faster reads:\*\* geometric-mean parse throughput is ).*?( that of Glaze, ).*?( that of simdjson On Demand, and ).*?( that of simdjson)',
                         lambda m: m.group(1) + span(cols['rg']) + m.group(2) + span(cols['rs']) + m.group(3) + span(cols['rr']) + m.group(4), text)
           text = re.sub(r'(\* \*\*Faster writes:\*\* geometric-mean serialization throughput is ).*?( that of Glaze and ).*?( that of simdjson)',
                         lambda m: m.group(1) + span(cols['wg']) + m.group(2) + span(cols['ws']) + m.group(3), text)
           text = re.sub(r'(\* \*\*Generic \(schemaless\) parsing:\*\* ).*?( head-to-head)',
-                        lambda m: m.group(1) + tally(generic, 'jsonifier (generic)') + m.group(2), text)
-          text = re.sub(r'(\* \*\*Generic \(schemaless\) parsing:\*\*.*?running ).*?( faster)',
-                        lambda m: m.group(1) + span(cols['o']) + m.group(2), text)
+                        lambda m: m.group(1) + tally(GENERIC, 'jsonifier (generic)') + m.group(2), text)
+          text = re.sub(r'(\* \*\*Generic \(schemaless\) parsing:\*\*.*?running ).*?( faster across all )\w+( builds)',
+                        lambda m: m.group(1) + span(cols['o']) + m.group(2) + str(len(cols['o'])) + m.group(3), text)
 
           with open(README, 'w', encoding='utf-8', newline='\n') as f:
               f.write(text)

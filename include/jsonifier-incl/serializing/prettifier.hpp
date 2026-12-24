@@ -58,7 +58,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			read_buffer_ptr dataPtr{ std::bit_cast<read_buffer_ptr>(in.data()) };
 			read_buffer_ptr rootIter{ dataPtr };
 			read_buffer_ptr endIter{ dataPtr + in.size() };
-			derivedRef.section.template reset<true>(dataPtr, in.size());
+			derivedRef.section.template reset<optionsFinal.minified>(dataPtr, in.size());
 			write_structural_index_ptr iter{ derivedRef.section.begin() };
 			auto* endStructural{ derivedRef.section.end() };
 			if (iter == endStructural) [[unlikely]] {
@@ -111,6 +111,16 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		prettifier& operator=(const prettifier& other) = delete;
 		prettifier(const prettifier& other)			   = delete;
 
+		template<bool minified> JSONIFIER_INLINE static uint64_t valueLength(read_buffer_ptr valueStart, read_buffer_ptr nextStructural) noexcept {
+			uint64_t length{ static_cast<uint64_t>(nextStructural - valueStart) };
+			if constexpr (!minified) {
+				while (length > 0 && whitespaceTable[static_cast<uint64_t>(valueStart[length - 1])]) {
+					--length;
+				}
+			}
+			return length;
+		}
+
 		template<prettify_options options, prettify_buffer_types string_type, typename iterator, typename iterator_end> inline uint64_t impl(iterator* __restrict& iter,
 			iterator_end* __restrict endStructural, read_buffer_ptr stringRootIter, string_type&& outBuffer, read_buffer_ptr rootIter, read_buffer_ptr endIter) {
 			using comma_indent = indent_table<",\n", options.indentChar, options.indentSize>;
@@ -124,7 +134,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 					case static_cast<uint64_t>(string): {
 						newPtr = stringRootIter + *iter;
 						++iter;
-						status.newSize = static_cast<uint64_t>((stringRootIter + *iter) - newPtr);
+						status.newSize = valueLength<options.minified>(newPtr, stringRootIter + *iter);
 						jsonifierMemcpy(&outBuffer[status.index], newPtr, status.newSize);
 						status.index += status.newSize;
 						break;
@@ -139,7 +149,14 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 					case static_cast<uint64_t>(number): {
 						newPtr = stringRootIter + *iter;
 						++iter;
-						status.newSize = static_cast<uint64_t>((stringRootIter + *iter) - newPtr);
+						if constexpr (!options.minified) {
+							if (iter < endStructural && jsonTypes[static_cast<uint64_t>(stringRootIter[*iter])] == number) [[unlikely]] {
+								derivedRef.lastError =
+									internal::error::constructError<status_classes::prettifying, prettify_statuses::incorrect_structural_index>(rootIter, &rootIter[*iter], endIter);
+								return std::numeric_limits<uint64_t>::max();
+							}
+						}
+						status.newSize = valueLength<options.minified>(newPtr, stringRootIter + *iter);
 						jsonifierMemcpy(&outBuffer[status.index], newPtr, status.newSize);
 						status.index += status.newSize;
 						break;

@@ -76,19 +76,17 @@ Passing a non-null-terminated buffer with `nullTerminated = true` is **undefined
 
 ### Handling Errors
 
-`parseJson` returns `false` on failure. Detailed error information lives in `parser.getErrors()`:
+`parseJson` returns `false` on failure. Detailed error information lives in `parser.getError()`:
 
 ```cpp
 if (!parser.parseJson(data, json)) {
-    for (auto& error : parser.getErrors()) {
-        std::cout << "Parse error: " << error << std::endl;
-    }
+    std::cout << "Parse error: " << parser.getError() << std::endl;
 }
 ```
 
-Errors carry source location, the specific `parse_statuses` enum value that fired, and enough context to diagnose the input. See [Error Handling](errors.md) for the full breakdown.
+The error carries its source location, the specific `parse_statuses` enum value that fired, and enough context to diagnose the input. See [Error Handling](errors.md) for the full breakdown.
 
-The error list is reused across parse calls; `parseJson` clears it at the start of each call, so you should inspect errors before invoking the parser again.
+The parser keeps only the most recent error, so inspect it before calling the parser again.
 
 ## Serializing
 
@@ -206,9 +204,7 @@ int32_t main() {
     catalog data;
 
     if (!parser.parseJson(data, input)) {
-        for (auto& error : parser.getErrors()) {
-            std::cout << "Parse error: " << error << std::endl;
-        }
+        std::cout << "Parse error: " << parser.getError() << std::endl;
         return 1;
     }
 

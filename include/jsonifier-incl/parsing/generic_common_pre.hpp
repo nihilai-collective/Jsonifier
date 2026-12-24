@@ -89,12 +89,14 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				buffer	   = internal::move(other.buffer);
 				scratchPtr = std::exchange(other.scratchPtr, nullptr);
 				slots	   = std::exchange(other.slots, nullptr);
+				slotsEnd   = std::exchange(other.slotsEnd, uint64_t{});
 			}
 			return *this;
 		}
 
 		JSONIFIER_INLINE string_arena(string_arena&& other) noexcept
-			: buffer{ internal::move(other.buffer) }, scratchPtr{ std::exchange(other.scratchPtr, nullptr) }, slots{ std::exchange(other.slots, nullptr) } {
+			: buffer{ internal::move(other.buffer) }, scratchPtr{ std::exchange(other.scratchPtr, nullptr) }, slots{ std::exchange(other.slots, nullptr) },
+			  slotsEnd{ std::exchange(other.slotsEnd, uint64_t{}) } {
 		}
 
 		string_arena& operator=(const string_arena&) = delete;
@@ -104,10 +106,19 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			buffer.reserve(documentLength * 2 + 128);
 			slots	   = buffer.data();
 			scratchPtr = buffer.data() + documentLength + 64;
+			slotsEnd   = 0;
 		}
 
 		JSONIFIER_INLINE char* slot(uint64_t offset) const noexcept {
 			return slots + offset;
+		}
+
+		JSONIFIER_INLINE bool canWriteSlot(uint64_t offset) const noexcept {
+			return offset >= slotsEnd;
+		}
+
+		JSONIFIER_INLINE void noteSlot(uint64_t offset, uint64_t length) noexcept {
+			slotsEnd = std::max(slotsEnd, offset + length);
 		}
 
 		JSONIFIER_INLINE char* scratch() const noexcept {
@@ -118,6 +129,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		alloc_buffer<char> buffer{};
 		char* scratchPtr{};
 		char* slots{};
+		uint64_t slotsEnd{};
 	};
 
 	struct utf8_span_step {
@@ -163,12 +175,38 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		plain_string_copy_context& operator=(const plain_string_copy_context&) = delete;
 		plain_string_copy_context(const plain_string_copy_context&)			   = delete;
 
-		JSONIFIER_INLINE_EXCEPT_GCC uint64_t operator()(char* __restrict ptrNew, uint64_t length) const noexcept {
+		JSONIFIER_INLINE uint64_t operator()(char* __restrict ptrNew, uint64_t length) const noexcept {
 			jsonifierMemcpy(ptrNew, source, length);
 			return length;
 		}
 
 		read_buffer_ptr source{};
+	};
+
+	template<uint64_t width> struct register_string_copy_context {
+		register_string_copy_context() = delete;
+
+		JSONIFIER_INLINE register_string_copy_context(read_buffer_ptr sourceNew, uint64_t lengthNew) noexcept : source{ sourceNew }, length{ lengthNew } {
+		}
+
+		register_string_copy_context& operator=(register_string_copy_context&&)		 = delete;
+		register_string_copy_context(register_string_copy_context&&)				 = delete;
+		register_string_copy_context& operator=(const register_string_copy_context&) = delete;
+		register_string_copy_context(const register_string_copy_context&)			 = delete;
+
+		JSONIFIER_INLINE uint64_t operator()(char* __restrict ptrNew, uint64_t) const noexcept {
+			pow2_memcpy::impl<width>(ptrNew, source);
+			return length;
+		}
+
+		read_buffer_ptr source{};
+		uint64_t length{};
+	};
+
+	template<typename value_type>
+	concept register_copyable_types = buffer_like_types<value_type> && requires(value_type& value) {
+		{ value.capacity() } -> std::convertible_to<uint64_t>;
+		{ value.data() } -> std::same_as<char*>;
 	};
 
 }

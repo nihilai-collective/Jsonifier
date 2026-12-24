@@ -14,8 +14,10 @@
 #include "google_maps_response.hpp"
 #include "instruments.hpp"
 #include "marine_ik.hpp"
-#include "random.hpp"
+#include "mesh.hpp"
+#include "semantic_scholar.hpp"
 #include "twitter.hpp"
+#include "update_center.hpp"
 #include "conformance.hpp"
 
 namespace parsing_tests {
@@ -86,12 +88,16 @@ namespace parsing_tests {
 		parsingTests<"Instruments Test (Prettified)", instruments_message, true, partial, knownOrder, nullTerminated>(parser);
 		parsingTests<"Marine IK Test (Minified)", marine_ik, false, partial, knownOrder, nullTerminated>(parser);
 		parsingTests<"Marine IK Test (Prettified)", marine_ik, true, partial, knownOrder, nullTerminated>(parser);
-		parsingTests<"Random Test (Minified)", random_message, false, partial, knownOrder, nullTerminated>(parser);
-		parsingTests<"Random Test (Prettified)", random_message, true, partial, knownOrder, nullTerminated>(parser);
+		parsingTests<"Mesh Test (Minified)", mesh_message, false, partial, knownOrder, nullTerminated>(parser);
+		parsingTests<"Mesh Test (Prettified)", mesh_message, true, partial, knownOrder, nullTerminated>(parser);
+		parsingTests<"Semantic Scholar Test (Minified)", semantic_scholar_message, false, partial, knownOrder, nullTerminated>(parser);
+		parsingTests<"Semantic Scholar Test (Prettified)", semantic_scholar_message, true, partial, knownOrder, nullTerminated>(parser);
 		parsingTests<"Twitter Partial Test (Minified)", twitter_partial_message, false, partial, knownOrder, nullTerminated>(parser);
 		parsingTests<"Twitter Partial Test (Prettified)", twitter_partial_message, true, partial, knownOrder, nullTerminated>(parser);
 		parsingTests<"Twitter Test (Minified)", twitter_message, false, partial, knownOrder, nullTerminated>(parser);
 		parsingTests<"Twitter Test (Prettified)", twitter_message, true, partial, knownOrder, nullTerminated>(parser);
+		parsingTests<"Update Center Test (Minified)", update_center_message, false, partial, knownOrder, nullTerminated>(parser);
+		parsingTests<"Update Center Test (Prettified)", update_center_message, true, partial, knownOrder, nullTerminated>(parser);
 	}
 
 	template<rt_ut::string_literal testNameNew, bool prettified, bool nullTerminated> inline void genericParsingTests(jsonifier::jsonifier_core<>& parser) {
@@ -121,12 +127,16 @@ namespace parsing_tests {
 		genericParsingTests<"Instruments Test (Prettified)", true, nullTerminated>(parser);
 		genericParsingTests<"Marine IK Test (Minified)", false, nullTerminated>(parser);
 		genericParsingTests<"Marine IK Test (Prettified)", true, nullTerminated>(parser);
-		genericParsingTests<"Random Test (Minified)", false, nullTerminated>(parser);
-		genericParsingTests<"Random Test (Prettified)", true, nullTerminated>(parser);
+		genericParsingTests<"Mesh Test (Minified)", false, nullTerminated>(parser);
+		genericParsingTests<"Mesh Test (Prettified)", true, nullTerminated>(parser);
+		genericParsingTests<"Semantic Scholar Test (Minified)", false, nullTerminated>(parser);
+		genericParsingTests<"Semantic Scholar Test (Prettified)", true, nullTerminated>(parser);
 		genericParsingTests<"Twitter Partial Test (Minified)", false, nullTerminated>(parser);
 		genericParsingTests<"Twitter Partial Test (Prettified)", true, nullTerminated>(parser);
 		genericParsingTests<"Twitter Test (Minified)", false, nullTerminated>(parser);
 		genericParsingTests<"Twitter Test (Prettified)", true, nullTerminated>(parser);
+		genericParsingTests<"Update Center Test (Minified)", false, nullTerminated>(parser);
+		genericParsingTests<"Update Center Test (Prettified)", true, nullTerminated>(parser);
 	}
 
 	inline void runTests() {

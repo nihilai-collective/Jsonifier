@@ -46,7 +46,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				return indexGenericWindow<options>(rootIter, length);
 			}
 			document_state& state{ derivedRef.genericStorage().stateFor() };
-			state.tape	  = derivedRef.section.begin();
+			state.tape			 = derivedRef.section.begin();
 			state.tapeEnd		 = derivedRef.section.end();
 			state.bracketBalance = 0;
 			return 1;
@@ -54,8 +54,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		template<parse_options options> inline uint64_t indexGenericWindow(read_buffer_ptr rootIter, uint64_t length) noexcept {
 			document_state& state{ derivedRef.genericStorage().stateFor() };
-			derivedRef.section.template reset<options.minified>(rootIter, length);
-			state.tape	  = derivedRef.section.begin();
+			derivedRef.section.template reset<options.minified, false>(rootIter, length);
+			state.tape			 = derivedRef.section.begin();
 			state.tapeEnd		 = derivedRef.section.end();
 			state.bracketBalance = derivedRef.section.getBracketBalance();
 			return derivedRef.section.getTapeCount();

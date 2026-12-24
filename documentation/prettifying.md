@@ -43,6 +43,9 @@ The full set:
 |--------|---------|---------|
 | `indentSize` | `3` | Number of `indentChar` characters per indent level. |
 | `indentChar` | `' '` | Character used for indentation. Set to `'\t'` for tab-based indenting. |
+| `minified` | `false` | Promise that the input has no whitespace between tokens, which skips whitespace handling and runs faster. |
+
+By default the input may contain any whitespace between tokens, so already-prettified documents can be re-indented. Only set `minified = true` when you know the input is minified: input that breaks the promise is rejected or keeps stray whitespace in its output.
 
 The template argument is evaluated at compile time; different option sets produce different specialized code paths.
 
@@ -68,17 +71,15 @@ Empty objects (`{}`) and empty arrays (`[]`) are kept on a single line rather th
 
 ## Error Handling
 
-Prettifying reports errors through `parser.getErrors()`:
+Prettifying reports errors through `parser.getError()`:
 
 ```cpp
 if (!parser.prettifyJson(input, output)) {
-    for (auto& error : parser.getErrors()) {
-        std::cout << "Prettify error: " << error << std::endl;
-    }
+    std::cout << "Prettify error: " << parser.getError() << std::endl;
 }
 ```
 
-Prettifier-specific error statuses live in a `prettify_statuses` enum, covering cases like empty input, excessive nesting, unexpected structural characters, and unclosed objects or arrays. See [Error Handling](errors.md) for the full breakdown.
+Prettifier-specific error statuses live in a `prettify_statuses` enum, covering cases like empty input, imbalanced braces, unexpected structural characters, and unclosed objects or arrays. See [Error Handling](errors.md) for the full breakdown.
 
 ## What Stays the Same
 
@@ -116,9 +117,7 @@ int32_t main() {
 
     std::string pretty;
     if (!parser.prettifyJson<jsonifier::prettify_options{ .indentSize = 2 }>(minified, pretty)) {
-        for (auto& error : parser.getErrors()) {
-            std::cout << "Prettify error: " << error << std::endl;
-        }
+        std::cout << "Prettify error: " << parser.getError() << std::endl;
         return 1;
     }
 

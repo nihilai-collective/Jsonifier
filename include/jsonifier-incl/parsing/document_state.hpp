@@ -21,6 +21,12 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			read_structural_index_ptr limit{ tapeEnd };
 			read_structural_index_ptr position{ cursor };
 			uint64_t currentDepth{ depth };
+			if (currentDepth == containerDepth + 1 && limit - position > 2 && isCloser(base[position[0]]) && base[position[1]] == uint_c_v<','>) {
+				next   = position + 2;
+				cursor = position + 2;
+				depth  = containerDepth;
+				return generic::parse_statuses::success;
+			}
 			if (currentDepth == containerDepth) {
 				if (position <= childValue) {
 					position = skipValue(base, childValue, limit);
@@ -46,6 +52,30 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			return error_code;
 		}
 
+		JSONIFIER_INLINE bool advanceField(read_structural_index_ptr childValue, uint64_t containerDepth, read_structural_index_ptr& next) noexcept {
+			read_structural_index_ptr position{ cursor };
+			if (depth != containerDepth || position <= childValue) [[unlikely]] {
+				return false;
+			}
+			if (position <= childValue + 1) [[likely]] {
+				return stepToField(childValue + 1, next);
+			}
+			return stepToField(position, next);
+		}
+
+		JSONIFIER_INLINE bool stepToField(read_structural_index_ptr position, read_structural_index_ptr& next) noexcept {
+			read_buffer_ptr base{ root };
+			if (position + 2 >= tapeEnd) [[unlikely]] {
+				return false;
+			}
+			if (base[position[0]] != uint_c_v<','> || base[position[1]] != uint_c_v<'"'> || base[position[2]] != uint_c_v<':'>) {
+				return false;
+			}
+			next   = position + 1;
+			cursor = position + 3;
+			return true;
+		}
+
 		JSONIFIER_INLINE static unrestrict_t<read_structural_index_ptr> finishToDepth(read_buffer_ptr base, read_structural_index_ptr position, read_structural_index_ptr limit,
 			uint64_t& currentDepth, uint64_t targetDepth) noexcept {
 			int64_t localDepth{ static_cast<int64_t>(currentDepth) };
@@ -57,6 +87,21 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			}
 #else
 			if (localDepth > target) {
+				if (localDepth == target + 1 && position < limit && base[*position] == uint_c_v<'}'>) {
+					currentDepth = targetDepth;
+					return position + 1;
+				}
+				while (limit - position >= 4) {
+					const int64_t depth0{ localDepth + depthDeltaTable[base[position[0]]] };
+					const int64_t depth1{ depth0 + depthDeltaTable[base[position[1]]] };
+					const int64_t depth2{ depth1 + depthDeltaTable[base[position[2]]] };
+					const int64_t depth3{ depth2 + depthDeltaTable[base[position[3]]] };
+					if ((depth0 == target) | (depth1 == target) | (depth2 == target) | (depth3 == target)) {
+						break;
+					}
+					localDepth = depth3;
+					position += 4;
+				}
 				while (position < limit) {
 					localDepth += depthDeltaTable[base[*position]];
 					++position;
@@ -75,13 +120,46 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			const uint64_t span{ static_cast<uint64_t>(*(iter + 1) - *iter) };
 			read_buffer_ptr keyStart{ root + *iter + 1 };
 			if (span == keySize + 2) [[likely]] {
-				return comparison::compare(keyStart, key.data(), keySize);
+				return sameKeyBytes(keyStart, key.data(), keySize);
 			}
 			if constexpr (minified) {
 				return false;
 			} else {
-				return span > keySize + 2 && keyStart[keySize] == uint_c_v<'"'> && comparison::compare(keyStart, key.data(), keySize);
+				return span > keySize + 2 && keyStart[keySize] == uint_c_v<'"'> && sameKeyBytes(keyStart, key.data(), keySize);
 			}
+		}
+
+		template<uint_types word_type> JSONIFIER_INLINE static word_type wordDifference(read_buffer_ptr lhs, const char* rhs, uint64_t offset) noexcept {
+			return static_cast<word_type>(val_loader<word_type>::impl(lhs + offset) ^ val_loader<word_type>::impl(rhs + offset));
+		}
+
+#if JSONIFIER_AVX512 && JSONIFIER_COMPILER_GCC
+		JSONIFIER_NOINLINE static bool sameLongKeyBytes(read_buffer_ptr lhs, const char* rhs, uint64_t length) noexcept {
+#else
+		JSONIFIER_INLINE static bool sameLongKeyBytes(read_buffer_ptr lhs, const char* rhs, uint64_t length) noexcept {
+#endif
+			return comparison::compare(lhs, rhs, length);
+		}
+
+		JSONIFIER_INLINE static bool sameKeyBytes(read_buffer_ptr lhs, const char* rhs, uint64_t length) noexcept {
+			if (length >= 8) {
+				if (length > 32) [[unlikely]] {
+					return sameLongKeyBytes(lhs, rhs, length);
+				}
+				const uint64_t tail{ length - 8 };
+				uint64_t difference{ wordDifference<uint64_t>(lhs, rhs, 0) | wordDifference<uint64_t>(lhs, rhs, tail) };
+				if (length > 16) {
+					difference |= wordDifference<uint64_t>(lhs, rhs, 8) | wordDifference<uint64_t>(lhs, rhs, tail - 8);
+				}
+				return difference == 0;
+			}
+			if (length >= 4) {
+				return (wordDifference<uint32_t>(lhs, rhs, 0) | wordDifference<uint32_t>(lhs, rhs, length - 4)) == 0;
+			}
+			if (length >= 2) {
+				return (wordDifference<uint16_t>(lhs, rhs, 0) | wordDifference<uint16_t>(lhs, rhs, length - 2)) == 0;
+			}
+			return length == 0 || *lhs == static_cast<uint8_t>(*rhs);
 		}
 
 		JSONIFIER_INLINE static unrestrict_t<read_structural_index_ptr> skipValue(read_buffer_ptr base, read_structural_index_ptr iter, read_structural_index_ptr limit) noexcept {
@@ -90,6 +168,19 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			}
 			int64_t openCount{ 1 };
 			++iter;
+#if !JSONIFIER_AVX512
+			while (limit - iter >= 4) {
+				const int64_t depth0{ openCount + depthDeltaTable[base[iter[0]]] };
+				const int64_t depth1{ depth0 + depthDeltaTable[base[iter[1]]] };
+				const int64_t depth2{ depth1 + depthDeltaTable[base[iter[2]]] };
+				const int64_t depth3{ depth2 + depthDeltaTable[base[iter[3]]] };
+				if ((depth0 == 0) | (depth1 == 0) | (depth2 == 0) | (depth3 == 0)) {
+					return iter + (depth0 == 0 ? 1 : depth1 == 0 ? 2 : depth2 == 0 ? 3 : 4);
+				}
+				openCount = depth3;
+				iter += 4;
+			}
+#endif
 			while (iter < limit) {
 				openCount += depthDeltaTable[base[*iter]];
 				++iter;

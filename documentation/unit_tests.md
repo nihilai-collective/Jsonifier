@@ -100,7 +100,7 @@ These suites use the matrix: parsing, bounds/truncation, conformance (`jsoncheck
 
 The parsing, bounds, round trip, string, conformance, and JSONTestSuite suites also run every case through the generic parser. `partialRead` and `knownOrder` do not apply to it, so these legs run once with `nullTerminated` off and once with it on. Each leg walks the whole document with `conformance_tests::generic_walker`, reading every string, number, boolean, and null so that errors the generic parser finds lazily are reported too, then requires `atEnd()` so trailing content counts as `unfinished_input`. The walker stops at 128 levels of nesting with `exceeded_max_depth`, well above the deepest valid fixture (19 levels), so a deeply nested invalid file cannot overflow the stack under MSVC and ASan.
 
-- **Parsing:** all 22 corpus files must walk cleanly, with `minified` set to match each file.
+- **Parsing:** all 26 corpus files must walk cleanly, with `minified` set to match each file.
 - **Round trip:** all 27 `roundtripNN.json` documents must walk cleanly.
 - **String:** the 35 pass cases decode through `getString` into `std::string` and must match the typed parser's expected output byte for byte; the 30 fail cases must be rejected.
 - **Float:** all 64 edge cases go through `getDouble` and must produce the same bits as the typed parser's expected value, so `-0.0` and `0.0` are told apart.
@@ -110,30 +110,30 @@ The parsing, bounds, round trip, string, conformance, and JSONTestSuite suites a
 
 ## Test Fixtures
 
-The fixtures live in the [Jsonifier-Data](https://github.com/nihilai-collective/Jsonifier-Data) repo. CMake fetches it with `FetchContent`, copies its `unit-tests/` folder into `<build>/unit-tests/test-data/`, and restores every name listed in its `aliases.json` there, so the tests see the layout below.
+The fixtures live in the [Jsonifier-Data](https://github.com/nihilai-collective/Jsonifier-Data) repo. CMake fetches it with `FetchContent`, copies its `unit-tests/` folder into `<build>/unit-tests/test-data/`, and restores every name listed in its `aliases.json` there, then copies the Mesh, Semantic Scholar and Update Center documents from `corpus-files/` into `test-data/json/`, so the tests see the layout below.
 
 | Location | Contents |
 |---|---|
-| `test-data/json/` | 11 real-world corpora, each minified and prettified (Apache Builds, Canada, CitmCatalog, Discord, Github Events, Google Maps Response, Instruments, Marine IK, Random, Twitter, Twitter Partial), plus `Minify Test`, `Prettify Test`, and `Validate Test` |
+| `test-data/json/` | 13 real-world corpora, each minified and prettified (Apache Builds, Canada, CitmCatalog, Discord, Github Events, Google Maps Response, Instruments, Marine IK, Mesh, Semantic Scholar, Twitter, Twitter Partial, Update Center), plus `Minify Test`, `Prettify Test`, and `Validate Test` |
 | `test-data/jsonchecker/` | The classic `jsonchecker` corpus: 27 `pass*.json` and 79 `fail*` files |
 | `test-data/JSONTestSuite/test_parsing/` | The JSONTestSuite corpus: 95 `y_*` (must accept), 188 `n_*` (must reject), and 35 `i_*` (implementation-defined, deliberately unused) |
 | `test-data/round_trip/` | 27 `roundtripNN.json` documents (the `semanticscholar` schema stays in `unit-tests/round_trip/`) |
 | `test-data/fast_float_corpus/` | The fast_float number corpora |
 
-The C++ structs for each corpus are defined in `apache_builds.hpp`, `canada.hpp`, `citm_catalog.hpp`, `discord.hpp`, `github_events.hpp`, `google_maps_response.hpp`, `instruments.hpp`, `marine_ik.hpp`, `random.hpp`, and `twitter.hpp`. Shared helpers (the pass/fail runners, the file loader, and the configuration labels) live in `common.hpp`.
+The C++ structs for each corpus are defined in `apache_builds.hpp`, `canada.hpp`, `citm_catalog.hpp`, `discord.hpp`, `github_events.hpp`, `google_maps_response.hpp`, `instruments.hpp`, `marine_ik.hpp`, `mesh.hpp`, `semantic_scholar.hpp`, `twitter.hpp`, and `update_center.hpp`. Shared helpers (the pass/fail runners, the file loader, and the configuration labels) live in `common.hpp`.
 
 ---
 
 ## End-to-End Parsing and Serialization
 
 ### Parsing Tests (`parsing_tests.hpp`)
-- Parses all 22 corpus files into their typed structs, serializes them back, and parses the output again. Runs in all eight configurations.
+- Parses all 26 corpus files into their typed structs, serializes them back, and parses the output again. Runs in all eight configurations.
 - Runs the minify, prettify, and validate checks against `Minify Test`, `Prettify Test`, and `Validate Test`.
 
 ### Bounds and Truncation (`bounds_test.hpp`)
-- Cuts each of the same 22 corpus files at random lengths, using a seeded generator, and checks that the parser fails cleanly without reading past the end of the input.
-- That is 176 truncation runs across the eight configurations. A failure prints its seed so the run can be replayed.
-- The generic parser gets the same treatment through `genericBoundsTestsImpl`: every corpus file must parse fully, and every truncation must fail, for 44 more runs (22 files, `nullTerminated` off and on).
+- Cuts each of the same 26 corpus files at random lengths, using a seeded generator, and checks that the parser fails cleanly without reading past the end of the input.
+- That is 208 truncation runs across the eight configurations. A failure prints its seed so the run can be replayed.
+- The generic parser gets the same treatment through `genericBoundsTestsImpl`: every corpus file must parse fully, and every truncation must fail, for 52 more runs (26 files, `nullTerminated` off and on).
 
 ### Round Trip (`round_trip.hpp`)
 - 27 documents go through serialize, parse, and compare. They cover primitives, null, empty values, large numbers, special floats, raw pointers, `unique_ptr`, and nested objects.

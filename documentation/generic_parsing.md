@@ -24,7 +24,7 @@ int main() {
         std::cout << name << " x" << count << std::endl;
     }
 
-    for (jsonifier::generic::value tag : doc["tags"].getArray()) {
+    for (jsonifier::generic::generic_value<false> tag : doc["tags"].getArray()) {
         std::string_view text{};
         if (tag.get(text) == jsonifier::generic::parse_statuses::success) {
             std::cout << text << std::endl;
@@ -34,6 +34,18 @@ int main() {
 ```
 
 Generic parsing lives on `jsonifier_core<initialBufferSize>` itself, so the same core that parses, serializes and validates also exposes `iterate` and `iterateMany`, and it runs on the same [configured backend](cpu_architecture_selection.md#one-tier-per-build) as every other call: stage 1 uses the single SIMD tier chosen at configure time.
+
+## Minified Input
+
+If you know the input has no whitespace between tokens, say so:
+
+```cpp
+jsonifier::generic::generic_document<true> doc = parser.iterate<jsonifier::parse_options{ .minified = true }>(json);
+```
+
+This skips the whitespace handling in stage 1 and in key matching. The option is part of the handle types, so spell them `generic_document<true>`, `generic_object<true>`, `generic_array<true>` and `generic_value<true>`, or use `auto`. `iterateMany` accepts it for comma-separated streams. Leave it off for newline-separated ones, because the newlines between documents are whitespace too.
+
+`minified = true` is a promise, not a hint: don't set it for input that may contain whitespace between tokens. See [Optimizing for Minified JSON](optimizing_for_minified_json.md).
 
 ## Lifetimes
 
@@ -95,7 +107,7 @@ auto err = doc["venue"]["location"]["lat"].get(lat);
 | `countFields(uint64_t&)` | Number of members |
 | `rawJson(string_view&)` / `atPointer(pointer)` / `error()` | As on `value` |
 
-A `field` has `key()` (raw, escaped key text), `unescapedKey(std::string_view&)`, `keyEquals(key)` and `value()`.
+A `field` has `key()` (raw, escaped key text), `unescapedKey(std::string_view&)`, `unescapedKey(buffer&)` (copies the unescaped key straight into any resizable string or buffer), `keyEquals(key)` and `value()`.
 
 In-order lookups cost a cursor step and a key compare. Out-of-order lookups rewind to the object, and an object that keeps being read out of order gets a SIMD-hashed field index built on demand, so their cost stays close to linear regardless of the order you ask for keys in.
 

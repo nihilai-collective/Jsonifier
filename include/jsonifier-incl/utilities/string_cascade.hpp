@@ -936,6 +936,18 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		uint64_t length{};
 	};
 
+	inline constexpr uint64_t inlineCopyCapacity{ 15ull };
+
+	template<typename string_type> struct cascade_inline_copy_context {
+		JSONIFIER_INLINE uint64_t operator()(remove_pointer_t<typename string_type::pointer>* __restrict ptrNew, uint64_t) const noexcept {
+			pow2_memcpy::impl<inlineCopyCapacity + 1>(ptrNew, src);
+			return length;
+		}
+
+		read_buffer_ptr src{};
+		uint64_t length{};
+	};
+
 	template<typename string_type> JSONIFIER_INLINE bool assignOpenString(string_type& value, read_buffer_ptr src, read_buffer_ptr docEnd, uint64_t& rawLength) {
 		cascade_quote_result result{};
 		if (!cascade_quote_finder::impl(src, docEnd, result)) [[unlikely]] {
@@ -949,6 +961,10 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			return false;
 		}
 		if constexpr (resize_and_overwriteable_types<string_type>) {
+			if (rawLength <= inlineCopyCapacity && static_cast<uint64_t>(docEnd - src) > inlineCopyCapacity && value.capacity() >= inlineCopyCapacity) {
+				value.resize_and_overwrite(inlineCopyCapacity, cascade_inline_copy_context<string_type>{ src, rawLength });
+				return true;
+			}
 			value.resize_and_overwrite(rawLength, cascade_copy_context<string_type>{ src, rawLength });
 		} else {
 			if constexpr (resizeable_types<string_type>) {

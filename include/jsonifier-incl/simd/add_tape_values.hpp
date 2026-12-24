@@ -50,7 +50,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		using size_type = uint64_t;
 		static constexpr uint64_t blocksPerStep{ sizeof...(indices) };
 
-		JSONIFIER_INLINE static void impl(const array<uint64_t, blocksPerStep>& __restrict bitsArr, const array<uint64_t, blocksPerStep>& __restrict cnts,
+		template<bool gateQuotes = true> JSONIFIER_INLINE static void impl(const array<uint64_t, blocksPerStep>& __restrict bitsArr, const array<uint64_t, blocksPerStep>& __restrict cnts,
 			write_structural_index_ptr tape, size_type strIdx) noexcept {
 			const array<uint64_t, blocksPerStep> offsets{ laneOffsets(cnts) };
 			const __m512i compressionMask{ _mm512_set_epi32(0x3f3e3d3c, 0x3b3a3938, 0x37363534, 0x33323130, 0x2f2e2d2c, 0x2b2a2928, 0x27262524, 0x23222120, 0x1f1e1d1c, 0x1b1a1918,
@@ -99,35 +99,50 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 #else
 
-	template<auto...> struct write_indices_functor {
+	template<bool gateQuotes> struct index_extractor {
+		JSONIFIER_INLINE static uint32_t impl(uint64_t base, uint64_t bits) noexcept {
+	#if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC && JSONIFIER_ARCH_ARM64
+			if constexpr (!gateQuotes) {
+				uint64_t offset{};
+				__asm__("rbit %0, %1\n\tclz %0, %0" : "=r"(offset) : "r"(bits));
+				return static_cast<uint32_t>(offset + base);
+			}
+	#endif
+			return simd::tape_writer_op::extractIndex(base, bits);
+		}
+	};
+
+	template<auto...> struct write_indices_functor;
+
+	template<bool gateQuotes> struct write_indices_functor<gateQuotes> {
 		using size_type = uint64_t;
 
 		template<uint64_t index> JSONIFIER_INLINE static void impl(size_type base, size_type& __restrict bits, write_structural_index_ptr tape) noexcept {
 			{
-				tape[static_cast<uint64_t>(tag<index>{})] = simd::tape_writer_op::extractIndex(base, bits);
+				tape[static_cast<uint64_t>(tag<index>{})] = index_extractor<gateQuotes>::impl(base, bits);
 				bits									  = simd::tape_writer_op::advance(bits);
 			}
 		}
 	};
 
-	template<uint64_t step> struct write_indices_stepped_functor {
+	template<uint64_t step, bool gateQuotes> struct write_indices_stepped_functor {
 		using size_type = uint64_t;
 
 		template<uint64_t index> JSONIFIER_INLINE static bool impl(size_type base, size_type& __restrict bits, write_structural_index_ptr tape, uint64_t cnt) noexcept {
 			if constexpr (index % 4 != 0) {
-				functor_runner<write_indices_functor, make_integer_sequence<step>>::impl(base, bits, tape + index);
+				functor_runner<write_indices_functor, make_integer_sequence<step>, gateQuotes>::impl(base, bits, tape + index);
 				return true;
 			} else if constexpr (index > 0) {
 				if ((index < cnt)) [[unlikely]] {
 					{
-						functor_runner<write_indices_functor, make_integer_sequence<step>>::impl(base, bits, tape + index);
+						functor_runner<write_indices_functor, make_integer_sequence<step>, gateQuotes>::impl(base, bits, tape + index);
 					}
 					return true;
 				} else {
 					return false;
 				}
 			} else {
-				functor_runner<write_indices_functor, make_integer_sequence<step>>::impl(base, bits, tape + index);
+				functor_runner<write_indices_functor, make_integer_sequence<step>, gateQuotes>::impl(base, bits, tape + index);
 				return true;
 			}
 		}
@@ -137,19 +152,19 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		using size_type = uint64_t;
 		static constexpr uint64_t blocksPerStep{ sizeof...(indices) };
 
-		JSONIFIER_INLINE static void impl(const array<uint64_t, blocksPerStep>& __restrict bitsArr, const array<uint64_t, blocksPerStep>& __restrict cnts,
+		template<bool gateQuotes = true> JSONIFIER_INLINE static void impl(const array<uint64_t, blocksPerStep>& __restrict bitsArr, const array<uint64_t, blocksPerStep>& __restrict cnts,
 			write_structural_index_ptr tape, size_type strIdx) noexcept {
 			const array<uint64_t, blocksPerStep> offsets{ laneOffsets(cnts) };
-			(drainLane<indices>(bitsArr, cnts, tape + offsets[tag<indices>{}], strIdx), ...);
+			(drainLane<indices, gateQuotes>(bitsArr, cnts, tape + offsets[tag<indices>{}], strIdx), ...);
 		}
 
-		template<uint64_t index> JSONIFIER_INLINE static void drainLane(const array<uint64_t, blocksPerStep>& __restrict bitsArr,
+		template<uint64_t index, bool gateQuotes> JSONIFIER_INLINE static void drainLane(const array<uint64_t, blocksPerStep>& __restrict bitsArr,
 			const array<uint64_t, blocksPerStep>& __restrict cnts, write_structural_index_ptr tape, size_type strIdx) noexcept {
 			uint64_t bits{ bitsArr[tag<index>{}] };
 			const uint64_t cnt{ cnts[tag<index>{}] };
 			static constexpr size_type bitTotal{ tag<index>{} * 64ull };
 			const size_type base{ bitTotal + strIdx };
-			functor_runner<write_indices_stepped_functor, make_stepped_range_sequence<0, 64, simdTapeStep>, simdTapeStep>::implAnd(base, bits, tape, cnt);
+			functor_runner<write_indices_stepped_functor, make_stepped_range_sequence<0, 64, simdTapeStep>, simdTapeStep, gateQuotes>::implAnd(base, bits, tape, cnt);
 		}
 	};
 

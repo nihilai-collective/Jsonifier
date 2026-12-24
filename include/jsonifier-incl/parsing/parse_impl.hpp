@@ -25,6 +25,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	enum class parse_results : uint8_t {
 		inactive_member,
 		active_member,
+		realigned,
 		ended,
 		failed,
 	};
@@ -32,7 +33,24 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	template<typename iterator_type> struct parse_step {
 		iterator_type iter;
 		parse_results parse_result;
+		uint32_t resumeIndex{};
 	};
+
+	inline constexpr uint64_t maxRealignGap{ 2 };
+
+	template<uint64_t index, typename iterator_type> JSONIFIER_INLINE constexpr void realignAfter(parse_step<iterator_type>& step, const uint64_t matchedIndex) noexcept {
+		if (step.parse_result == parse_results::active_member && matchedIndex - index - 1 < maxRealignGap) {
+			step.parse_result = parse_results::realigned;
+			step.resumeIndex  = static_cast<uint32_t>(matchedIndex + 1);
+		}
+	}
+
+	template<typename iterator_type> JSONIFIER_INLINE constexpr void realignAfter(parse_step<iterator_type>& step, const uint64_t index, const uint64_t matchedIndex) noexcept {
+		if (step.parse_result == parse_results::active_member && matchedIndex - index - 1 < maxRealignGap) {
+			step.parse_result = parse_results::realigned;
+			step.resumeIndex  = static_cast<uint32_t>(matchedIndex + 1);
+		}
+	}
 #endif
 
 	template<uint64_t index, typename literal_type> consteval auto makeMemberLiteralNew(const literal_type& keyLiteral) noexcept {
@@ -397,6 +415,75 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<uint64_t memberCount, typename value_type> constinit static anti_hash_states<make_integer_sequence<(memberCount > 0 ? memberCount : 1)>> antiHashStatesNew{};
 
+#if !JSONIFIER_COMPILER_MSVC
+	template<parse_options options, typename value_type, typename context_type> struct shared_miss_path {
+		static constexpr auto memberCount{ coreTupleSize<value_type> };
+
+		JSONIFIER_NOINLINE static parse_step<typename context_type::iterator_type> impl(value_type& value, typename context_type::iterator_type iter, uint64_t depth,
+			context_type& context, const uint64_t index) {
+			using cursor   = cursor_t<options, context_type>;
+			using dispatch = generate_dispatch_table_new<parse_types_impl, value_type, context_type, options, make_integer_sequence<memberCount>>;
+			while (true) {
+				if constexpr (memberCount == 1) {
+					if (auto step = parse_types_impl<value_type, context_type, options>::template processIndex<0>(value, iter, depth, context);
+						step.parse_result != parse_results::inactive_member) [[likely]] {
+						return step;
+					}
+				} else {
+					if constexpr (options.knownOrder) {
+						if (const uint64_t indexNew = antiHashStatesNew<memberCount, value_type>.values[index].load(std::memory_order_relaxed);
+							indexNew < memberCount) [[likely]] {
+							if (auto step = dispatch::impl(value, iter, depth, context, indexNew); step.parse_result != parse_results::inactive_member) {
+								realignAfter(step, index, indexNew);
+								return step;
+							}
+							if (auto indexNew2 = key_index_finder<value_type, context_type, options>::impl(iter, context); indexNew2 < memberCount) [[likely]] {
+								if (auto step2 = dispatch::impl(value, iter, depth, context, indexNew2); step2.parse_result != parse_results::inactive_member) {
+									if (step2.parse_result == parse_results::active_member) {
+										antiHashStatesNew<memberCount, value_type>.values[index].store(indexNew2, std::memory_order_relaxed);
+									}
+									realignAfter(step2, index, indexNew2);
+									return step2;
+								}
+							}
+						}
+					} else {
+						if (auto indexNew2 = key_index_finder<value_type, context_type, options>::impl(iter, context); indexNew2 < memberCount) [[likely]] {
+							if (auto step2 = dispatch::impl(value, iter, depth, context, indexNew2); step2.parse_result != parse_results::inactive_member) {
+								return step2;
+							}
+						}
+					}
+				}
+				if (!cursor::template checkChar<'"'>(iter, context)) [[unlikely]] {
+					static_cast<void>(cursor::template reject<parse_statuses::missing_key_start>(iter, context));
+					return { iter, parse_results::failed };
+				}
+				if (!cursor::skipString(iter, context)) [[unlikely]] {
+					return { iter, parse_results::failed };
+				}
+				if (!cursor::collectObjectColon(iter, context)) [[unlikely]] {
+					return { iter, parse_results::failed };
+				}
+				if (!cursor::skipValue(iter, context)) [[unlikely]] {
+					return { iter, parse_results::failed };
+				}
+				switch (static_cast<uint64_t>(cursor::collectObjectSeparator(iter, depth, context))) {
+					case static_cast<uint64_t>(sep_results::cont): {
+						break;
+					}
+					case static_cast<uint64_t>(sep_results::ended): {
+						return { iter, parse_results::ended };
+					}
+					default: {
+						return { iter, parse_results::failed };
+					}
+				}
+			}
+		}
+	};
+#endif
+
 	template<parse_options options, typename json_entity_type> struct json_entity_parse : public json_entity_type {
 		static constexpr auto memberCount{ coreTupleSize<typename json_entity_type::class_type> };
 
@@ -682,6 +769,13 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				}
 			}
 			if constexpr (options.knownOrder) {
+				if constexpr (json_entity_type::index + 1 < memberCount) {
+					if (auto step = parse_types_impl<value_type, context_type, options>::template processIndex<json_entity_type::index + 1>(value, iter, depth, context);
+						step.parse_result != parse_results::inactive_member) [[likely]] {
+						realignAfter<json_entity_type::index>(step, json_entity_type::index + 1);
+						return step;
+					}
+				}
 				return processMissOutline(value, iter, depth, context);
 			} else {
 				while (true) {
@@ -758,65 +852,9 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			}
 		}
 
-		template<typename value_type, typename context_type> JSONIFIER_NOINLINE static parse_step<typename context_type::iterator_type> processMissOutline(value_type& value,
+		template<typename value_type, typename context_type> JSONIFIER_INLINE static parse_step<typename context_type::iterator_type> processMissOutline(value_type& value,
 			typename context_type::iterator_type iter, uint64_t depth, context_type& context) {
-			using cursor   = cursor_t<options, context_type>;
-			using dispatch = generate_dispatch_table_new<parse_types_impl, value_type, context_type, options, make_integer_sequence<memberCount>>;
-			while (true) {
-				if constexpr (memberCount == 1) {
-					if (auto step = parse_types_impl<value_type, context_type, options>::template processIndex<0>(value, iter, depth, context);
-						step.parse_result != parse_results::inactive_member) [[likely]] {
-						return step;
-					}
-				} else {
-					if constexpr (options.knownOrder) {
-						if (const uint64_t indexNew = antiHashStatesNew<memberCount, value_type>.values[json_entity_type::index].load(std::memory_order_relaxed);
-							indexNew < memberCount) [[likely]] {
-							if (auto step = dispatch::impl(value, iter, depth, context, indexNew); step.parse_result != parse_results::inactive_member) {
-								return step;
-							}
-							if (auto indexNew2 = key_index_finder<value_type, context_type, options>::impl(iter, context); indexNew2 < memberCount) [[likely]] {
-								if (auto step2 = dispatch::impl(value, iter, depth, context, indexNew2); step2.parse_result != parse_results::inactive_member) {
-									if (step2.parse_result == parse_results::active_member) {
-										antiHashStatesNew<memberCount, value_type>.values[json_entity_type::index].store(indexNew2, std::memory_order_relaxed);
-									}
-									return step2;
-								}
-							}
-						}
-					} else {
-						if (auto indexNew2 = key_index_finder<value_type, context_type, options>::impl(iter, context); indexNew2 < memberCount) [[likely]] {
-							if (auto step2 = dispatch::impl(value, iter, depth, context, indexNew2); step2.parse_result != parse_results::inactive_member) {
-								return step2;
-							}
-						}
-					}
-				}
-				if (!cursor::template checkChar<'"'>(iter, context)) [[unlikely]] {
-					static_cast<void>(cursor::template reject<parse_statuses::missing_key_start>(iter, context));
-					return { iter, parse_results::failed };
-				}
-				if (!cursor::skipString(iter, context)) [[unlikely]] {
-					return { iter, parse_results::failed };
-				}
-				if (!cursor::collectObjectColon(iter, context)) [[unlikely]] {
-					return { iter, parse_results::failed };
-				}
-				if (!cursor::skipValue(iter, context)) [[unlikely]] {
-					return { iter, parse_results::failed };
-				}
-				switch (static_cast<uint64_t>(cursor::collectObjectSeparator(iter, depth, context))) {
-					case static_cast<uint64_t>(sep_results::cont): {
-						break;
-					}
-					case static_cast<uint64_t>(sep_results::ended): {
-						return { iter, parse_results::ended };
-					}
-					default: {
-						return { iter, parse_results::failed };
-					}
-				}
-			}
+			return shared_miss_path<options, value_type, context_type>::impl(value, iter, depth, context, json_entity_type::index);
 		}
 
 		template<typename value_type, typename context_type> JSONIFIER_NOINLINE static parse_step<typename context_type::iterator_type> processIndexOutline(value_type& value,
@@ -863,6 +901,13 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				}
 			}
 			if constexpr (options.knownOrder) {
+				if constexpr (json_entity_type::index + 1 < memberCount) {
+					if (auto step = parse_types_impl<value_type, context_type, options>::template processIndex<json_entity_type::index + 1>(value, iter, depth, context);
+						step.parse_result != parse_results::inactive_member) [[likely]] {
+						realignAfter<json_entity_type::index>(step, json_entity_type::index + 1);
+						return step;
+					}
+				}
 				return processMissOutline(value, iter, depth, context);
 			} else {
 				while (true) {
@@ -958,11 +1003,16 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		}
 	};
 #else
-	template<typename... bases> struct parse_map : public bases... {
+	template<parse_options optionsNew, typename... bases> struct parse_map : public bases... {
 		template<typename value_type, typename iterator_type, typename context_type> JSONIFIER_INLINE_EXCEPT_MAC_GCC static parse_step<typename context_type::iterator_type>
 		iterateValues([[maybe_unused]] value_type& value, iterator_type iter, [[maybe_unused]] uint64_t depth, [[maybe_unused]] context_type& context) {
 			parse_step<typename context_type::iterator_type> step{ iter, parse_results::active_member };
 			static_cast<void>(((step = bases::processIndex(value, step.iter, depth, context), step.parse_result == parse_results::active_member) && ...));
+			if constexpr (optionsNew.knownOrder) {
+				if (step.parse_result == parse_results::realigned) [[unlikely]] {
+					step = iterateResumed(value, step, depth, context);
+				}
+			}
 			return step;
 		}
 
@@ -970,6 +1020,43 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		iterateValuesOutline([[maybe_unused]] value_type& value, iterator_type iter, [[maybe_unused]] uint64_t depth, [[maybe_unused]] context_type& context) {
 			parse_step<typename context_type::iterator_type> step{ iter, parse_results::active_member };
 			static_cast<void>(((step = bases::processIndexOutline(value, step.iter, depth, context), step.parse_result == parse_results::active_member) && ...));
+			if constexpr (optionsNew.knownOrder) {
+				if (step.parse_result == parse_results::realigned) [[unlikely]] {
+					step = iterateResumed(value, step, depth, context);
+				}
+			}
+			return step;
+		}
+
+		template<typename value_type, typename iterator_type, typename context_type> JSONIFIER_NOINLINE static parse_step<iterator_type>
+		iterateResumed(value_type& value, parse_step<iterator_type> step, uint64_t depth, context_type& context) {
+			static_cast<void>(((bases::index < step.resumeIndex ||
+								   (step = bases::processIndex(value, step.iter, depth, context),
+									   step.parse_result == parse_results::active_member || step.parse_result == parse_results::realigned)) &&
+				...));
+			return step.parse_result == parse_results::active_member || step.parse_result == parse_results::realigned ? iterateRemaining(value, step.iter, depth, context) : step;
+		}
+
+		template<typename value_type, typename iterator_type, typename context_type> JSONIFIER_NOINLINE static parse_step<typename context_type::iterator_type>
+		iterateRemaining(value_type& value, iterator_type iter, uint64_t depth, context_type& context) {
+			using cursor = cursor_t<optionsNew, context_type>;
+			parse_step<typename context_type::iterator_type> step{ iter, parse_results::active_member };
+			while (step.parse_result == parse_results::active_member) {
+				switch (static_cast<uint64_t>(cursor::collectObjectSeparator(step.iter, depth, context))) {
+					case static_cast<uint64_t>(sep_results::cont): {
+						break;
+					}
+					case static_cast<uint64_t>(sep_results::ended): {
+						step.parse_result = parse_results::ended;
+						return step;
+					}
+					default: {
+						step.parse_result = parse_results::failed;
+						return step;
+					}
+				}
+				static_cast<void>(((bases::index + 1 == sizeof...(bases) && (step = bases::processMissOutline(value, step.iter, depth, context), true)) || ...));
+			}
 			return step;
 		}
 	};
@@ -979,7 +1066,11 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<parse_options options, typename value_type, typename context_type, uint64_t... index>
 	struct get_parse_base<options, value_type, context_type, integer_sequence<index...>> {
+#if JSONIFIER_COMPILER_MSVC
 		using type = parse_map<json_entity_parse<options, remove_cvref_t<decltype(getBecauseOtherLibAuthorsResolve<index>(core<value_type>::parseValue))>>...>;
+#else
+		using type = parse_map<options, json_entity_parse<options, remove_cvref_t<decltype(getBecauseOtherLibAuthorsResolve<index>(core<value_type>::parseValue))>>...>;
+#endif
 	};
 
 	template<parse_options options, typename value_type, typename context_type> using parse_base_t =
@@ -1193,9 +1284,12 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	};
 
 	struct element_count_hint {
+		uint64_t previousMean{};
 		uint64_t previous{};
 		uint64_t current{};
 		uint64_t epoch{};
+		uint64_t count{};
+		uint64_t sum{};
 	};
 
 	template<typename value_type> static thread_local element_count_hint elementCountHint{};
@@ -1210,9 +1304,12 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	template<typename value_type> JSONIFIER_INLINE element_count_hint& documentHint() {
 		element_count_hint& hint{ elementCountHint<value_type> };
 		if (hint.epoch != parseEpoch) [[unlikely]] {
-			hint.previous = hint.current;
-			hint.current  = 0;
-			hint.epoch	  = parseEpoch;
+			hint.previousMean = hint.count > 0 ? (hint.sum + hint.count - 1) / hint.count : 0;
+			hint.previous	  = hint.current;
+			hint.current	  = 0;
+			hint.count		  = 0;
+			hint.sum		  = 0;
+			hint.epoch		  = parseEpoch;
 		}
 		return hint;
 	}
@@ -1223,8 +1320,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	template<typename value_type> JSONIFIER_INLINE void reserveFromHint(value_type& value) {
 		if constexpr (reserveable_types<value_type> && !raw_json_types<typename value_type::value_type>) {
 			const element_count_hint& hint{ documentHint<value_type>() };
-			const uint64_t highWater{ hint.previous > hint.current ? hint.previous : hint.current };
-			const uint64_t target{ highWater < maxHintedElements<value_type> ? highWater : maxHintedElements<value_type> };
+			const uint64_t mean{ hint.previousMean > 0 ? hint.previousMean : (hint.count > 0 ? (hint.sum + hint.count - 1) / hint.count : 0) };
+			const uint64_t target{ mean < maxHintedElements<value_type> ? mean : maxHintedElements<value_type> };
 			if constexpr (requires { value.capacity(); }) {
 				if (value.capacity() >= target) {
 					return;
@@ -1239,6 +1336,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			value.resize(newSize);
 		}
 		element_count_hint& hint{ documentHint<value_type>() };
+		hint.sum += newSize;
+		++hint.count;
 		if (newSize > hint.current) {
 			hint.current = newSize;
 		}

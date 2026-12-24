@@ -15,6 +15,8 @@ class Vcpkg
     private string $git;
     private string $sudo;
     private bool $firstBuildComplete = false;
+    private string $detectionRef = '';
+    private string $detectionSha512 = '';
 
     public function __construct()
     {
@@ -77,10 +79,32 @@ class Vcpkg
         return $status;
     }
 
+    private function resolveDetectionSource(): void
+    {
+        if (!empty($this->detectionSha512)) {
+            return;
+        }
+
+        $cmakeContent = file_get_contents('./cmake/jsonifier_detect_architecture.cmake');
+        if ($cmakeContent === false || !preg_match('/GIT_TAG\s+([0-9a-f]{40})\b/', $cmakeContent, $matches)) {
+            throw new RuntimeException("voided-hw-detection must be pinned to a full commit hash!");
+        }
+
+        $archiveUrl = 'https://github.com/nihilai-collective/voided-hw-detection/archive/' . $matches[1] . '.tar.gz';
+        $sha512     = hash_file('sha512', $archiveUrl);
+        if ($sha512 === false) {
+            throw new RuntimeException("Could not download $archiveUrl");
+        }
+
+        $this->detectionRef    = $matches[1];
+        $this->detectionSha512 = $sha512;
+    }
+
     public function constructPortAndVersionFile(string $sha512 = "0"): string
     {
         echo GREEN . "Construct portfile for " . $this->getVersion() . ", sha512: $sha512\n" . WHITE;
         chdir(getenv("HOME") . '/jsonifier');
+        $this->resolveDetectionSource();
 
         $portFileContent = 'vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
@@ -90,10 +114,20 @@ class Vcpkg
     HEAD_REF main
 )
 
+vcpkg_from_github(
+    OUT_SOURCE_PATH DETECTION_SOURCE_PATH
+    REPO nihilai-collective/voided-hw-detection
+    REF ' . $this->detectionRef . '
+    SHA512 ' . $this->detectionSha512 . '
+    HEAD_REF main
+)
+
 set(VCPKG_BUILD_TYPE release)
 
 vcpkg_cmake_configure(
     SOURCE_PATH "${SOURCE_PATH}"
+    OPTIONS
+        "-DFETCHCONTENT_SOURCE_DIR_VOIDED_HW_DETECTION=${DETECTION_SOURCE_PATH}"
 )
 
 vcpkg_cmake_install()
@@ -123,9 +157,9 @@ vcpkg_install_copyright(FILE_LIST "${SOURCE_PATH}/License.md" "${SOURCE_PATH}/Th
 
     public function updateVersionFile(): void
     {
-        echo GREEN . "Updating VERSION file to " . $this->getVersion() . "\n" . WHITE;
+        echo GREEN . "Updating Version file to " . $this->getVersion() . "\n" . WHITE;
         chdir(getenv("HOME") . '/jsonifier');
-        file_put_contents('./VERSION', $this->getVersion() . "\n");
+        file_put_contents('./Version', $this->getVersion() . "\n");
     }
 
     public function firstBuild(string $portFileContent): string

@@ -179,6 +179,47 @@ namespace prettifier_tests {
 			return failed && succeeded && !parser.hasError() && buffer == "{\n   \"a\": 1\n}";
 		});
 
+		rt_ut::unit_test<"buffer_prettify_input_with_whitespace_between_tokens", true>::assert_eq(
+			std::string{ "{\n   \"a\": [\n      1,\n      true,\n      null\n   ],\n   \"b\": \"x y\"\n}" }, [&] {
+				return prettifyInto(std::string{ " { \"a\" : [ 1 ,\t true\r\n, null ] ,\n \"b\" : \"x y\" } \n" });
+			});
+
+		rt_ut::unit_test<"buffer_prettify_already_prettified_input_is_unchanged", true>::assert_eq(buildExpectedNestedArrays(50), [&] {
+			return prettifyInto(buildExpectedNestedArrays(50));
+		});
+
+		rt_ut::unit_test<"buffer_prettify_whitespace_inside_empty_containers", true>::assert_eq(std::string{ "{\n   \"a\": [],\n   \"b\": {}\n}" }, [&] {
+			return prettifyInto(std::string{ "{\"a\":[ ],\"b\":{ \n }}" });
+		});
+
+		rt_ut::unit_test<"buffer_prettify_keeps_trailing_whitespace_inside_strings", true>::assert_eq(std::string{ "[\n   \"a  \",\n   \" \\\" \"\n]" }, [&] {
+			return prettifyInto(std::string{ "[\"a  \" , \" \\\" \" ]" });
+		});
+
+		rt_ut::unit_test<"buffer_prettify_bare_number_with_surrounding_whitespace", true>::assert_eq(std::string{ "42" }, [&] {
+			return prettifyInto(std::string{ "  42 \n" });
+		});
+
+		rt_ut::unit_test<"buffer_prettify_whitespace_only_input_returns_false_and_reports_error", true>::assert_eq(true, [&] {
+			std::string buffer{};
+			bool success = parser.prettifyJson(std::string{ " \n\t " }, buffer);
+			return !success && parser.hasError();
+		});
+
+		rt_ut::unit_test<"buffer_prettify_numbers_separated_by_whitespace_returns_false_and_reports_error", true>::assert_eq(true, [&] {
+			std::string buffer{};
+			bool success = parser.prettifyJson(std::string{ "[1 2]" }, buffer);
+			return !success && parser.hasError() && buffer.empty();
+		});
+
+		rt_ut::unit_test<"buffer_prettify_minified_option_matches_default", true>::assert_eq(
+			std::string{ "{\n   \"a\": [\n      1,\n      -2.5e3,\n      true,\n      null\n   ],\n   \"b\": \"x y \",\n   \"c\": {}\n}" }, [&] {
+				std::string input{ R"({"a":[1,-2.5e3,true,null],"b":"x y ","c":{}})" };
+				std::string buffer{};
+				bool success = parser.prettifyJson<jsonifier::prettify_options{ .minified = true }>(input, buffer);
+				return success && buffer == prettifyInto(input) ? buffer : std::string{ "FAILED" };
+			});
+
 		std::cout << "JSON Prettifier validation tests complete." << std::endl;
 	}
 

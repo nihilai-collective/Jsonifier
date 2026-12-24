@@ -128,10 +128,14 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	inline constexpr uint64_t maxSerializeInlineCost{ 24 };
 #else
 	inline constexpr uint64_t maxParseInlineCost{ 64 };
-	inline constexpr uint64_t maxSerializeInlineCost{ 16 };
+	inline constexpr uint64_t maxSerializeInlineCost{ 17 };
 #endif
 
 	template<typename value_type, codegen_directions direction, uint64_t budget> struct codegen_cost;
+
+	template<uint64_t budget> consteval bool fitsCodegenBudget(uint64_t total) noexcept {
+		return total <= budget;
+	}
 
 	template<uint64_t budget> consteval uint64_t saturateCodegenCost(uint64_t total) noexcept {
 		return total > budget ? budget + 1 : total;
@@ -214,7 +218,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	};
 
 	template<typename value_type, codegen_directions direction, uint64_t budget> inline constexpr bool inlineCodegen{
-		codegen_cost<base_t<value_type>, direction, budget>::value <= budget
+		fitsCodegenBudget<budget>(codegen_cost<base_t<value_type>, direction, budget>::value)
 	};
 
 }
