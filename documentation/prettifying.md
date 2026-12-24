@@ -43,6 +43,9 @@ The full set:
 |--------|---------|---------|
 | `indentSize` | `3` | Number of `indentChar` characters per indent level. |
 | `indentChar` | `' '` | Character used for indentation. Set to `'\t'` for tab-based indenting. |
+| `minified` | `false` | Promise that the input has no whitespace between tokens, which skips whitespace handling and runs faster. |
+
+By default the input may contain any whitespace between tokens, so already-prettified documents can be re-indented. Only set `minified = true` when you know the input is minified: input that breaks the promise is rejected or keeps stray whitespace in its output.
 
 The template argument is evaluated at compile time; different option sets produce different specialized code paths.
 
