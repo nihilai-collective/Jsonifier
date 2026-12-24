@@ -25,7 +25,7 @@
 Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to read and write JSON **1.9x to 2.2x faster than Glaze** and **1.8x to 2.8x faster than simdjson**, across every major compiler and both x86-64 and ARM64. ([Nov 30, 2026 results](https://github.com/nihilai-collective/Json-Performance))
 
 * **Schema-aware (reflected structs):** 1008 wins, 13 ties, and 24 losses in 1045 head-to-head tests against Glaze and simdjson on Linux, macOS, and Windows.
-* **Faster reads:** geometric-mean parse throughput is 1.35x to 1.51x that of Glaze, 1.67x to 2.08x that of simdjson On Demand, and 1.39x to 1.41x that of simdjson's C++26 reflection reader on both GCC builds.
+* **Faster reads:** geometric-mean parse throughput is 1.35x to 1.51x that of Glaze, 1.67x to 2.08x that of simdjson On Demand, and 1.39x to 1.41x that of simdjson's C++26 reflection reader on every GCC build.
 * **Faster writes:** geometric-mean serialization throughput is 2.37x to 3.56x that of Glaze and 5.25x to 5.88x that of simdjson's C++26 reflection writer.
 * **Generic (schemaless) parsing:** 1756 wins, 10 ties, and 34 losses in 1800 head-to-head tests against simdjson On Demand, running 1.29x to 1.43x faster across all five builds.
 * **Portable:** CI-verified on GCC, Clang, and MSVC, on both the detected SIMD backend (whatever the runner's CPU supports, such as AVX-512 on x86-64 or NEON on arm64 macOS) and the pure-scalar fallback.
