@@ -53,7 +53,7 @@ namespace jsonifier::internal {
 
 		template<parse_options options> inline uint64_t indexGenericWindow(read_buffer_ptr rootIter, uint64_t length) noexcept {
 			document_state& state{ derivedRef.genericStorage().stateFor() };
-			derivedRef.section.template reset<options.minified, false>(rootIter, length);
+			derivedRef.section.template reset<options.minified, true>(rootIter, length);
 			state.tape	  = derivedRef.section.begin();
 			state.tapeEnd = derivedRef.section.end();
 			return derivedRef.section.getTapeCount();

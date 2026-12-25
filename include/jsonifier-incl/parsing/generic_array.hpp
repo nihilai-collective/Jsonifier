@@ -23,7 +23,9 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> parseNumber(number_type& value, read_buffer_ptr valueStart, read_buffer_ptr valueEnd,
 			read_buffer_ptr docEnd) noexcept {
-			if constexpr (float_types<number_type>) {
+			if constexpr (std::is_same_v<number_type, double> && shape == number_shapes::general) {
+				return tape_double_parser::impl(value, valueStart, valueEnd, docEnd);
+			} else if constexpr (float_types<number_type>) {
 				return float_parser<number_type>::template parseFloat<shape>(value, valueStart, valueEnd);
 			} else if constexpr (shape == number_shapes::short_integer) {
 				return short_integer_parser<number_type>::parseInt(value, valueStart, docEnd);
