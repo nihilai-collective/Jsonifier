@@ -72,7 +72,7 @@ namespace jsonifier::generic {
 #else
 		static constexpr uint32_t indexThreshold{ 8 };
 #endif
-		static constexpr bool scansFieldsInline{ JSONIFIER_COMPILER_GCC && (JSONIFIER_AVX512 || !minified) };
+		static constexpr bool scansFieldsInline{ !minified || (JSONIFIER_COMPILER_GCC && JSONIFIER_AVX512) };
 		static constexpr uint16_t commaQuote{ 0x222C };
 		static constexpr uint32_t wrapThreshold{ 2 };
 		static constexpr uint32_t trailCapacity{ internal::field_trail::capacity };
