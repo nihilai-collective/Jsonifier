@@ -156,14 +156,15 @@ namespace jsonifier::generic {
 					found = escapeAwareRetryOutline(doc, open, depth, key, scanStart);
 				}
 				return found;
+			} else {
+				internal::read_structural_index_ptr position{ expectedPosition<true>(key) };
+				parse_statuses status{ parse_statuses::success };
+				if (position == nullptr) [[unlikely]] {
+					status	 = laterField(doc, open, depth, key);
+					position = doc->cursor;
+				}
+				return value{ doc, position, depth, status };
 			}
-			internal::read_structural_index_ptr position{ expectedPosition<true>(key) };
-			parse_statuses status{ parse_statuses::success };
-			if (position == nullptr) [[unlikely]] {
-				status	 = laterField(doc, open, depth, key);
-				position = doc->cursor;
-			}
-			return value{ doc, position, depth, status };
 		}
 
 		JSONIFIER_INLINE parse_statuses error() const noexcept {
