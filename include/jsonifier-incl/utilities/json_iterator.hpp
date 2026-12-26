@@ -120,14 +120,16 @@ namespace jsonifier::internal {
 			return simdBytesPerBlock;
 		}
 
-		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> impl(unrestrict_t<read_buffer_ptr> iter, read_buffer_ptr end) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> impl(unrestrict_t<read_buffer_ptr> iter, read_buffer_ptr end, uint64_t depth = 0) noexcept {
+			if (depth == 0 && end - iter >= 2 && (iter[1] | 0x20) == uint_c_v<'}'>) {
+				return iter + 2;
+			}
 			const jsonifier_simd_int_t bsRegister{ simd::setValues<jsonifier_simd_int_t, '\\'>() };
 			const jsonifier_simd_int_t quoteRegister{ simd::setValues<jsonifier_simd_int_t, '"'>() };
 			const jsonifier_simd_int_t spaceMask{ simd::setValues<jsonifier_simd_int_t, 0x20>() };
 			const jsonifier_simd_int_t openRegister{ simd::setValues<jsonifier_simd_int_t, '{'>() };
 			const jsonifier_simd_int_t closeRegister{ simd::setValues<jsonifier_simd_int_t, '}'>() };
 			simd::rope_detector<rope_block> rope{};
-			uint64_t depth{};
 			while (static_cast<uint64_t>(end - iter) >= simdBytesPerBlock) {
 				if (const uint64_t offset = closerOffset(rope, loadBlock(iter), depth, bsRegister, quoteRegister, spaceMask, openRegister, closeRegister);
 					offset < simdBytesPerBlock) {
@@ -267,7 +269,21 @@ namespace jsonifier::internal {
 			return checkChar<charToCheck>(iter, context) ? (static_cast<void>(++iter), true) : false;
 		}
 
-		template<typename context_type> JSONIFIER_INLINE static bool skipRemainingObject(read_buffer_ptr& iter, uint64_t depth, context_type& context) noexcept {
+		template<typename context_type> JSONIFIER_INLINE static bool skipRemainingObject(read_buffer_ptr& iter, [[maybe_unused]] uint64_t depth, context_type& context) noexcept {
+#if JSONIFIER_ANY_AVX || (JSONIFIER_NEON && !JSONIFIER_SVE2)
+			if (!checkChar<'"'>(iter, context)) [[unlikely]] {
+				return reject<parse_statuses::missing_key_start>(iter, context);
+			}
+			const unrestrict_t<read_buffer_ptr> after{ container_skipper::impl(iter, context.endIter, 1) };
+			if (!after) [[unlikely]] {
+				return reject<parse_statuses::unexpected_string_end>(context.endIter, context);
+			}
+			if (after[-1] != uint_c_v<'}'>) [[unlikely]] {
+				return reject<parse_statuses::missing_comma>(after - 1, context);
+			}
+			iter = after;
+			return true;
+#else
 			while (true) {
 				if constexpr (parseOpts.nullTerminated) {
 					if (*iter != uint_c_v<'"'>) [[unlikely]] {
@@ -294,6 +310,7 @@ namespace jsonifier::internal {
 					return false;
 				}
 			}
+#endif
 		}
 
 		template<typename context_type> JSONIFIER_INLINE static bool objectStart(read_buffer_ptr& iter, uint64_t depth, context_type& context) noexcept {
@@ -846,7 +863,24 @@ namespace jsonifier::internal {
 			return checkChar<charToCheck>(iter, context) ? (static_cast<void>(++iter), true) : false;
 		}
 
-		template<typename context_type> JSONIFIER_INLINE static bool skipRemainingObject(read_buffer_ptr& iter, uint64_t depth, context_type& context) noexcept {
+		template<typename context_type> JSONIFIER_INLINE static bool skipRemainingObject(read_buffer_ptr& iter, [[maybe_unused]] uint64_t depth, context_type& context) noexcept {
+#if JSONIFIER_ANY_AVX || (JSONIFIER_NEON && !JSONIFIER_SVE2)
+			if (atWhitespace(iter, context)) [[unlikely]] {
+				skipWhitespaceScalar(iter, context);
+			}
+			if (!checkChar<'"'>(iter, context)) [[unlikely]] {
+				return reject<parse_statuses::missing_key_start>(iter, context);
+			}
+			const unrestrict_t<read_buffer_ptr> after{ container_skipper::impl(iter, context.endIter, 1) };
+			if (!after) [[unlikely]] {
+				return reject<parse_statuses::unexpected_string_end>(context.endIter, context);
+			}
+			if (after[-1] != uint_c_v<'}'>) [[unlikely]] {
+				return reject<parse_statuses::missing_comma>(after - 1, context);
+			}
+			iter = after;
+			return true;
+#else
 			while (true) {
 				if (atWhitespace(iter, context)) [[unlikely]] {
 					skipWhitespaceScalar(iter, context);
@@ -881,6 +915,7 @@ namespace jsonifier::internal {
 					}
 				}
 			}
+#endif
 		}
 
 		template<parse_statuses parse_status, typename context_type> JSONIFIER_INLINE static bool reject(read_buffer_ptr iter, context_type& context) noexcept {
