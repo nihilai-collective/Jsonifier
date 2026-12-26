@@ -26,9 +26,24 @@ jobs:
 
       - name: Fetch Json-Performance results
         run: |
-          for branch in main benchmarking-avx512-main generic-parsing-main generic-parsing-avx512-main stage-1-parsing-main stage-1-parsing-avx512-main; do
-            git clone -q --depth 1 --filter=blob:none --sparse --branch "$branch" https://github.com/nihilai-collective/Json-Performance.git "jp-data/$branch"
-            git -C "jp-data/$branch" sparse-checkout set csv
+          url=https://github.com/nihilai-collective/Json-Performance.git
+          published=$(git ls-remote --heads "$url" | sed 's|.*refs/heads/||')
+          fetch() {
+            git clone -q --depth 1 --filter=blob:none --sparse --branch "$1" "$url" "jp-data/$1"
+            git -C "jp-data/$1" sparse-checkout set csv
+          }
+          for branch in main generic-parsing-main stage-1-parsing-main; do
+            fetch "$branch"
+          done
+          for suite in benchmarking generic-parsing stage-1-parsing; do
+            for vendor in amd intel; do
+              branch="$suite-avx512-$vendor-main"
+              if grep -qxF "$branch" <<< "$published"; then
+                fetch "$branch"
+              else
+                echo "::notice::$branch is not published yet, leaving it out of the ReadMe"
+              fi
+            done
           done
 
       - name: Rewrite ReadMe dashboard
@@ -42,20 +57,29 @@ jobs:
           ORDER = ['Linux-GCC', 'Linux-Clang', 'macOS-GCC', 'macOS-Clang', 'Windows-MSVC']
           LABEL = {'Linux-GCC': 'Linux GCC', 'Linux-Clang': 'Linux Clang', 'macOS-GCC': 'macOS GCC',
                    'macOS-Clang': 'macOS Clang', 'Windows-MSVC': 'Windows MSVC'}
+
+
+          def variants(base, wide):
+              found = [(base, 'AVX2 / NEON', '')]
+              for vendor in ('AMD', 'Intel'):
+                  found.append((f'{wide}-{vendor.lower()}-main', f'AVX-512 ({vendor})', f' ({vendor} AVX-512)'))
+              return [v for v in found if os.path.isdir(os.path.join(DATA, v[0]))]
+
+
           SUITES = [
-              ('Schema-aware', 'main', 'benchmarking-avx512-main', 'jsonifier (combined)',
+              ('Schema-aware', variants('main', 'benchmarking-avx512'), 'jsonifier (combined)',
                [('Glaze', 'glaze'), ('simdjson', 'simdjson')]),
-              ('Generic (schemaless)', 'generic-parsing-main', 'generic-parsing-avx512-main', 'jsonifier (generic)',
+              ('Generic (schemaless)', variants('generic-parsing-main', 'generic-parsing-avx512'), 'jsonifier (generic)',
                [('simdjson On Demand', 'simdjson (ondemand)')]),
-              ('Stage-1 (structural indexing)', 'stage-1-parsing-main', 'stage-1-parsing-avx512-main', 'jsonifier (stage-1)',
+              ('Stage-1 (structural indexing)', variants('stage-1-parsing-main', 'stage-1-parsing-avx512'), 'jsonifier (stage-1)',
                [('simdjson stage 1', 'simdjson (stage-1)')]),
           ]
 
 
           def load(path):
               with open(path, encoding='utf-8') as f:
-                  lines = [l for l in f if not l.startswith('#') and l.strip()]
-              return {r['Library']: float(r['Throughput (MB/s)']) for r in csv.DictReader(lines)}
+                  lines = [l.replace('Throughput (MB/s)', 'Throughput (MiB/s)') for l in f if not l.startswith('#') and l.strip()]
+              return {r['Library']: float(r['Throughput (MiB/s)']) for r in csv.DictReader(lines)}
 
 
           def tests(branch, plat):
@@ -126,27 +150,27 @@ jobs:
               return [p for p in ORDER if os.path.isdir(os.path.join(DATA, branch, 'csv', p))]
 
 
-          def build_label(st, plat, isa):
+          def build_label(st, plat, suffix):
               comp = st['platforms'][plat.lower()]['compiler'].split('-', 1)[1]
-              return f'{LABEL[plat]} {comp}' + (' (AVX-512)' if isa else '')
+              return f'{LABEL[plat]} {comp}{suffix}'
 
 
           def dashboard():
               out, board, total = [], [], {'wins': 0, 'ties': 0, 'losses': 0}
               sections = []
-              for title, base, wide, library, rivals in SUITES:
+              for title, branches, library, rivals in SUITES:
                   rows = []
-                  for branch, isa in ((base, False), (wide, True)):
+                  for branch, isa, suffix in branches:
                       st = stats(branch)
                       t = pick(st['summary'], library)
                       for k in total:
                           total[k] += t[k]
                       everything = [r for p in platforms(branch) for r in ratios(branch, p)]
-                      board.append(f"| {title} | {'AVX-512' if isa else 'AVX2 / NEON'} | {len(platforms(branch))} | **{t['wins']}** | {t['ties']} | {t['losses']} | **{rate(t)}** | **{fmt(geomean(everything))}** |")
+                      board.append(f"| {title} | {isa} | {len(platforms(branch))} | **{t['wins']}** | {t['ties']} | {t['losses']} | **{rate(t)}** | **{fmt(geomean(everything))}** |")
                       for plat in platforms(branch):
                           pt = pick(st['platforms'][plat.lower()]['wtl'], library)
                           cells = ' | '.join(fmt(ratio(branch, plat, prefix)) for _, prefix in rivals)
-                          rows.append(f'| {build_label(st, plat, isa)} | {cells} | {wtl(pt)} | {rate(pt)} |')
+                          rows.append(f'| {build_label(st, plat, suffix)} | {cells} | {wtl(pt)} | {rate(pt)} |')
                   head = ' | '.join(f'vs {name}' for name, _ in rivals)
                   sections.append((title, head, len(rivals), rows))
               out.append('### Scoreboard')
@@ -167,8 +191,8 @@ jobs:
               return '\n'.join(out)
 
 
-          SCHEMA = SUITES[0][1:3]
-          GENERIC = SUITES[1][1:3]
+          SCHEMA = [branch for branch, _, _ in SUITES[0][1]]
+          GENERIC = [branch for branch, _, _ in SUITES[1][1]]
           cols = {k: [] for k in ('g', 's', 'o', 'rg', 'rs', 'rr', 'wg', 'ws')}
           for branch in SCHEMA:
               for plat in platforms(branch):
