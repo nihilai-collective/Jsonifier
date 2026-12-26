@@ -22,12 +22,12 @@
 ##### *Often more than slightly.
 
 ----
-Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to read and write JSON **1.9x to 2.2x faster than Glaze** and **1.4x to 2.8x faster than simdjson**, across every major compiler and both x86-64 and ARM64. ([Nov 30, 2026 to Dec 23, 2026 results](https://github.com/nihilai-collective/Json-Performance))
+Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to read and write JSON **1.9x to 2.2x faster than Glaze** and **1.4x to 2.8x faster than simdjson**, across every major compiler and both x86-64 and ARM64. ([Nov 30, 2026 to Dec 25, 2026 results](https://github.com/nihilai-collective/Json-Performance))
 
-* **Schema-aware (reflected structs):** 1662 wins, 18 ties, and 28 losses in 1708 head-to-head tests against Glaze and simdjson on Linux, macOS, and Windows.
+* **Schema-aware (reflected structs):** 1659 wins, 17 ties, and 32 losses in 1708 head-to-head tests against Glaze and simdjson on Linux, macOS, and Windows.
 * **Faster reads:** geometric-mean parse throughput is 1.35x to 1.60x that of Glaze, 1.44x to 2.08x that of simdjson On Demand, and 1.38x to 1.41x that of simdjson's C++26 reflection reader on every GCC build.
-* **Faster writes:** geometric-mean serialization throughput is 2.37x to 3.56x that of Glaze and 4.80x to 5.88x that of simdjson's C++26 reflection writer.
-* **Generic (schemaless) parsing:** 2996 wins, 25 ties, and 51 losses in 3072 head-to-head tests against simdjson On Demand, running 1.29x to 1.56x faster across all 8 builds.
+* **Faster writes:** geometric-mean serialization throughput is 2.37x to 3.56x that of Glaze and 4.90x to 5.88x that of simdjson's C++26 reflection writer.
+* **Generic (schemaless) parsing:** 3002 wins, 16 ties, and 54 losses in 3072 head-to-head tests against simdjson On Demand, running 1.29x to 1.54x faster across all 8 builds.
 * **Portable:** CI-verified on GCC, Clang, and MSVC, on both the detected SIMD backend (whatever the runner's CPU supports, such as AVX-512 on x86-64 or NEON on arm64 macOS) and the pure-scalar fallback.
 * **Strict:** fully [RFC8259](https://datatracker.ietf.org/doc/html/rfc8259) compliant.
 
@@ -37,12 +37,13 @@ Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to re
 | Suite | ISA | Builds | Wins | Ties | Losses | Win rate | Geomean vs fastest rival |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | Schema-aware | AVX2 / NEON | 5 | **1008** | 13 | 24 | **96.5%** | **1.74x** |
-| Schema-aware | AVX-512 | 3 | **654** | 5 | 4 | **98.6%** | **1.75x** |
+| Schema-aware | AVX-512 (AMD) | 3 | **651** | 4 | 8 | **98.2%** | **1.75x** |
 | Generic (schemaless) | AVX2 / NEON | 5 | **1756** | 10 | 34 | **97.6%** | **1.37x** |
-| Generic (schemaless) | AVX-512 | 3 | **1240** | 15 | 17 | **97.5%** | **1.41x** |
+| Generic (schemaless) | AVX-512 (AMD) | 3 | **1246** | 6 | 20 | **98.0%** | **1.40x** |
 | Stage-1 (structural indexing) | AVX2 / NEON | 5 | **133** | 6 | 6 | **91.7%** | **1.26x** |
-| Stage-1 (structural indexing) | AVX-512 | 3 | **87** | 0 | 0 | **100.0%** | **1.37x** |
-| **Total** | | | **4878** | **49** | **85** | **97.3%** | |
+| Stage-1 (structural indexing) | AVX-512 (AMD) | 3 | **87** | 0 | 0 | **100.0%** | **1.37x** |
+| Stage-1 (structural indexing) | AVX-512 (Intel) | 3 | **85** | 2 | 0 | **97.7%** | **1.32x** |
+| **Total** | | | **4966** | **41** | **92** | **97.4%** | |
 
 ### Schema-aware
 
@@ -53,9 +54,9 @@ Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to re
 | macOS GCC 16.2.0 | 2.17x | 2.75x | 182-12-15 | 87.1% |
 | macOS Clang 23.1.6 | 2.03x | 2.06x | 204-1-4 | 97.6% |
 | Windows MSVC 19.52.37029.0 | 1.88x | 1.83x | 204-0-5 | 97.6% |
-| Linux GCC 16.2.0 (AVX-512) | 2.09x | 2.50x | 220-1-0 | 99.5% |
-| Linux Clang 24.0.0 (AVX-512) | 2.11x | 1.45x | 221-0-0 | 100.0% |
-| Windows MSVC 19.52.37032.0 (AVX-512) | 1.92x | 1.57x | 213-4-4 | 96.4% |
+| Linux GCC 16.2.0 (AMD AVX-512) | 2.09x | 2.53x | 219-1-1 | 99.1% |
+| Linux Clang 24.0.0 (AMD AVX-512) | 2.11x | 1.45x | 221-0-0 | 100.0% |
+| Windows MSVC 19.52.37032.0 (AMD AVX-512) | 1.92x | 1.57x | 211-3-7 | 95.5% |
 
 ### Generic (schemaless)
 
@@ -66,9 +67,9 @@ Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to re
 | macOS GCC 16.2.0 | 1.41x | 350-5-5 | 97.2% |
 | macOS Clang 23.1.6 | 1.43x | 342-5-13 | 95.0% |
 | Windows MSVC 19.52.37029.0 | 1.36x | 358-0-2 | 99.4% |
-| Linux GCC 16.0.1 (AVX-512) | 1.31x | 411-6-7 | 96.9% |
-| Linux Clang 24.0.0 (AVX-512) | 1.37x | 411-5-8 | 96.9% |
-| Windows MSVC 19.52.37032.0 (AVX-512) | 1.56x | 418-4-2 | 98.6% |
+| Linux GCC 16.0.1 (AMD AVX-512) | 1.30x | 406-5-13 | 95.8% |
+| Linux Clang 24.0.0 (AMD AVX-512) | 1.39x | 422-0-2 | 99.5% |
+| Windows MSVC 19.52.37032.0 (AMD AVX-512) | 1.54x | 418-1-5 | 98.6% |
 
 ### Stage-1 (structural indexing)
 
@@ -79,9 +80,12 @@ Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to re
 | macOS GCC 16.2.0 | 1.35x | 27-2-0 | 93.1% |
 | macOS Clang 23.1.7 | 1.19x | 19-4-6 | 65.5% |
 | Windows MSVC 19.52.37029.0 | 1.31x | 29-0-0 | 100.0% |
-| Linux GCC 16.0.1 (AVX-512) | 1.44x | 29-0-0 | 100.0% |
-| Linux Clang 24.0.0 (AVX-512) | 1.32x | 29-0-0 | 100.0% |
-| Windows MSVC 19.52.37032.0 (AVX-512) | 1.34x | 29-0-0 | 100.0% |
+| Linux GCC 16.0.1 (AMD AVX-512) | 1.44x | 29-0-0 | 100.0% |
+| Linux Clang 24.0.0 (AMD AVX-512) | 1.30x | 29-0-0 | 100.0% |
+| Windows MSVC 19.52.37032.0 (AMD AVX-512) | 1.36x | 29-0-0 | 100.0% |
+| Linux GCC 16.0.1 (Intel AVX-512) | 1.41x | 28-1-0 | 96.6% |
+| Linux Clang 24.0.0 (Intel AVX-512) | 1.28x | 28-1-0 | 96.6% |
+| Windows MSVC 19.52.37032.0 (Intel AVX-512) | 1.29x | 29-0-0 | 100.0% |
 
 <sub>Geometric mean of per-test throughput ratios: Jsonifier's best variant against each competitor's best variant ("fastest rival" takes the fastest non-Jsonifier library per test). W-T-L is Jsonifier's head-to-head record, decided by Welch's t-test. Glaze has no schemaless or stage-1 entry.</sub>
 <!-- dashboard:end -->
