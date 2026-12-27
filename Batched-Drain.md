@@ -2,13 +2,13 @@
 
 **Nihilai Collective Corp: Engineering Papers**  
 *Nihilai Collective Corp*  
-*Jsonifier, November 2026*  
+*Jsonifier, December 2026*  
 
 ---
 
 ## Abstract
 
-Structural indexing, the transformation of raw JSON text into a compact tape of structural character positions, has been the foundational pass of every high-performance JSON parser since simdjson established the SIMD two-stage paradigm in 2019. This paper documents the architecture of Jsonifier's stage-1 implementation and contrasts it point-by-point against simdjson's generic stage 1 (json_structural_indexer.h, master branch, retrieved July 2026). We identify six architectural divergences: (1) a batched bit-drain that decouples mask production from tape emission; (2) an AVX-512 compress drain that is the batched architecture's native drain rather than an override retrofitted into a word-interleaved one; (3) per-compiler step geometry ranging from 128 bytes to 512 bytes per iteration; (4) UTF-8 validation fused register-by-register into string unescaping, riding loads the unescape loop already performs and carried across SIMD width transitions via a three-byte state, where simdjson validates the entire buffer in stage 1, as filler work on every block its scan loads; (5) a compile-time minified specialization that deletes whitespace classification from the scan entirely; and (6) precomputed popcount accumulation replacing incremental tail advancement. For short inputs, a lone-value scan writes a single scalar's tape with no vector work, and a width-tiered tail classifies a final remainder of at most 32 bytes with narrower registers and no scan loop at all. We further argue that validation placement should follow access patterns: Jsonifier deliberately places unescaped-control-character validation in stage 2, where string bytes are already resident in registers, rather than in stage 1, and we present full conformance results across an 8-configuration test matrix as evidence that this placement loses no correctness. Benchmarks across eight platform/compiler combinations (five AVX2/NEON, three AVX-512) validate the design, including perfect sweeps against simdjson on six of the eight, and a structural-tape comparison across eight builds confirms that both libraries emit identical structural positions, 2,634,960 per build, with zero mismatches. Every benchmark and every correctness check in this paper ran against the same Jsonifier code.
+Structural indexing, the transformation of raw JSON text into a compact tape of structural character positions, has been the foundational pass of every high-performance JSON parser since simdjson established the SIMD two-stage paradigm in 2019. This paper documents the architecture of Jsonifier's stage-1 implementation and contrasts it point-by-point against simdjson's generic stage 1 (json_structural_indexer.h, master branch, retrieved July 2026). We identify six architectural divergences: (1) a batched bit-drain that decouples mask production from tape emission; (2) an AVX-512 compress drain that is the batched architecture's native drain rather than an override retrofitted into a word-interleaved one; (3) per-compiler step geometry ranging from 128 bytes to 512 bytes per iteration; (4) UTF-8 validation confined to string bytes and moved out of stage 1, on AVX-512 fused register-by-register into the loop that unescapes the string, where simdjson validates the entire buffer in stage 1, as filler work on every block its scan loads; (5) a compile-time minified specialization that deletes whitespace classification from the scan entirely; and (6) precomputed popcount accumulation replacing incremental tail advancement. For short inputs, a lone-value scan writes a single scalar's tape with no vector work, and a width-tiered tail classifies a final remainder of at most 32 bytes with narrower registers and no scan loop at all. We further argue that validation placement should follow access patterns: Jsonifier deliberately places unescaped-control-character validation in stage 2, where string bytes are already resident in registers, rather than in stage 1, and we present full conformance results across an 8-configuration test matrix as evidence that this placement loses no correctness. Benchmarks across eleven platform/compiler combinations (five AVX2/NEON, three AVX-512 on AMD and three on Intel) give 296 wins, 9 ties and 14 losses against simdjson over 319 tests, with all 87 AVX2 tests and all 87 AMD tests won. A structural-tape comparison across eight builds confirms that both libraries emit identical structural positions, 4,312,236 per build, with zero mismatches. Every benchmark and every correctness check in this paper ran against the same Jsonifier library code.
 
 ---
 
@@ -16,11 +16,11 @@ Structural indexing, the transformation of raw JSON text into a compact tape of 
 
 In 2019, Langdale and Lemire [1] demonstrated that JSON parsing need not be a byte-at-a-time state machine. simdjson's two-stage architecture (a SIMD-heavy first pass that locates every structural character and validates UTF-8, followed by a second pass that materializes values using the resulting index) established the design vocabulary that every subsequent high-performance parser has worked within. Jsonifier is no exception: its stage 1 is a direct descendant of that lineage. The odd-backslash escape-resolution arithmetic, the prefix-XOR in-string masking, the pseudo-structural character definition, and the lookup4 UTF-8 validation tables all trace their ancestry to simdjson, and Jsonifier's source acknowledges this debt explicitly.
 
-This paper is not about the shared foundation. It is about the divergences: the places where Jsonifier's stage 1 departs from simdjson's design, why those departures were made, and what they are worth empirically. Some of the divergences are microarchitectural (how bit masks are drained to the tape), some are build-system-level (per-compiler tuning of loop geometry), and one is philosophical (where in the pipeline validation belongs). Together they produce a stage 1 that wins the large majority of head-to-head benchmark comparisons across eight platform/compiler combinations, emits a structural tape identical to simdjson's on every tested document, and passes the complete JSON conformance suite in all eight of Jsonifier's tested parse-option configurations.
+This paper is not about the shared foundation. It is about the divergences: the places where Jsonifier's stage 1 departs from simdjson's design, why those departures were made, and what they are worth empirically. Some of the divergences are microarchitectural (how bit masks are drained to the tape), some are build-system-level (per-compiler tuning of loop geometry), and one is philosophical (where in the pipeline validation belongs). Together they produce a stage 1 that wins the large majority of head-to-head benchmark comparisons across eleven platform/compiler combinations, emits a structural tape identical to simdjson's on every tested document, and passes the complete JSON conformance suite in all eight of Jsonifier's tested parse-option configurations.
 
 The scope of this paper is stage 1 only: the pass that consumes raw bytes and produces the structural index tape. The overall fused parse architecture, on-demand key handling, out-of-order key resolution, and stage-2 value materialization are covered in the companion paper, "Two Stages, On Demand" [5]. Where a design decision in stage 1 only makes sense in light of a stage-2 property, we state the property and defer the details.
 
-The remainder of this paper proceeds as follows. Section 2 briefly establishes the shared foundation to make the divergences legible. Sections 3 through 8 present the six divergences in order of impact: the batched drain (§3), the AVX-512 compress drain (§4), per-compiler step geometry (§5), UTF-8 validation fused into string unescaping and carried across width transitions (§6), the minified specialization (§7), and tape accounting (§8). Section 9 presents a case study in validation placement, namely the placement of control-character validation in stage 2 rather than stage 1, with conformance results. Section 10 presents AVX2 and NEON benchmark results and structural-tape equivalence against simdjson. Section 11 does the same for AVX-512, where the compress drain of §4 runs. Section 12 states limitations honestly. Section 13 concludes.
+The remainder of this paper proceeds as follows. Section 2 briefly establishes the shared foundation to make the divergences legible. Sections 3 through 8 present the six divergences in order of impact: the batched drain (§3), the AVX-512 compress drain (§4), per-compiler step geometry (§5), UTF-8 validation confined to string bytes (§6), the minified specialization (§7), and tape accounting (§8). Section 9 presents a case study in validation placement, namely the placement of control-character validation in stage 2 rather than stage 1, with conformance results. Section 10 presents AVX2 and NEON benchmark results and structural-tape equivalence against simdjson. Section 11 does the same for AVX-512, where the compress drain of §4 runs. Section 12 states limitations honestly. Section 13 concludes.
 
 ---
 
@@ -42,15 +42,15 @@ JSONIFIER_INLINE uint64_t nextEscapeAndTerminalCodeImpl(const uint64_t potential
 
 computes, in four scalar operations with a single carry-propagating subtraction, which characters are escaped by an odd-length run of preceding backslashes. A one-bit `nextIsEscaped` carry threads runs of backslashes across 64-bit word boundaries. Jsonifier's `rope_detector::nextEscapeAndTerminalCode` is structurally the same computation as simdjson's `json_string_scanner`, including the zero-backslash fast path that consumes only the carry.
 
-In-string masking uses prefix XOR over the mask of unescaped quotes: every byte position between an opening and closing quote receives a 1 bit. On x86, Jsonifier computes this with a carry-less multiply against all-ones (`_mm_clmulepi64_si128`), the same PCLMULQDQ trick simdjson uses. On NEON targets with the cryptographic extension, the same product comes from a polynomial multiply (`vmull_p64`). Without it, and in the scalar fallback, a six-step Hillis-Steele XOR scan (`bitmask ^= bitmask << 1; ... << 32;`) produces the identical result. A sign-extension of the final bit (`static_cast<int64_t>(inString) >> 63`) carries the in-string state to the next word.
+In-string masking uses prefix XOR over the mask of unescaped quotes: every byte position between an opening and closing quote receives a 1 bit. On x86, Jsonifier computes this with a carry-less multiply against all-ones (`_mm_clmulepi64_si128`), the same PCLMULQDQ trick simdjson uses. On NEON targets with the cryptographic extension, the same product comes from a polynomial multiply (`vmull_p64`). Without it, and in the scalar fallback, a six-step Hillis-Steele XOR scan (`bitmask ^= bitmask << 1; ... << 32;`) produces the identical result. Jsonifier keeps the complement of that mask, the bytes *outside* strings, and a sign-extension of its final bit (`static_cast<int64_t>(outsideString) >> 63`) carries the state to the next word.
 
-One structural refinement worth noting even in this "shared" section: Jsonifier's `rope_detector::next` branches on whether the word contains any quotes at all:
+One structural refinement worth noting even in this "shared" section: on x86, Jsonifier's `rope_detector::next` branches on whether the word contains any quotes at all:
 
 ```cpp
-return quotes ? finishNext() : finishNextNoInString();
+return quotes ? finishNext() : finishNextNoQuotes();
 ```
 
-The no-quote path skips the prefix-XOR entirely, simply propagating `prevInString`. For documents with long quote-free stretches (numeric arrays such as canada.json), this deletes the carry-less multiply from the majority of iterations. The branch is well-predicted precisely because such documents are homogeneous.
+The no-quote path skips the prefix-XOR entirely, simply propagating `prevOutsideString`. For documents with long quote-free stretches (numeric arrays such as canada.json), this deletes the carry-less multiply from the majority of iterations. The branch is well-predicted precisely because such documents are homogeneous. Two targets do without it and always compute the prefix XOR: AVX-512 builds made on Intel processors, and NEON.
 
 The UTF-8 validation tables are likewise shared ancestry: the three-shuffle lookup4 classification (byte1High, byte1Low, byte2High) with saturating-subtraction continuation checks is simdjson's algorithm. Jsonifier replicates the 16-entry tables to full register width (16, 32, or 64 bytes) at compile time via constexpr generator lambdas, so the same table constants serve SSE, AVX2, AVX-512, NEON, and SVE2 without per-ISA table definitions. Where the *placement* of validation differs, §6 covers it.
 
@@ -81,17 +81,17 @@ processBlocksImpl<1>(bitsArr, cntsArr, blockPtr, ...);
 add_tape_values<make_integer_sequence<simdBlocksPerStep>>::impl(bitsArr, cntsArr, tape + tapeCount, stepBaseIndex);
 ```
 
-Only after the entire step's masks exist does `add_tape_values` drain them all, with a fold expression walking the lanes and accumulating tape offsets from the precomputed counts. The generic (non-AVX-512) drain, the one every target in §10's sweep executes, is:
+Only after the entire step's masks exist does `add_tape_values` drain them all, with a fold expression walking the lanes. Each lane's position on the tape is worked out beforehand from the counts, by `laneOffsets`, a small tree of adds. The generic (non-AVX-512) drain, the one every target in §10's sweep executes, is:
 
 ```cpp
-JSONIFIER_INLINE static void impl(const array<uint64_t, blocksPerStep>& __restrict bitsArr, const array<uint64_t, blocksPerStep>& __restrict cnts,
-	write_structural_index_ptr tape, size_type strIdx) noexcept {
-	uint64_t offset = 0;
-	(((drainLane<indices>(bitsArr, cnts, tape + offset, strIdx)), offset += cnts[tag<indices>{}]), ...);
+template<bool gateQuotes = true> JSONIFIER_INLINE static void impl(const array<uint64_t, blocksPerStep>& __restrict bitsArr,
+	const array<uint64_t, blocksPerStep>& __restrict cnts, write_structural_index_ptr tape, size_type strIdx) noexcept {
+	const array<uint64_t, blocksPerStep> offsets{ laneOffsets(cnts) };
+	(drainLane<indices, gateQuotes>(bitsArr, cnts, tape + offsets[tag<indices>{}], strIdx), ...);
 }
 ```
 
-(The AVX-512 `add_tape_values` of §4, selected by `#if JSONIFIER_AVX512` in `simd/add_tape_values.hpp`, has the same fold over the lanes and the same offset accumulation. Its `impl` also builds two registers once per step and passes them to every lane, and its per-lane extraction body adds a zero-mask early exit ahead of the compress sequence.)
+(The AVX-512 `add_tape_values` of §4, selected by `#if JSONIFIER_AVX512` in `simd/add_tape_values.hpp`, has the same fold over the lanes and the same `laneOffsets` call. Its `impl` also builds two registers once per step and passes them to every lane.)
 
 The performance argument is about the out-of-order window. Each lane's drain is still a serial tzcnt/blsr chain internally, but *adjacent lanes' chains are independent of each other*: lane 3's extraction does not consume lane 2's extracted values, only its precomputed count for the offset, and all counts were computed during the scan phase. A modern out-of-order core can therefore overlap the drain chains of multiple lanes with each other, and overlap the entire drain phase with the loads and shuffles of the *next* step's scan, without the source code dictating a fixed pipeline depth. Where simdjson hand-schedules a two-block pipeline, Jsonifier hands the scheduler a wide field of independent work and lets the hardware find the overlap.
 
@@ -103,34 +103,31 @@ The batch structure also creates the precondition for the AVX-512 result in the 
 
 In May 2022, Lemire published "Fast bitset decoding using Intel AVX-512" [4] and opened simdjson issue #1812 [3], proposing that the AVX-512 kernel's index extraction be rebuilt around the compress instructions rather than scalar tzcnt loops. simdjson's AVX-512 kernel realizes this: its generic stage 1 keeps the scalar stepped drain as the default and exposes the `SIMDJSON_GENERIC_JSON_STRUCTURAL_INDEXER_CUSTOM_BIT_INDEXER` hook, through which the AVX-512 kernel substitutes a compress-based `bit_indexer::write`. Both libraries therefore use compress-instruction extraction on AVX-512; the technique itself is Lemire's, and this paper claims no priority on it.
 
-The divergence is *where the technique sits in the surrounding architecture*, and it is a direct corollary of §3. In simdjson, the compress drain is a kernel-specific override slotted into a drain that remains interleaved with the scan at 64-bit-word granularity: `write` is still invoked per word from within `next`, still popcounts at drain time, and still advances the tail incrementally, with the compress instructions replacing only the innermost extraction loop of that structure. In Jsonifier, the batched-drain separation makes the compress path the structurally native drain: an entire step's masks and popcounts already exist in `bitsArr`/`cntsArr` when the drain begins, so the compress extraction runs over all lanes back-to-back, its per-lane tape offsets are fold-expression sums of counts computed during the scan phase, and none of its branches depend on drain-time work. The per-lane drain is:
+The divergence is *where the technique sits in the surrounding architecture*, and it is a direct corollary of §3. In simdjson, the compress drain is a kernel-specific override slotted into a drain that remains interleaved with the scan at 64-bit-word granularity: `write` is still invoked per word from within `next`, still popcounts at drain time, and still advances the tail incrementally, with the compress instructions replacing only the innermost extraction loop of that structure. In Jsonifier, the batched-drain separation makes the compress path the structurally native drain: an entire step's masks and popcounts already exist in `bitsArr`/`cntsArr` when the drain begins, so the compress extraction runs over all lanes back-to-back, its per-lane tape offsets are sums of counts computed during the scan phase, and none of its branches depend on drain-time work. The per-lane drain is:
 
 ```cpp
 template<uint64_t index> JSONIFIER_INLINE static void drainLane(const __m512i compressionMask, const __m512i strIdxVec,
 	const array<uint64_t, blocksPerStep>& __restrict bitsArr, const array<uint64_t, blocksPerStep>& __restrict cnts, write_structural_index_ptr tape) noexcept {
-	uint64_t bits = bitsArr[tag<index>{}];
-	if (!static_cast<bool>(bits)) [[unlikely]] {
-		return;
-	}
-	const uint64_t count = cnts[tag<index>{}];
+	uint64_t bits{ bitsArr[tag<index>{}] };
+	const uint64_t count{ cnts[tag<index>{}] };
 	static constexpr int32_t bitTotal{ static_cast<int32_t>(index * 64ull) };
-	const __m512i indexes         = _mm512_maskz_compress_epi8(bits, compressionMask);
-	const __m512i startIndexLocal = _mm512_add_epi32(strIdxVec, _mm512_set1_epi32(bitTotal));
-	__m512i t0 = _mm512_cvtepu8_epi32(_mm512_castsi512_si128(indexes));
+	const __m512i indexes{ _mm512_maskz_compress_epi8(bits, compressionMask) };
+	const __m512i startIndexLocal{ _mm512_add_epi32(strIdxVec, _mm512_set1_epi32(bitTotal)) };
+	__m512i t0{ _mm512_cvtepu8_epi32(_mm512_castsi512_si128(indexes)) };
 	_mm512_storeu_si512(tape, _mm512_add_epi32(t0, startIndexLocal));
-	if (count > 16) {
-		const __m512i t1 = _mm512_cvtepu8_epi32(_mm512_extracti32x4_epi32(indexes, 1));
+	if (count > 16) [[unlikely]] {
+		const __m512i t1{ widenTier<1>(indexes) };
 		_mm512_storeu_si512(tape + 16, _mm512_add_epi32(t1, startIndexLocal));
-		if (count > 32) { /* quarters 2 and 3, identically gated */ }
+		if (count > 32) { /* tiers 2 and 3, gated the same way */ }
 	}
 }
 ```
 
-The mechanism: a 512-bit register holds the identity byte sequence 0..63. The caller, `impl`, builds that register and the broadcast step base `strIdxVec` once per step and passes both to every lane, so each lane adds only its compile-time `bitTotal` offset. `_mm512_maskz_compress_epi8`, masked by the structural bitmask, compacts the byte indices of every set bit to the front of the register in one instruction. The compacted bytes are then widened to 32-bit indices sixteen at a time (`_mm512_cvtepu8_epi32`), offset by the block's base position, and stored directly to the tape. There is no tzcnt, no blsr, and no per-bit loop anywhere in the hot path; the entire 64-bit mask drains in a handful of vector instructions whose count depends only on the popcount quartile, not on the popcount itself.
+The mechanism: a 512-bit register holds the identity byte sequence 0..63. The caller, `impl`, builds that register and the broadcast step base `strIdxVec` once per step and passes both to every lane, so each lane adds only its compile-time `bitTotal` offset. `_mm512_maskz_compress_epi8`, masked by the structural bitmask, compacts the byte indices of every set bit to the front of the register in one instruction. The compacted bytes are then widened to 32-bit indices sixteen at a time (`_mm512_cvtepu8_epi32` for the first sixteen, and for the rest `widenTier`, a single `_mm512_maskz_permutexvar_epi8` where VBMI is available), offset by the block's base position, and stored directly to the tape. There is no tzcnt, no blsr, no per-bit loop and no early exit for an empty mask anywhere in the hot path; the entire 64-bit mask drains in a handful of vector instructions whose count depends only on the popcount quartile, not on the popcount itself.
 
 The count-gating (`count > 16`, `> 32`, `> 48`) deserves a note: real-world JSON rarely exceeds 16 structural characters per 64 bytes. Densely structural content, such as minified arrays of small numbers, approaches one structural per 2 bytes only pathologically; typical documents (twitter.json, citm_catalog.json) sit well under the first gate. The branches are therefore heavily biased and cheap, and the common case executes exactly one compress, one widen, one add, one store per 64-byte block.
 
-The extraction technique is common to both libraries on AVX-512: simdjson's icelake `bit_indexer::write` and Jsonifier's `drainLane` are nearly instruction-identical in the extraction body, down to the same 0..63 identity constant, the same compress → cvtepu8 → add → store sequence, and the same 16/32/48 count gating, as both descend from the same 2022 blog post. This convergence is not a weakness of the comparison but its controlled variable: with the instruction sequence held essentially constant on both sides, any measured difference in drain throughput is attributable to the surrounding architecture rather than to extraction: batched versus word-interleaved invocation, scan-phase counts versus drain-time `count_ones`, fold-expression lane offsets versus incremental `tail += count`. End-to-end stage-1 deltas carry more than the drain, though: the scan window (128 to 512 B per step depending on the compiler, against simdjson's 128 B, §5), the minified specialization of §7 on minified input, and the quote-free path that skips in-string mask work on blocks containing no quotes all differ as well, so those deltas bound the drain architecture's contribution rather than isolate it. Jsonifier's contribution is that context: a drain phase already decoupled from the scan, already batched across the step, and already fed by scan-phase counts, into which compress extraction fits without a hook, an override macro, or any per-word re-entry into the scan loop. Adjacent lanes' compress/widen/store sequences are independent and free to overlap in the out-of-order window, and the count-gating branches consume values computed an entire phase earlier.
+The extraction technique is common to both libraries on AVX-512: simdjson's icelake `bit_indexer::write` and Jsonifier's `drainLane` are nearly instruction-identical in the extraction body, down to the same 0..63 identity constant, the same compress → widen → add → store sequence, and the same 16/32/48 count gating, as both descend from the same 2022 blog post. This convergence is not a weakness of the comparison but its controlled variable: with the instruction sequence held essentially constant on both sides, any measured difference in drain throughput is attributable to the surrounding architecture rather than to extraction: batched versus word-interleaved invocation, scan-phase counts versus drain-time `count_ones`, precomputed lane offsets versus incremental `tail += count`. End-to-end stage-1 deltas carry more than the drain, though: the scan window (128 to 512 B per step depending on the compiler, against simdjson's 128 B, §5), the minified specialization of §7 on minified input, and, on AMD builds, the quote-free path that skips in-string mask work on blocks containing no quotes all differ as well, so those deltas bound the drain architecture's contribution rather than isolate it. Jsonifier's contribution is that context: a drain phase already decoupled from the scan, already batched across the step, and already fed by scan-phase counts, into which compress extraction fits without a hook, an override macro, or any per-word re-entry into the scan loop. Adjacent lanes' compress/widen/store sequences are independent and free to overlap in the out-of-order window, and the count-gating branches consume values computed an entire phase earlier.
 
 ---
 
@@ -158,7 +155,7 @@ A step is the widest batch, not the only one. `drainCascade<simdBlocksPerStep>` 
 
 The geometry constants gate `if constexpr` chains resolved at instantiation, so the divergence costs nothing at run time; it encodes the position that the compiler is part of the microarchitecture.
 
-The sweeps reported in §10 and §11 ran with exactly this table: every AVX2 and NEON build scanned 4 blocks (256 B) per step, and the three AVX-512 builds scanned 8, 4 and 2 blocks under Clang, GCC and MSVC. Short inputs run through the same reader (§8.1), so the POD-type tests use the same geometry as the documents. On AVX-512 the cross-compiler variance (§11.2) therefore combines each compiler's code generation with the step it was tuned to.
+The sweeps reported in §10 and §11 ran with exactly this table: every AVX2 and NEON build scanned 4 blocks (256 B) per step, and the AVX-512 builds, AMD and Intel alike, scanned 8, 4 and 2 blocks under Clang, GCC and MSVC. Short inputs run through the same reader (§8.1), so the POD-type tests use the same geometry as the documents. On AVX-512 the cross-compiler variance (§11.2) therefore combines each compiler's code generation with the step it was tuned to.
 
 ### 5.1 Selecting the tier at build time
 
@@ -170,46 +167,46 @@ The reason for one tier per build is inlining. Compiling several tiers into one 
 
 ---
 
-## 6. Divergence 4: UTF-8 Validation Fused into String Unescaping
+## 6. Divergence 4: UTF-8 Validation Confined to String Bytes
 
-Both parsers descend from the same lookup4 validation algorithm (§2). The divergence is *whether whole-buffer validation belongs in stage 1 at all*, and *how tightly the validator is threaded into the one loop guaranteed to touch every string byte*.
+Both parsers descend from the same lookup4 validation algorithm (§2). The divergence is *whether whole-buffer validation belongs in stage 1 at all*, and *which bytes the validator needs to see*.
 
 simdjson validates the entire input buffer during stage 1: `json_structural_indexer::next` calls `checker.check_next_input(in)` on every 64-byte block (under the default-enabled SIMDJSON_UTF8VALIDATION guard), deliberately positioned as filler work for pipeline slack between the scan's serial segments, with `checker.check_eof()` finalizing the incomplete-sequence carry at the end of the document. Every byte of the input, string or not, passes through the UTF-8 checker, as a pass separate from string unescaping.
 
-Jsonifier does not validate UTF-8 as a stage-1 pass at all, and does not run it as a separate pass over strings either. The check is compiled directly into the string-unescaping loop and cannot be disabled: `string_scanner`'s copy-and-unescape loop interleaves validator calls at every register boundary:
+Jsonifier does not validate UTF-8 as a stage-1 pass at all. It validates the bytes of a string when the parser reads that string, and nothing else. The check cannot be disabled, and it lives in `string_cascade.hpp`, next to the code that copies and unescapes strings. How closely it is tied to that code depends on the target.
+
+On AVX-512 it is part of the copy-and-unescape loop itself:
 
 ```cpp
-utf8_register_validator<simd_type_wrapper<simd_type>> validator{ scanState.validationState };
-/* ... broadcast '\\', '"', and 32 into simdValues00/01/02 ... */
-while (string1Start < stringEndNew) {
-	const auto registerStart		= string1Start;
-	const simd_type_local simdValue = simd::gatherValuesU<simd_type_local>(string1Start);
-	simd::storeU(simdValue, string2);
-	const integer_type delimiters = static_cast<integer_type>(simd::opBitMask(
-		simd::opOr(simd::opOr(simd::opCmpEqRaw(simdValue, simdValues00), simd::opCmpEqRaw(simdValue, simdValues01)), simd::opCmpLtRaw(simdValue, simdValues02))));
-	if (delimiters == static_cast<integer_type>(0)) {
-		validator.checkRegister(simdValue);
-		string1Start += bytesProcessed;
-		string2 += bytesProcessed;
+cascade_validator<width> validator{ state };
+while (static_cast<uint64_t>(contentEnd - src) >= width) {
+	const simd_register_t<width> values{ lane::load(src) };
+	validator.checkRegister(values);
+	simd::storeU(values, dst);
+	const uint64_t stopMask{ lane::stops(values, quotes, slashes, spaces) };
+	if (stopMask != 0) {
+		const uint64_t offset{ static_cast<uint64_t>(std::countr_zero(stopMask)) };
+		src += offset;
+		dst += offset;
+		if (validator.hardErrors() || !cascade_unescaper::impl(src, contentEnd, dst)) [[unlikely]] {
+			return nullptr;
+		}
+		validator.reset();
 		continue;
 	}
-	const uint64_t offset	= static_cast<uint64_t>(simd::countrZero(delimiters));
-	const uint8_t foundChar = static_cast<uint8_t>(string1Start[offset]);
-	if (foundChar < 32) [[unlikely]] { /* reject: unescaped control character */ }
-	validator.checkPartial(registerStart, offset);
-	string1Start += offset;
-	string2 += offset;
-	if (validator.errors()) [[unlikely]] { /* reject: invalid UTF-8 */ }
-	if (foundChar == '"') { /* record raw and output lengths, done */ }
-	/* ... bounds check, handleEscape ... */
-	validator.reset();
+	src += width;
+	dst += width;
 }
 validator.flush();
 ```
 
-A single delimiter mask (backslash, quote, or any byte below 0x20) is built from the register the loop has just loaded and stored to the output; `validator.checkRegister(simdValue)` consumes that same load, so a plain (delimiter-free) register of string content is validated with zero additional memory traffic: the bytes are already resident because unescaping needed them anyway, and validation piggybacks on the load rather than issuing its own. When a register is cut short by a quote or backslash mid-register, `validator.checkPartial` covers exactly the consumed prefix, and `validator.errors()`, which includes the pending incomplete-sequence carry, is checked before the escape is processed, so no byte of string content is skipped regardless of how densely escapes are distributed. Because an escape sequence is pure ASCII and the carry has just been checked, the validator is then reset before scanning resumes. The trailing sub-register remainder is handled by a scalar epilogue inside the narrowest-width step of the cascade (§6.1), which calls `checkPartial` over each run of raw bytes as it reaches a quote or backslash. Coverage is therefore total over the string, assembled from several call sites rather than one continuous scan, but every one of those call sites is already inside the unescaping loop, at a point where the relevant bytes are already in a register for an unrelated reason.
+A single stop mask (backslash, quote, or any byte below 0x20) is built from the register the loop has just loaded and stored to the output, and `validator.checkRegister(values)` consumes that same load, so a plain register of string content is validated with no additional memory traffic. When the register contains a backslash, the errors found so far are checked before the escape is processed; an escape sequence is pure ASCII, so the validator is then reset and the scan resumes after it. `cascade_unescaper` rejects anything at the stop position that is not a valid escape, which is how a raw control character fails the parse. The last partial register is read with a masked load that zeroes the bytes past the end of the string, and goes through the same steps.
 
-The validator instance itself, `utf8_register_validator<simd_type_wrapper<simd_type>>`, is deliberately register-granular rather than block-granular: its unit of work is `sizeof(simd_type)` bytes (16, 32, or 64 depending on target), matching the width the unescaping loop already operates at, not a fixed 64-byte block independent of ISA:
+On AVX2 and NEON the two jobs are separate loops over the same string. `cascade_exact_validation` first runs the validator over the string's bytes, 32 at a time on AVX2 and 16 on NEON, with the last partial register padded with spaces, and only then does a second loop copy and unescape them. The bytes are loaded twice, but they are still only the string's bytes.
+
+The fused parser of the companion paper [5] has a cheaper case in front of both. It has to scan for the closing quote anyway, and that one scan also notes whether it passed a backslash or a non-ASCII byte. A plain ASCII string is then copied with no range check at all, a string with non-ASCII bytes and no escapes is validated and copied, and only a string with an escape takes the paths above.
+
+The validator itself, `utf8_register_validator`, is deliberately register-granular rather than block-granular: its unit of work is `sizeof(simd_type)` bytes (16, 32, or 64 depending on target), matching the width the string loops operate at, not a fixed 64-byte block independent of ISA:
 
 ```cpp
 JSONIFIER_INLINE void checkRegister(simd_type input) noexcept {
@@ -219,18 +216,19 @@ JSONIFIER_INLINE void checkRegister(simd_type input) noexcept {
 		incompleteRegister = simd_type{};
 		return;
 	}
-	const simd_type sc = checkSpecialCases(input, simd::opPrev<15>(input, prevInput));
-	error	  = simd::opOr(error, simd::opXor(simd::opAnd(mustBe23Continuation(simd::opPrev<14>(input, prevInput), simd::opPrev<13>(input, prevInput)), maskNibble01), sc));
-	prevInput = input;
-	incompleteRegister = simd::opSubs(input, incompleteMax);
+	touched = true;
+	const simd_type sc{ checkSpecialCases(input, simd::opPrev<15>(input, prevInput)) };
+	error = simd::opOr(error, simd::opXor(simd::opAnd(mustBe23Continuation(simd::opPrev<14>(input, prevInput), simd::opPrev<13>(input, prevInput)), maskNibble01()), sc));
+	prevInput          = input;
+	incompleteRegister = simd::opSubs(input, incompleteMax());
 }
 ```
 
-(`maskNibble01` and `incompleteMax` are register constants built once per validator: a 0x80 broadcast and the width-appropriate tail of the `isIncompleteMax` table.) The ASCII fast path, the lookup4 special-case classification (`checkSpecialCases`), the 2-3-byte continuation check, and the incomplete-sequence carry via `isIncompleteMax` are all structurally the same lookup4 machinery as §2's shared ancestry; the divergence is exclusively in what unit of work the validator is built to consume and where it is invoked from, not in the underlying byte-classification algorithm. `checkPartial` handles sub-register remainders the same way the standalone block-level validator handles its tail: the partial content is memcpy'd into a scratch buffer padded with neutral ASCII (0x20 here; the standalone validator uses 0x41) and fed through the same `checkRegister` path, so no separate scalar validation code exists.
+(`maskNibble01()` and `incompleteMax()` load register constants: a 0x80 broadcast and the width-appropriate tail of the `isIncompleteMax` table.) The ASCII fast path, the lookup4 special-case classification (`checkSpecialCases`), the 2-3-byte continuation check, and the incomplete-sequence carry via `isIncompleteMax` are all structurally the same lookup4 machinery as §2's shared ancestry; the divergence is exclusively in what unit of work the validator is built to consume and where it is invoked from, not in the underlying byte-classification algorithm.
 
 ### 6.1 Validation Across Width Transitions
 
-The description above holds for a single register width, but Jsonifier's string-unescaping loop is not single-width: it is a compile-time cascade over the target's full SIMD width list (`make_ascending_range<startIndex, listSize>`), draining a string through progressively narrower registers (64-byte steps while the remaining length supports them, then 32, then 16) before the scalar epilogue. (The cascade is 64→32→16 on AVX-512 and 32→16 on AVX2; SSE and NEON have a single 16-byte width, and so does SVE2, whose path is pinned to a 128-bit vector length by `static_assert` in `simd/simd_config.hpp`.) A validator whose carry state (`prevInput`, `incompleteRegister`) is a register of one fixed width cannot survive this cascade: naively resetting it at each width transition would sever the incomplete-sequence carry exactly where a multi-byte UTF-8 sequence straddles the boundary between a wide-register chunk and a narrow-register chunk.
+The loops above run at one register width, but not every string loop does. When the parser has to find a string's end itself, it can step through several widths on the way: a string is scanned with 16-byte registers, then 32, then 64 where the target has them, or in the opposite order, and any multi-byte sequence can straddle the point where one width hands over to the next. A validator whose carry state (`prevInput`, `incompleteRegister`) is a register of one fixed width cannot survive that: naively resetting it at each width transition would sever the incomplete-sequence carry exactly where it is needed. The same question comes up at one width, between a main loop and the separate code that handles its tail.
 
 The resolution follows from an observation about the lookup4 algorithm itself: the continuation checks consume at most the trailing three bytes of the previous register (`opPrev<15/14/13>`, alignr operations pulling 1, 2, and 3 tail bytes respectively), and the incomplete-sequence carry is fully determined by whether those same trailing bytes begin an unterminated sequence (≥ 0xC0 in the last position, ≥ 0xE0 in the second-to-last, ≥ 0xF0 in the third-to-last). The width-agnostic validation state is therefore three bytes, one incomplete flag, and one sticky error bit:
 
@@ -242,21 +240,19 @@ struct utf8_validation_state {
 };
 ```
 
-Each width's loop constructs a local, register-resident `utf8_register_validator` seeded from this state (the three carried bytes placed in the tail positions of a zeroed register are semantically indistinguishable from carrying the previous full register, regardless of what width that register was), runs its hot loop with the validator entirely in registers exactly as described above, and flushes back to the state (one store, three scalar compares, one reduction) only when the loop exits. The flush executes at most once per width traversed; the per-register cost within each width is unchanged from the single-width design. The flush's incomplete-flag computation applies the position-dependent thresholds above (the last carried byte against 0xC0, the second-to-last against 0xE0, the third-to-last against 0xF0), so the carry re-seeded into the next width is exactly the carry the register-resident `incompleteRegister` would have held. Copy construction and assignment of the register validator are explicitly deleted, converting any accidental duplication of in-flight carry state into a compile error rather than a silently reseeded validator with stale carry bytes.
+Each loop constructs a local, register-resident `utf8_register_validator` seeded from this state (the three carried bytes placed in the tail positions of a zeroed register are semantically indistinguishable from carrying the previous full register, regardless of what width that register was), runs its hot loop with the validator entirely in registers exactly as described above, and flushes back to the state (one store, three scalar compares, one reduction) only when the loop exits, and only if it saw a non-ASCII byte or was handed a non-ASCII carry; an all-ASCII run skips the flush. The per-register cost within each width is unchanged from the single-width design. The flush's incomplete-flag computation applies the position-dependent thresholds above (the last carried byte against 0xC0, the second-to-last against 0xE0, the third-to-last against 0xF0), so the carry re-seeded into the next width is exactly the carry the register-resident `incompleteRegister` would have held. Copy construction and assignment of the register validator are explicitly deleted, converting any accidental duplication of in-flight carry state into a compile error rather than a silently reseeded validator with stale carry bytes.
 
-The consequence is that validation coverage is continuous across the entire cascade: a 4-byte UTF-8 sequence whose lead byte lands in the final wide register of a string and whose continuations land in the subsequent narrower register is validated correctly, as is a sequence truncated by the true end of the string, which is caught by the padded `checkPartial` in whichever width sees the truncation, including the scalar epilogue, which reuses the narrowest width's validator and therefore the same carried state. The width-transition test family exercises both directions of this edge: multi-byte sequences deliberately straddling a transition (which must pass), and dangling lead bytes in each of the three carry positions at a transition followed by pure-ASCII content (which must fail, because the ASCII fast path's only cross-boundary guard is the seeded incomplete carry, making the flush thresholds load-bearing). simdjson's fixed 64-byte-block checker has no analogous problem to solve, since its stage-1 pass is width-homogeneous by construction, and that is precisely the point: fusing validation into a multi-width unescaping loop requires the carry state to be width-portable, and three bytes suffice.
-
-The performance consequence of the cascade is that mid-length strings, the dominant string population in service payloads such as twitter.json and discord.json, drain through progressively narrower validated widths instead of falling from the widest register directly to the scalar epilogue, keeping vector-granular validation in play for string tails that a single-width design would validate byte-at-a-time.
+The consequence is that validation coverage is continuous across every transition: a 4-byte UTF-8 sequence whose lead byte lands in the last register of one loop and whose continuations land in the first register of the next is validated correctly, and a sequence truncated by the true end of the string is caught by the incomplete carry. The width-transition test family exercises both directions of this edge: multi-byte sequences deliberately straddling a transition (which must pass), and dangling lead bytes in each of the three carry positions at a transition followed by pure-ASCII content (which must fail, because the ASCII fast path's only cross-boundary guard is the seeded incomplete carry, making the flush thresholds load-bearing). simdjson's fixed 64-byte-block checker has no analogous problem to solve, since its stage-1 pass is width-homogeneous by construction, and that is precisely the point: validating strings of any length in registers of several widths requires the carry state to be width-portable, and three bytes suffice.
 
 ### 6.2 The Accounting
 
-Both parsers validate on loads already happening for another reason; simdjson's performance notes describe its stage-1 UTF-8 pass as filler work for pipeline slack. The divergence is what the load was for. simdjson's stage-1 loop loads every 64-byte block of the buffer to build the structural index, so its validator also covers punctuation, whitespace, and numeric content. Jsonifier's unescaping loop loads a register only to copy or unescape string content, a load scoped to exactly the bytes validation cares about. For documents that are structurally dense and string-light (canada.json: coordinate arrays), that scoping difference means the validated fraction of the buffer approaches zero for Jsonifier while remaining total for simdjson; even for string-heavy documents (twitter.json, discord.json) the validation cost is not a separate pass but a handful of additional vector instructions per register already in flight for string-handling reasons. simdjson's placement is, again, forced by its access pattern rather than by any inattention to cost: an on-demand consumer may never read a string's bytes at all, so stage 1 is the only pass guaranteed to see them, and validating the whole buffer in stage 1, and accepting that most of what it loads is not string content, is the price of that guarantee.
+The difference is which bytes are checked. simdjson's stage-1 loop loads every 64-byte block of the buffer to build the structural index, and its validator rides on those loads as filler work for pipeline slack, so it also covers punctuation, whitespace, and numeric content. Jsonifier's validator sees only string content: on AVX-512 it rides on the unescaping loop's loads, and on AVX2 and NEON it makes its own pass over the string. For documents that are structurally dense and string-light (canada.json: coordinate arrays), the validated fraction of the buffer approaches zero for Jsonifier while remaining total for simdjson. For string-heavy documents (twitter.json, discord.json) that advantage is much smaller, and on AVX2 and NEON the separate loop is a real cost on strings that need it. simdjson's placement is, again, forced by its access pattern rather than by any inattention to cost: an on-demand consumer may never read a string's bytes at all, so stage 1 is the only pass guaranteed to see them, and validating the whole buffer in stage 1, and accepting that most of what it loads is not string content, is the price of that guarantee.
 
 That guarantee should be read at its actual scope. simdjson's On Demand design documentation states the principle directly: it validates the values the caller uses and the structure leading to them, and nothing else. Its stage 1 rejects invalid UTF-8, unescaped control characters inside strings, and unclosed strings across the whole buffer. Everything else about an unrequested region goes unchecked: `json_iterator::skip_child` steps over it by counting bracket depth, without testing that the brackets match, that the punctuation is legal, or that the scalars are well formed. A document such as `{"skipped":[1,2,"x" ::: 4],"wanted":1}` is valid UTF-8 and invalid under RFC 8259 [6], and reading only `wanted` does not surface the error unless the skipped region is itself parsed. Under simdjson 5.0.2, reading only `wanted` returns `SUCCESS` with the value 1, while walking `skipped` and parsing the same bytes with the DOM API both return `TAPE_ERROR` ([reproduction](https://godbolt.org/z/oj3hcfs5e)). Neither library, in partial-read mode, tells the caller that the document is valid JSON. Each gives a narrower promise about the values actually read.
 
 Jsonifier applies the same principle one step further: a skipped value is also skipped for encoding and control-character purposes, and a string is checked when it is read. The two scopes therefore differ on a real class of inputs. A skipped string holding invalid UTF-8 or a raw control character is rejected by simdjson and not by Jsonifier, so a caller who only needs the whole document validated as UTF-8 should run `validateUtf8`, and a caller who wants full validation should run the JSON validator `validateJson`, which checks the structure, every string including its control characters, and the UTF-8 encoding of the whole buffer. The trade-off is one of position along a shared spectrum, not safety against no safety: whole-buffer encoding checks do not make a partially read document a validated one, and validation of whichever scope is only a guarantee about what that scope covers.
 
-The UTF-8 unit suite has two halves. 147 cases exercise `validateUtf8`, the standalone whole-buffer API for arbitrary byte buffers, which is built on the block-granular `utf8_checker` rather than the register-granular string-scanner validator. They cover dangling leads at chunk, block, and step boundaries; surrogates; overlongs in all widths; and continuation-position errors crossing chunk seams. 51 more cases drive the string-fused path through a full parse, including multi-byte sequences deliberately straddling width-transition boundaries within the cascade and dangling leads in each carry position at a transition (per §6.1). Width-transition, unaligned-pointer, and page-boundary sweeps round it out. The conformance corpus separately confirms the string-fused path end-to-end: fail34.json (a raw 0x80 byte inside a string, from Jsonifier's extended suite rather than json.org's fail1 to fail33) is rejected with `invalid_string_characters` by `checkRegister`/`checkPartial` during unescaping. Both the standalone validator and the fused string-scanner path are exercised under AddressSanitizer on all five CI platform/compiler targets and under UndefinedBehaviorSanitizer on the four Clang and GCC targets, and pass cleanly. These jobs detect their SIMD tier on the CI runner, so they do not guarantee coverage of the AVX-512 kernel. That is meaningful here specifically because register-granular validators carrying cross-call and now cross-width state (`utf8_validation_state`, the seeded `prevInput`/`incompleteRegister` members) are exactly the shape of code where an off-by-one in the padding, seeding, or carry logic would manifest as a sanitizer-visible read past a buffer's end rather than merely a wrong answer.
+The UTF-8 unit suite has two halves. 147 cases exercise `validateUtf8`, the standalone whole-buffer API for arbitrary byte buffers, which is built on the block-granular `utf8_checker` rather than the register-granular string validator. They cover dangling leads at chunk, block, and step boundaries; surrogates; overlongs in all widths; and continuation-position errors crossing chunk seams. 51 more cases drive the string path through a full parse, including multi-byte sequences deliberately straddling width-transition boundaries and dangling leads in each carry position at a transition (per §6.1). Width-transition, unaligned-pointer, and page-boundary sweeps round it out. The conformance corpus separately confirms the string path end-to-end: fail34.json (a raw 0x80 byte inside a string, from Jsonifier's extended suite rather than json.org's fail1 to fail33) is rejected with `invalid_string_characters` when the string is read. Both the standalone validator and the string path are exercised under AddressSanitizer on all five CI platform/compiler targets and under UndefinedBehaviorSanitizer on the four Clang and GCC targets, and pass cleanly. These jobs detect their SIMD tier on the CI runner, so they do not guarantee coverage of the AVX-512 kernel. That is meaningful here specifically because register-granular validators carrying cross-call and now cross-width state (`utf8_validation_state`, the seeded `prevInput`/`incompleteRegister` members) are exactly the shape of code where an off-by-one in the padding, seeding, or carry logic would manifest as a sanitizer-visible read past a buffer's end rather than merely a wrong answer.
 
 ---
 
@@ -291,11 +287,11 @@ Every corpus test in §9's matrix runs in both Minified and Prettified variants;
 
 Three smaller mechanical divergences complete the inventory.
 
-**Count computation.** simdjson recomputes the popcount inside `write` at drain time and advances the tail pointer incrementally per word. Jsonifier computes every popcount once, during the scan phase (`correctedPopcount` in `processBlocksImpl`), stores it in `cntsArr`, and both the drain's lane offsets and the final `tapeCount` advancement are pure additions over precomputed values. The popcounts thus execute in the scan's instruction mix, where port pressure differs from the drain's, and the drain's offset arithmetic has no dependence on extraction results.
+**Count computation.** simdjson recomputes the popcount inside `write` at drain time and advances the tail pointer incrementally per word. Jsonifier computes every popcount once, during the scan phase, and stores it in `cntsArr` (Clang builds on NEON count a whole step's masks together, with `vcntq_u8` and paired adds), and both the drain's lane offsets and the final `tapeCount` advancement are pure additions over precomputed values. The popcounts thus execute in the scan's instruction mix, where port pressure differs from the drain's, and the drain's offset arithmetic has no dependence on extraction results.
 
 **NEON index extraction.** On NEON, the 64-bit structural mask is synthesized from four 16-byte comparison results via the paired-add (`vpaddq_u8`) bitmask reduction, yielding one bit per byte. The backslash and quote masks share the final paired add, so one reduction yields both. The stepped writer extracts indices with a plain trailing-zero count (`countrZero`) and `blsr`, exactly as on x86. (The nibble-granularity `vshrn_n_u16` masks and the matching `postCmpTzcnt`, a trailing-zero count right-shifted by 2, are used by the string-scanning and comparison code, not by stage 1.) Unlike simdjson's SIMDJSON_PREFER_REVERSE_BITS option, Jsonifier has no bit-reversed extraction path.
 
-**Convergent stepped writers.** In the non-AVX-512 fallback, Jsonifier's `write_indices_stepped_functor`, which extracts a fixed step of indices unconditionally and branches only on whether the count demands another step, is structurally identical to simdjson's `write_indexes_stepped`. We note this as convergent design rather than divergence, with one delta: simdjson's step is a single compile-time constant (STEP=4, overridable by macro), while Jsonifier's `simdTapeStep` is a cell in the per-compiler table of §5, which is 2 or 4.
+**Convergent stepped writers.** In the non-AVX-512 fallback, Jsonifier's `write_indices_stepped_functor`, which extracts a fixed step of indices unconditionally and tests the count only at every fourth index, is structurally the same as simdjson's `write_indexes_stepped`. We note this as convergent design rather than divergence, with one delta: simdjson's step is a single compile-time constant (STEP=4, overridable by macro), while Jsonifier's `simdTapeStep` is a cell in the per-compiler table of §5, which is 2 or 4.
 
 **Remainder handling.** The two libraries pad opposite problems. simdjson pads *forward*: after the final block, it writes sentinel indices (the document length, repeated) beyond the last real structural, so that on-demand parsing which runs past the end lands on positions that provably cannot extend a valid document (the "repeated `[`" argument documented in their finish routine). Jsonifier pads *backward*: after the cascade, the final partial block is padded with 0x20 (space) to 64 bytes, classified either at a narrowed width (§8.1) or through the identical full-block vector path, and then over-emitted indices are trimmed:
 
@@ -360,9 +356,9 @@ Beyond UTF-8, simdjson's stage 1 does two pieces of *content* validation: it rej
 
 ### 9.2 Jsonifier's placement
 
-Jsonifier places the same validation in stage 2, during string materialization, byte-adjacent to the unescaping work it must do anyway. The §6 listing shows it as the below-0x20 comparison folded into the delimiter mask of every register the unescaping loop processes. The conformance suite confirms the placement end-to-end: the canonical failure cases for this exact rule, fail25.json (raw tab characters inside a string) and fail27.json (a raw line break inside a string), are rejected with `invalid_string_characters`, with the rejection originating in stage 2, not in any stage-1 mask: `string_scanner` flags the byte during unescaping and `json_iterator::iterateString` reports it.
+Jsonifier places the same validation in stage 2, during string materialization, byte-adjacent to the unescaping work it must do anyway. The §6 listing shows it as the below-0x20 comparison folded into the stop mask of every register the unescaping loop processes. The conformance suite confirms the placement end-to-end: the canonical failure cases for this exact rule, fail25.json (raw tab characters inside a string) and fail27.json (a raw line break inside a string), are rejected with `invalid_string_characters`, with the rejection originating in stage 2, not in any stage-1 mask: the unescaping code in `string_cascade.hpp` stops at the byte, finds that it does not start an escape, and fails the string.
 
-The §6.2 argument for UTF-8 applies here unchanged. Jsonifier's stage 2 walks every string it materializes, so the control-character check rides a load unescaping was always going to issue, and stage-1 accumulation would be redundant work on every block of every document. simdjson validates in stage 1 because its stage 2 might not look; Jsonifier validates in stage 2 because its stage 2 always looks.
+The §6.2 argument applies here too. Jsonifier's stage 2 walks every string it materializes, so the control-character check rides a load unescaping was always going to issue, and stage-1 accumulation would be redundant work on every block of every document. simdjson validates in stage 1 because its stage 2 might not look; Jsonifier validates in stage 2 because its stage 2 always looks.
 
 The placement is ratified by the full conformance matrix: 77 fail-case documents (correctly rejected), 27 pass-case documents (correctly accepted), 27 round-trip documents, the 35-case string-pass and 26-case string-fail suites, the float/uint/int32_t numeric suites, the UTF-8 boundary suite (§6.2), the full corpus parse tests in minified and prettified variants, and the bounds-truncation family, each executed under all eight parse-option configurations (Partial-Reading × Known-Order × Null-Terminated, all toggles). Every test passes.
 
@@ -378,62 +374,68 @@ The principle is not foreign to simdjson itself. Their AVX-512 classifier's `| 0
 
 ### 10.1 Methodology
 
-Jsonifier's benchmark harness runs at nihilai-collective.net with live CSV result fetching from the repository's CI, branch-switching for isolated stage comparisons, and per-test win/tie/loss adjudication against simdjson (on-demand). The sweep ran on November 30, 2026, with Jsonifier e7d0d31 and simdjson 6584ccc9c on every target; every target scans at its §5 geometry. The sweep covers 25 head-to-head tests per platform/compiler combination: five POD-type tests (Bool, Double, Int64, String, Uint64), each running stage 1 separately on 200 single-value inputs of at most 64 bytes, plus ten corpus documents (Apache Builds, Canada, CitmCatalog, Discord, Github Events, Google Maps Response, Instruments, Marine IK, Random, Twitter), each in minified and prettified form. Both libraries execute stage 1 only (structural indexing into a tape), and **neither performs UTF-8 validation** in these runs, so the comparison isolates the scan and drain machinery of §§3–5, 7, and 8; the fused validation of §6 is not exercised on either side.
+Jsonifier's benchmark harness runs at nihilai-collective.net with live CSV result fetching from the repository's CI, branch-switching for isolated stage comparisons, and per-test win/tie/loss adjudication against simdjson (on-demand). The sweep ran on December 26 and 27, 2026, with Jsonifier 0dbf0aa and simdjson 75070390e on every target; every target scans at its §5 geometry. The sweep covers 29 head-to-head tests per platform/compiler combination: five POD-type tests (Bool, Double, Int64, String, Uint64), each running stage 1 separately on 200 single-value inputs of at most 64 bytes, plus twelve corpus documents (Apache Builds, Canada, CitmCatalog, Discord, Github Events, Google Maps Response, Instruments, Marine IK, Mesh, Semantic Scholar, Twitter, Update Center), each in minified and prettified form. Both libraries execute stage 1 only (structural indexing into a tape), and **neither performs UTF-8 validation** in these runs, so the comparison isolates the scan and drain machinery of §§3–5, 7, and 8; the fused validation of §6 is not exercised on either side.
 
 Sampling is adaptive: iterations begin at 100 and double each epoch up to a 100,000-iteration cap, with caches cleared before every iteration. Each epoch evaluates a trailing window of max(iterations/10, 30) samples. Sampling does not stop early: epochs continue until 5 seconds have elapsed or the iteration cap is reached, every epoch after the first is scored by its relative standard error plus its epoch-over-epoch mean shift, and the lowest-scoring epoch is retained. A result counts as converged only if that epoch has RSE below 5% *and* mean shift below 2.5% on the x86 targets, and below 10% and 5% on the virtualized Apple Silicon targets; non-converged results are kept in the tallies and marked n/c in the per-test tables. Variance is Bessel-corrected, and ties are declared by Welch's t-test rather than by a fixed throughput band.
 
-The hardware is an Intel i9-14900KF (Raptor Lake, AVX-512 fused off) under Windows/MSVC 19.52, Linux/Clang 24.0, and Linux/GCC 16.2.1, all under Linux 7.0.0 or Windows on the same machine, plus virtualized Apple M2 Pro instances under macOS/GCC 16.2.0 and macOS/Clang 23.1.6. On x86 all three builds share one host. Both NEON builds report the same chip, but they run as separate virtual machines, so a GCC-versus-Clang comparison on NEON still carries host-noise effects. AVX-512 hardware is covered separately in §11.
+The NEON builds and the AVX-512 builds of §11 come from a CI workflow. The sweep ran on December 26 and 27, 2026.
 
-Throughout this section, results are reported per test as a percentage delta: Jsonifier's throughput over simdjson's, minus one. A positive delta favors Jsonifier. With 25 tests per target there is no need to collapse them into a single mean; every number is shown.
+The hardware is an Intel i9-14900KF (Raptor Lake, AVX-512 fused off) under Windows/MSVC 19.52, Linux/Clang 24.0, and Linux/GCC 16.2.1, all under Linux 7.0.0 or Windows on the same machine, plus virtualized Apple M1 instances under macOS/GCC 16.2.0 and macOS/Clang 23.1.8. On x86 all three builds share one host. Both NEON builds report the same chip, but they run as separate virtual machines, so a GCC-versus-Clang comparison on NEON still carries host-noise effects. AVX-512 hardware is covered separately in §11.
+
+Throughout this section, results are reported per test as a percentage delta: Jsonifier's throughput over simdjson's, minus one. A positive delta favors Jsonifier. With 29 tests per target there is no need to collapse them into a single mean; every number is shown.
 
 ### 10.2 Headline results (AVX2 and NEON)
 
-On this sweep, Jsonifier's record against simdjson (on-demand) across the five AVX2/NEON platform/compiler combinations is **121 wins, 0 ties, 4 losses across 125 head-to-head tests**, including perfect 25-0-0 sweeps on all three x86 builds. Every test converged on every target:
+On this sweep, Jsonifier's record against simdjson (on-demand) across the five AVX2/NEON platform/compiler combinations is **126 wins, 9 ties, 10 losses across 145 head-to-head tests**, including 29-0-0 on all three x86 builds. Every x86 test converged; 7 tests on macOS/GCC and 11 on macOS/Clang did not:
 
 | Platform / Compiler | Wins | Ties | Losses |
 |---|---|---|---|
-| Windows / MSVC 19.52 (i9-14900KF, AVX2) | 25 | 0 | 0 |
-| Linux / Clang 24.0 (i9-14900KF, AVX2) | 25 | 0 | 0 |
-| Linux / GCC 16.2.1 (i9-14900KF, AVX2) | 25 | 0 | 0 |
-| macOS / GCC 16.2.0 (Apple M2 Pro, NEON) | 24 | 0 | 1 |
-| macOS / Clang 23.1.6 (Apple M2 Pro, NEON) | 22 | 0 | 3 |
-| **Aggregate** | **121** | **0** | **4** |
+| Windows / MSVC 19.52 (i9-14900KF, AVX2) | 29 | 0 | 0 |
+| Linux / Clang 24.0 (i9-14900KF, AVX2) | 29 | 0 | 0 |
+| Linux / GCC 16.2.1 (i9-14900KF, AVX2) | 29 | 0 | 0 |
+| macOS / GCC 16.2.0 (Apple M1, NEON) | 22 | 4 | 3 |
+| macOS / Clang 23.1.8 (Apple M1, NEON) | 17 | 5 | 7 |
+| **Aggregate** | **126** | **9** | **10** |
 
 Per-test throughput deltas (Jsonifier over simdjson, minus one; a negative delta is a loss unless marked as a tie):
 
 | Test | Windows / MSVC | Linux / Clang | Linux / GCC | macOS / GCC | macOS / Clang |
 |---|---|---|---|---|---|
-| Bool (POD) | +89.5% | +38.6% | +104.0% | +151.5% | +199.3% |
-| Double (POD) | +143.8% | +116.1% | +132.5% | +114.6% | +93.6% |
-| Int64 (POD) | +109.1% | +82.0% | +113.4% | +142.5% | +96.6% |
-| String (POD) | +119.3% | +16.2% | +3.8% | +67.9% | +54.8% |
-| Uint64 (POD) | +113.0% | +88.3% | +121.8% | +166.0% | +73.3% |
-| Apache Builds (minified) | +31.0% | +23.5% | +19.9% | +24.4% | +31.3% |
-| Apache Builds (prettified) | +23.9% | +10.5% | +8.1% | +9.0% | +1.1% |
-| Canada (minified) | +51.0% | +14.5% | +21.1% | +21.2% | +17.6% |
-| Canada (prettified) | +36.2% | +16.9% | +13.2% | +14.0% | +18.8% |
-| CitmCatalog (minified) | +11.2% | +14.4% | +4.5% | +9.3% | +20.6% |
-| CitmCatalog (prettified) | +12.6% | +9.8% | +6.9% | +14.7% | −2.7% |
-| Discord (minified) | +10.9% | +11.2% | +6.6% | +10.3% | +14.0% |
-| Discord (prettified) | +15.0% | +8.7% | +3.8% | +9.4% | −2.6% |
-| Github Events (minified) | +28.8% | +15.0% | +18.1% | +32.6% | +10.2% |
-| Github Events (prettified) | +23.9% | +9.0% | +5.9% | +11.6% | +10.0% |
-| Google Maps Response (minified) | +10.6% | +9.2% | +5.6% | +5.6% | +15.8% |
-| Google Maps Response (prettified) | +14.7% | +9.2% | +4.8% | +23.1% | −10.0% |
-| Instruments (minified) | +11.0% | +13.3% | +5.7% | +5.0% | +41.2% |
-| Instruments (prettified) | +17.8% | +10.8% | +6.4% | +12.1% | +2.8% |
-| Marine IK (minified) | +22.6% | +7.2% | +2.9% | −8.3% | +33.2% |
-| Marine IK (prettified) | +26.5% | +2.4% | +0.8% | +5.5% | +26.6% |
-| Random (minified) | +17.9% | +14.4% | +12.1% | +9.6% | +5.7% |
-| Random (prettified) | +24.0% | +13.3% | +8.8% | +12.8% | +17.0% |
-| Twitter (minified) | +25.8% | +13.0% | +19.7% | +26.3% | +22.7% |
-| Twitter (prettified) | +21.0% | +11.1% | +7.1% | +10.2% | +13.1% |
+| Bool (POD) | +122.1% | +44.1% | +105.7% | +163.7% | +184.5% |
+| Double (POD) | +72.7% | +102.1% | +142.9% | +149.3% | +108.5% (n/c) |
+| Int64 (POD) | +99.1% | +122.4% | +127.7% | +180.3% | +85.2% |
+| String (POD) | +124.0% | +1.8% | +5.8% | +83.0% | +18.2% (n/c) |
+| Uint64 (POD) | +114.3% | +134.7% | +122.4% | +235.3% | +186.0% |
+| Apache Builds (minified) | +20.7% | +18.9% | +21.7% | +25.2% | +48.4% (n/c) |
+| Apache Builds (prettified) | +12.1% | +9.1% | +11.6% | +8.5% | +2.4% (tie) |
+| Canada (minified) | +28.9% | +28.2% | +33.2% | +29.7% (n/c) | +32.0% (n/c) |
+| Canada (prettified) | +26.7% | +16.5% | +22.3% | +18.4% | +4.0% (tie) (n/c) |
+| CitmCatalog (minified) | +8.2% | +10.7% | +6.6% | +35.8% | −0.2% (tie) (n/c) |
+| CitmCatalog (prettified) | +10.0% | +6.3% | +19.2% | +28.1% | +17.6% (n/c) |
+| Discord (minified) | +7.6% | +9.2% | +6.2% | −3.9% | +6.8% (n/c) |
+| Discord (prettified) | +3.3% | +1.7% | +11.2% | +29.1% | −9.2% |
+| Github Events (minified) | +24.3% | +14.0% | +20.7% | +37.1% | +42.2% |
+| Github Events (prettified) | +14.7% | +2.5% | +9.4% | −4.6% (tie) | −0.8% (tie) |
+| Google Maps Response (minified) | +6.9% | +6.3% | +7.6% | −5.4% | +12.3% |
+| Google Maps Response (prettified) | +10.7% | +4.0% | +13.8% | +18.9% | −21.6% |
+| Instruments (minified) | +9.2% | +10.7% | +10.1% | −1.3% (tie) | −14.8% |
+| Instruments (prettified) | +5.4% | +4.5% | +10.3% | +28.0% | −29.8% |
+| Marine IK (minified) | +17.8% | +24.4% | +25.5% | −19.9% (n/c) | +91.4% |
+| Marine IK (prettified) | +20.5% | +7.9% | +15.6% | +15.1% | −21.8% (n/c) |
+| Mesh (minified) | +25.2% | +23.8% | +42.8% | +7.6% (n/c) | +8.3% |
+| Mesh (prettified) | +13.6% | +13.5% | +16.0% | +2.1% (tie) | −4.7% (tie) |
+| Semantic Scholar (minified) | +20.2% | +9.6% | +11.8% | +31.8% (n/c) | +59.1% |
+| Semantic Scholar (prettified) | +12.7% | +2.5% | +9.2% | +1.1% (tie) | +47.6% |
+| Twitter (minified) | +19.1% | +12.4% | +17.5% | +28.9% (n/c) | −1.8% |
+| Twitter (prettified) | +10.5% | +3.4% | +10.3% | +16.0% | −35.3% (n/c) |
+| Update Center (minified) | +25.1% | +12.6% | +23.0% | +33.9% (n/c) | +19.8% (n/c) |
+| Update Center (prettified) | +11.9% | +3.9% | +12.9% | +19.8% (n/c) | +34.2% |
 
-On the i9-14900KF, the three x86 builds record 75 wins, 0 ties and 0 losses across 75 tests. MSVC wins the corpus documents by +10.6% (minified Google Maps Response) to +51.0% (minified Canada) and the five POD-type tests by +89.5% (Bool) to +143.8% (Double). Clang wins the corpus documents by +2.4% (prettified Marine IK) to +23.5% (minified Apache Builds) and the POD-type tests by +16.2% (String) to +116.1% (Double). GCC wins the corpus documents by +0.8% (prettified Marine IK) to +21.1% (minified Canada) and the POD-type tests by +3.8% (String) to +132.5% (Double). Each POD-type test runs stage 1 on 200 separate inputs of at most 64 bytes, so fixed per-call cost dominates in both libraries; these tests measure small-input dispatch and setup overhead more than the steady-state scan loop. On Jsonifier's side the Bool, Double, Int64 and Uint64 inputs take the lone-value scan of §8.1, while String inputs, which that scan excludes, run the narrow tail; String is the smallest POD-type margin on every build but Windows/MSVC, where Bool is.
+On the i9-14900KF, the three x86 builds record 87 wins, 0 ties and 0 losses across 87 tests. MSVC wins the corpus documents by +3.3% (prettified Discord) to +28.9% (minified Canada) and the five POD-type tests by +72.7% (Double) to +124.0% (String). Clang wins the corpus documents by +1.7% (prettified Discord) to +28.2% (minified Canada) and the POD-type tests by +1.8% (String) to +134.7% (Uint64). GCC wins the corpus documents by +6.2% (minified Discord) to +42.8% (minified Mesh) and the POD-type tests by +5.8% (String) to +142.9% (Double). Each POD-type test runs stage 1 on 200 separate inputs of at most 64 bytes, so fixed per-call cost dominates in both libraries; these tests measure small-input dispatch and setup overhead more than the steady-state scan loop. On Jsonifier's side the Bool, Double, Int64 and Uint64 inputs take the lone-value scan of §8.1, while String inputs, which that scan excludes, run the narrow tail; String is the smallest POD-type margin under Clang and GCC, and the largest under MSVC.
 
-The non-wins localize to specific toolchains rather than spreading evenly, and all of them are on NEON. macOS/GCC loses one test, minified Marine IK (−8.3%), while winning its prettified form by +5.5%; its largest corpus margin is +32.6% on minified Github Events. macOS/Clang loses three, all prettified documents: Google Maps Response (−10.0%), CitmCatalog (−2.7%) and Discord (−2.6%). Its largest corpus margins are +41.2% on minified Instruments and +33.2% on minified Marine IK. No test fails to win on more than one build: every non-win in the sweep is a win on all four other builds. The same source code has different weak spots under GCC than under Clang on NEON, and none under any compiler on x86. This is the compiler-as-microarchitecture point of §5, with the caveat from §10.1 that the two NEON builds run on separate virtual machines.
+All 19 non-wins are on NEON. macOS/GCC goes 22-4-3: it loses minified Marine IK (−19.9%, not converged), Google Maps Response (−5.4%) and Discord (−3.9%), and its largest corpus margin is +37.1% on minified Github Events. macOS/Clang goes 17-5-7, and 5 of its 7 losses are prettified documents: Twitter (−35.3%, not converged), Instruments (−29.8%), Marine IK (−21.8%, not converged), Google Maps Response (−21.6%) and Discord (−9.2%). The other two are minified Instruments (−14.8%) and Twitter (−1.8%). Its largest corpus margin is +91.4%, on minified Marine IK. No test loses on both NEON builds, and only three fail to win on both: prettified Github Events, minified Instruments and prettified Mesh. The same source code has different weak spots under GCC than under Clang on NEON. That fits the compiler-as-microarchitecture point of §5, with the caveat from §10.1 that the two NEON builds run on separate virtual machines, whose results vary more than the x86 ones.
 
-Per-platform tables, per-document plots, and the raw CSVs are served at nihilai-collective.net [7] directly from the repository's committed CSV artifacts (the rendered figures are client-side fetches of the same files a reproducing reader would generate) and should be consulted for current numbers; the figures above are a snapshot at time of writing. Readers are encouraged to reproduce: the corpus is pinned by commit hash, and each build records the Jsonifier and simdjson commits it was configured against (e7d0d31 and 6584ccc9c on every build of this sweep).
+Per-platform tables, per-document plots, and the raw CSVs are served at nihilai-collective.net [7] directly from the repository's committed CSV artifacts (the rendered figures are client-side fetches of the same files a reproducing reader would generate) and should be consulted for current numbers; the figures above are a snapshot at time of writing. Readers are encouraged to reproduce: the corpus is pinned by commit hash, and each build records the Jsonifier and simdjson commits it was configured against (0dbf0aa and 75070390e on every build of this sweep).
 
 ### 10.3 Attribution of gains
 
@@ -441,33 +443,35 @@ We attribute the stage-1 margin primarily to three of the six divergences, a qua
 
 With UTF-8 validation disabled on both sides, these margins exclude the contribution of §6 entirely. That makes them a clean test of the scan-and-drain architecture: simdjson's stage-1 UTF-8 check, which runs on every block its scan loads and which Jsonifier does not run at all, does not count toward Jsonifier's margin. The width-transition carry of §6.1 belongs to string unescaping in stage 2 and likewise plays no part in these numbers.
 
-None of the §10.2 targets exercises the AVX-512 compress drain of §4: the i9-14900KF is a Raptor Lake part with AVX-512 fused off, so all three x86 targets run the AVX2 kernel and its stepped scalar drain, and the NEON targets are 16-byte by construction. Every §10.2 margin on x86 is therefore earned with the *scalar* stepped drain, by the batched architecture together with the other differences §4 lists (a 256 B scan window against simdjson's 128 B, the minified specialization, the quote-free path). That is consistent with the §3 argument, since the margins hold without the batched architecture's most favorable extraction instruction in play. The compress drain is measured separately in §11.
+None of the §10.2 targets exercises the AVX-512 compress drain of §4: the i9-14900KF is a Raptor Lake part with AVX-512 fused off, so all three x86 targets run the AVX2 kernel and its stepped scalar drain, and the NEON targets are 16-byte by construction. Every §10.2 margin on x86 is therefore earned with the *scalar* stepped drain, by the batched architecture together with the other differences §4 lists (a 256 B scan window against simdjson's 128 B, the minified specialization, and the quote-free path, which only x86 takes). That is consistent with the §3 argument, since the margins hold without the batched architecture's most favorable extraction instruction in play. The compress drain is measured separately in §11.
 
 ### 10.4 Structural-tape equivalence
 
-Throughput is meaningful only if both libraries compute the same thing. To verify this directly, the harness runs upstream simdjson (commit 6584ccc9c, the commit swept in §10.2) through its public `dom_parser_implementation` interface, calling `stage1` and reading the resulting structural index array directly, and compares that tape position-by-position against Jsonifier's on every test of the suite: the ten corpus documents in both variants plus the five POD-type tests, exactly the tests swept in §10.2. Jsonifier is at e7d0d31, the commit swept in §10.2. The comparison ran on November 30, 2026 on five AVX2 and NEON builds, and every structural position matches on all five:
+Throughput is meaningful only if both libraries compute the same thing. To verify this directly, the harness runs upstream simdjson (commit 75070390e, the commit swept in §10.2) through its public `dom_parser_implementation` interface, calling `stage1` and reading the resulting structural index array directly, and compares that tape position-by-position against Jsonifier's on every test of the suite: the twelve corpus documents in both variants plus the five POD-type tests, exactly the tests swept in §10.2. Jsonifier is at 0dbf0aa, the commit swept in §10.2. The comparison ran on December 27, 2026 on five AVX2 and NEON builds, and every structural position matches on all five:
 
 | Build | Jsonifier kernel | simdjson kernel |
 |---|---|---|
 | Linux / Clang 24.0 (Azure) | AVX2 | haswell |
-| Linux / GCC 16.0.1 (Azure) | AVX2 | haswell |
+| Linux / GCC 16.2.0 (Azure) | AVX2 | haswell |
 | Windows / MSVC 19.52 (Azure) | AVX2 | haswell |
-| macOS / Clang 23.1.6 | NEON | arm64 |
+| macOS / Clang 23.1.8 | NEON | arm64 |
 | macOS / GCC 16.2.0 | NEON | arm64 |
 
 | Document | Structurals (each variant) |
 |---|---|
+| Semantic Scholar | 709,962 |
 | Marine IK | 643,012 |
 | Canada | 334,373 |
+| Mesh | 153,274 |
 | CitmCatalog | 135,990 |
-| Random | 88,017 |
+| Update Center | 63,419 |
 | Twitter | 55,263 |
 | Instruments | 27,173 |
 | Discord | 13,015 |
 | Apache Builds | 12,364 |
 | Github Events | 4,656 |
 | Google Maps Response | 3,117 |
-| **Corpus total** | **1,316,980** |
+| **Corpus total** | **2,155,618** |
 | Bool (POD, 200 elements) | 200 |
 | Double (POD, 200 elements) | 200 |
 | Int64 (POD, 200 elements) | 200 |
@@ -475,11 +479,11 @@ Throughput is meaningful only if both libraries compute the same thing. To verif
 | Uint64 (POD, 200 elements) | 200 |
 | **POD total** | **1,000** |
 
-That is 2,633,960 corpus positions per build across the minified and prettified variants, plus 1,000 from the POD-type tests, for 2,634,960 positions per build and 13,174,800 across the five builds, with zero mismatches. Each corpus document yields the same count in its minified and prettified form, as the pseudo-structural definition of §2 requires: whitespace is never structural.
+That is 4,311,236 corpus positions per build across the minified and prettified variants, plus 1,000 from the POD-type tests, for 4,312,236 positions per build and 21,561,180 across the five builds, with zero mismatches. Each corpus document yields the same count in its minified and prettified form, as the pseudo-structural definition of §2 requires: whitespace is never structural.
 
 The equivalence rules out the most obvious alternative explanation for §10.2, namely that Jsonifier is faster because it emits less. It does not: on this suite its tape is simdjson's tape. One scope limit applies. The suite contains none of the control-character edge cases discussed in §9.3, where both libraries accept deliberate stage-1 imprecision that stage 2 resolves, so the result is a statement about this suite rather than about every possible input.
 
-The check ran at the swept commit with the same §5 geometry, so it covers the same stage-1 source measured in §10.2, including the NEON polynomial-multiply prefix XOR of §2, the paired backslash/quote reduction of §8 and the fused whitespace/operator collector of §7. The three x86 builds ran on GitHub-hosted runners (Azure virtual machines whose CPU model the builds do not record) rather than on the i9-14900KF of §10.2 or the EPYC 9V45 instance of §11, with Linux/GCC at 16.0.1 rather than 16.2.1, so that build's generated code may differ between the two runs. Neither library's kernel was forced: Jsonifier's tier came from its configure-time detection and simdjson's from its runtime dispatch. Each build reports AVX2 as Jsonifier's active kernel and haswell as simdjson's, so they executed the same kernels §10.2 measured. The two macOS builds report NEON and arm64.
+The check ran at the swept commit with the same §5 geometry, so it covers the same stage-1 source measured in §10.2, including the NEON polynomial-multiply prefix XOR of §2, the paired backslash/quote reduction of §8 and the fused whitespace/operator collector of §7. The three x86 builds ran on GitHub-hosted runners (Azure virtual machines whose CPU model the builds do not record) rather than on the i9-14900KF of §10.2 or the hosts of §11, with Linux/GCC at 16.2.0 rather than 16.2.1, so that build's generated code may differ between the two runs. Neither library's kernel was forced: Jsonifier's tier came from its configure-time detection and simdjson's from its runtime dispatch. Each build reports AVX2 as Jsonifier's active kernel and haswell as simdjson's, so they executed the same kernels §10.2 measured. The two macOS builds report NEON and arm64.
 
 ---
 
@@ -489,72 +493,81 @@ The AVX-512 kernel gets its own section because it is the only kernel that runs 
 
 ### 11.1 Hardware and methodology
 
-The AVX-512 throughput targets are three builds on one Azure instance with an AMD EPYC 9V45: Linux/Clang 24.0 under Linux 7.0, Linux/GCC 16.0.1 under Linux 7.0, and Windows/MSVC 19.52 under Windows. On every target Jsonifier runs its AVX-512 kernel and simdjson runs its icelake kernel. All three were swept on November 30, 2026 with Jsonifier e7d0d31 and simdjson 6584ccc9c, the same commits as every §10 target. Each target runs the same 25 tests, POD-type tests included.
+The AVX-512 throughput targets are six builds, the same three compilers on AMD and on Intel, all on cloud-hosted CI runners. The AMD builds ran on an EPYC 9V45 (Zen 5): Linux/Clang 24.0 and Linux/GCC 16.2.0 under Linux 7.0, and Windows/MSVC 19.52 under Windows. The Intel builds used the same compilers, with the two Linux ones on a Xeon 6975P-C and the Windows one on an older processor, a Xeon Platinum 8573C. On every target Jsonifier runs its AVX-512 kernel and simdjson runs its icelake kernel. All six were swept on December 26, 2026 with Jsonifier 7a2065d, whose library code is identical to §10's 0dbf0aa, and simdjson 75070390e. Each target runs the same 29 tests, POD-type tests included.
 
-Each build scans at the AVX-512 row of the §5 table: 8 blocks (512 B) per step under Clang, 4 (256 B) under GCC and 2 (128 B) under MSVC. All three builds share one CPU and every commit, so the three targets differ in compiler and in the step each compiler was tuned to. The hardware differs from §10, so the §10 and §11 tallies are reported separately. Sampling and tie detection follow §10.1, except that all three builds use the 10% RSE and 5% mean-shift convergence thresholds §10.1 reserves for virtualized targets, since all three run on an Azure virtual machine. Every test converged on every target.
+Each build scans at the AVX-512 row of the §5 table: 8 blocks (512 B) per step under Clang, 4 (256 B) under GCC and 2 (128 B) under MSVC. The three AMD builds share one CPU model and every commit, so they differ in compiler, operating system and the step each compiler was tuned to; so do the two Intel Linux builds, but the Intel Windows build also differs in CPU. AMD and Intel builds differ in one more way: the Intel ones always compute the prefix XOR (§2). The hardware differs from §10, so the §10 and §11 tallies are reported separately. Sampling, tie detection and convergence limits (5% RSE and 2.5% mean shift) follow §10.1's x86 builds. Two tests did not converge, both on Intel Windows/MSVC.
 
 ### 11.2 Throughput
 
-Across the three AVX-512 combinations Jsonifier records **75 wins, 0 ties, 0 losses across 75 tests**. Windows/MSVC, Linux/Clang and Linux/GCC each sweep all 25 tests:
+Across the six AVX-512 combinations Jsonifier records **170 wins, 0 ties, 4 losses across 174 tests**. The three AMD builds each sweep all 29 tests, and the Intel builds go 83-0-4:
 
 | Platform / Compiler | Step | Wins | Ties | Losses |
 |---|---|---|---|---|
-| Windows / MSVC 19.52 (AMD EPYC 9V45, AVX-512) | 2 blocks (128 B) | 25 | 0 | 0 |
-| Linux / Clang 24.0 (AMD EPYC 9V45, AVX-512) | 8 blocks (512 B) | 25 | 0 | 0 |
-| Linux / GCC 16.0.1 (AMD EPYC 9V45, AVX-512) | 4 blocks (256 B) | 25 | 0 | 0 |
-| **Aggregate** | | **75** | **0** | **0** |
+| AMD Windows / MSVC 19.52 (EPYC 9V45) | 2 blocks (128 B) | 29 | 0 | 0 |
+| AMD Linux / Clang 24.0 (EPYC 9V45) | 8 blocks (512 B) | 29 | 0 | 0 |
+| AMD Linux / GCC 16.2.0 (EPYC 9V45) | 4 blocks (256 B) | 29 | 0 | 0 |
+| Intel Windows / MSVC 19.52 (Xeon Platinum 8573C) | 2 blocks (128 B) | 28 | 0 | 1 |
+| Intel Linux / Clang 24.0 (Xeon 6975P-C) | 8 blocks (512 B) | 28 | 0 | 1 |
+| Intel Linux / GCC 16.2.0 (Xeon 6975P-C) | 4 blocks (256 B) | 27 | 0 | 2 |
+| **Aggregate** | | **170** | **0** | **4** |
 
-Per-test throughput deltas (Jsonifier over simdjson, minus one; every delta is a win):
+Per-test throughput deltas (Jsonifier over simdjson, minus one; every negative delta is a loss and every other one a win):
 
-| Test | Linux / Clang | Linux / GCC | Windows / MSVC |
-|---|---|---|---|
-| Bool (POD) | +135.4% | +102.3% | +169.9% |
-| Double (POD) | +102.9% | +136.4% | +154.1% |
-| Int64 (POD) | +115.7% | +132.1% | +156.1% |
-| String (POD) | +6.8% | +0.3% | +60.5% |
-| Uint64 (POD) | +118.8% | +160.0% | +170.7% |
-| Apache Builds (minified) | +17.4% | +32.9% | +21.7% |
-| Apache Builds (prettified) | +8.0% | +15.7% | +16.0% |
-| Canada (minified) | +48.4% | +57.1% | +44.6% |
-| Canada (prettified) | +15.5% | +33.9% | +24.2% |
-| CitmCatalog (minified) | +17.9% | +23.0% | +12.4% |
-| CitmCatalog (prettified) | +9.9% | +14.3% | +15.5% |
-| Discord (minified) | +13.0% | +30.6% | +23.7% |
-| Discord (prettified) | +3.5% | +18.0% | +13.2% |
-| Github Events (minified) | +10.3% | +30.4% | +21.6% |
-| Github Events (prettified) | +5.0% | +12.5% | +12.7% |
-| Google Maps Response (minified) | +21.9% | +32.2% | +17.1% |
-| Google Maps Response (prettified) | +9.0% | +15.7% | +16.8% |
-| Instruments (minified) | +19.1% | +23.8% | +16.1% |
-| Instruments (prettified) | +9.1% | +13.5% | +15.5% |
-| Marine IK (minified) | +28.5% | +28.6% | +19.2% |
-| Marine IK (prettified) | +9.4% | +22.1% | +12.3% |
-| Random (minified) | +30.5% | +41.5% | +12.4% |
-| Random (prettified) | +7.9% | +14.6% | +8.8% |
-| Twitter (minified) | +17.2% | +29.9% | +15.3% |
-| Twitter (prettified) | +6.0% | +15.5% | +8.9% |
+| Test | AMD Windows / MSVC | AMD Linux / Clang | AMD Linux / GCC | Intel Windows / MSVC | Intel Linux / Clang | Intel Linux / GCC |
+|---|---|---|---|---|---|---|
+| Bool (POD) | +150.4% | +171.7% | +109.2% | +159.7% | +69.7% | +97.3% |
+| Double (POD) | +144.2% | +102.3% | +115.3% | +131.8% (n/c) | +119.0% | +140.1% |
+| Int64 (POD) | +153.7% | +120.5% | +116.1% | +164.1% | +96.2% | +121.9% |
+| String (POD) | +9.1% | +2.5% | +5.1% | +65.1% | +13.5% | −17.8% |
+| Uint64 (POD) | +172.3% | +149.7% | +132.6% | +143.4% | +106.6% | +125.9% |
+| Apache Builds (minified) | +37.2% | +22.5% | +28.8% | +27.4% | +30.7% | +44.8% |
+| Apache Builds (prettified) | +21.0% | +12.2% | +25.4% | +12.4% | +15.3% | +26.3% |
+| Canada (minified) | +42.8% | +40.2% | +73.0% | +23.1% | +6.2% | +38.1% |
+| Canada (prettified) | +31.1% | +20.6% | +44.0% | +11.6% | +16.4% | +25.4% |
+| CitmCatalog (minified) | +16.8% | +18.8% | +29.5% | +35.3% | +28.0% | +49.8% |
+| CitmCatalog (prettified) | +11.2% | +8.0% | +25.6% | +8.9% | +19.6% | +21.2% |
+| Discord (minified) | +27.8% | +24.6% | +31.6% | +44.9% | +25.4% | +51.8% |
+| Discord (prettified) | +19.4% | +12.2% | +25.7% | +9.8% | +18.3% | +18.7% |
+| Github Events (minified) | +30.3% | +21.7% | +36.0% | +36.9% | +11.2% | +51.9% |
+| Github Events (prettified) | +9.1% | +9.3% | +26.4% | −60.3% | +10.0% | +18.3% |
+| Google Maps Response (minified) | +20.3% | +22.8% | +29.8% | +41.2% | +15.0% | +26.4% |
+| Google Maps Response (prettified) | +19.1% | +10.2% | +26.1% | +13.8% | +10.3% | +24.1% |
+| Instruments (minified) | +27.7% | +27.0% | +33.1% | +29.2% | +28.0% | +43.7% |
+| Instruments (prettified) | +19.7% | +11.3% | +26.4% | +12.8% | +13.6% | +30.9% |
+| Marine IK (minified) | +28.5% | +29.9% | +40.1% | +19.6% | −1.0% | −1.6% |
+| Marine IK (prettified) | +14.6% | +22.3% | +35.1% | +9.9% | +15.6% | +27.4% |
+| Mesh (minified) | +61.4% | +31.9% | +66.9% | +26.2% | +25.4% | +50.7% |
+| Mesh (prettified) | +35.3% | +23.9% | +49.0% | +13.4% | +19.0% | +21.4% |
+| Semantic Scholar (minified) | +15.7% | +11.8% | +22.4% | +25.1% | +22.0% | +44.5% |
+| Semantic Scholar (prettified) | +9.6% | +13.6% | +31.0% | +7.6% | +23.6% | +30.4% |
+| Twitter (minified) | +32.9% | +20.7% | +29.7% | +18.3% (n/c) | +24.0% | +47.2% |
+| Twitter (prettified) | +6.0% | +11.5% | +29.2% | +5.6% | +14.2% | +26.3% |
+| Update Center (minified) | +10.4% | +21.4% | +36.4% | +24.1% | +28.7% | +46.2% |
+| Update Center (prettified) | +9.0% | +8.7% | +29.8% | +11.2% | +17.0% | +27.6% |
 
-Four observations follow.
+Five observations follow.
 
-First, the result bears directly on §4's controlled-variable argument. On AVX-512 both libraries extract indices with an essentially identical compress → widen → add → store sequence, so the extraction instructions cancel out of the comparison. What remains is the surrounding architecture: batched versus word-interleaved invocation, scan-phase versus drain-time popcounts, fold-expression versus incremental tape offsets, alongside the other differences §4 lists (a 128 to 512 B scan window against simdjson's 128 B, the minified specialization, the quote-free path). On the corpus documents those differences together are worth up to +57.1% (GCC, minified Canada), and all 60 corpus-document results are wins.
+First, the result bears directly on §4's controlled-variable argument. On AVX-512 both libraries extract indices with an essentially identical compress → widen → add → store sequence, so the extraction instructions cancel out of the comparison. What remains is the surrounding architecture: batched versus word-interleaved invocation, scan-phase versus drain-time popcounts, precomputed versus incremental tape offsets, alongside the other differences §4 lists (a 128 to 512 B scan window against simdjson's 128 B, the minified specialization, the quote-free path on AMD). On the corpus documents those differences together are worth up to +73.0% (AMD Linux/GCC, minified Canada), and 141 of the 144 corpus-document results are wins.
 
-Second, this sweep holds hardware fixed but not step geometry: one CPU, every commit shared, and each compiler at its own tuned step (8, 4 and 2 blocks under Clang, GCC and MSVC). On minified input the margins are large: minified deltas run +12.4% to +44.6% under MSVC, +10.3% to +48.4% under Clang and +23.0% to +57.1% under GCC. On prettified input they fall to +3.5% to +15.5% under Clang, +8.8% to +24.2% under MSVC and +12.5% to +33.9% under GCC. Across the 20 documents GCC posts the largest delta on 15 and MSVC on 5; GCC leads on all 10 minified documents and 5 of the prettified ones, where MSVC leads the other 5. The same source still leaves different margins under different compilers, which is the compiler-as-microarchitecture point of §5.
+Second, the losses are all on Intel. Minified Marine IK loses under both Linux compilers there (−1.0% Clang, −1.6% GCC) while winning by +28.5% to +40.1% on AMD. String POD loses under Intel Linux/GCC (−17.8%). The largest is prettified Github Events on Intel Windows/MSVC, at −60.3%: simdjson reads it at 13,660.5 MiB/s, in line with that build's other prettified documents, and Jsonifier at 5,424.0 MiB/s, well below them (14,040.2 MiB/s on prettified Discord, for example). It converged, and the other five AVX-512 builds win the same test by +9.1% to +26.4%. We have not found the cause, and it is an open item.
 
-Third, the minified specialization of §7 is visible on 29 of the 30 AVX-512 document/target pairs, where the minified variant's delta exceeds the prettified variant's. The one exception is MSVC on CitmCatalog. Every document in both forms is a win on every target, with prettified deltas from +3.5% to +33.9%.
+Third, GCC posts the largest margins on both processors. Among the three AMD builds it leads on 22 of the 24 documents, and among the three Intel builds also on 22; MSVC leads the other two on each. GCC's corpus margins run +22.4% to +73.0% on AMD and −1.6% to +51.9% on Intel, Clang's +8.0% to +40.2% and −1.0% to +30.7%, and MSVC's +6.0% to +61.4% and −60.3% to +44.9%. The same source leaves different margins under different compilers, which is the compiler-as-microarchitecture point of §5, and the pattern holds across two vendors.
 
-Fourth, the POD-type tests split by compiler and by type: +60.5% to +170.7% under MSVC, +0.3% to +160.0% under GCC and +6.8% to +135.4% under Clang, with String, the one type the lone-value scan of §8.1 excludes, the smallest margin under all three. Every POD-type test is a win on every target. As in §10.2, these tests run stage 1 on 200 separate inputs of at most 64 bytes, so they measure small-input dispatch and per-call cost more than the steady-state scan loop.
+Fourth, the minified specialization of §7 is visible on 66 of the 72 AVX-512 document/target pairs, where the minified variant's delta exceeds the prettified variant's. The exceptions are Semantic Scholar on three Linux builds, Marine IK on both Intel Linux builds, and Canada on Intel Linux/Clang.
+
+Fifth, the POD-type tests win on 29 of 30 results. Bool, Double, Int64 and Uint64 win by +69.7% to +172.3%. String, the one type the lone-value scan of §8.1 excludes, is the smallest margin on every build: +2.5% to +9.1% on AMD, and −17.8% to +65.1% on Intel. As in §10.2, these tests run stage 1 on 200 separate inputs of at most 64 bytes, so they measure small-input dispatch and per-call cost more than the steady-state scan loop.
 
 ### 11.3 Correctness: structural-tape equivalence on AVX-512
 
 Throughput on AVX-512 means something only if the compress drain emits the right tape. This check is separate from the AVX2 and NEON check of §10.4 because it covers different code. The AVX-512 kernel replaces the whole extraction loop, including the tzcnt/blsr chain, with compress, widen, add and store, and it computes each lane's tape offset from counts taken during the scan (§4). None of that runs on the §10.4 builds.
 
-The check reads simdjson's tape the same way as §10.4, on three builds, all run on November 30, 2026:
+The check reads simdjson's tape the same way as §10.4, on three builds, all run on December 26, 2026:
 
 | Build | Jsonifier | simdjson |
 |---|---|---|
-| Linux / Clang 24.0 (Azure) | e7d0d31, AVX-512 kernel | 6584ccc9c, icelake kernel |
-| Linux / GCC 16.0.1 (Azure) | e7d0d31, AVX-512 kernel | 6584ccc9c, icelake kernel |
-| Windows / MSVC 19.52 (Azure) | e7d0d31, AVX-512 kernel | 6584ccc9c, icelake kernel |
+| Linux / Clang 24.0 (Azure) | 7a2065d, AVX-512 kernel | 75070390e, icelake kernel |
+| Linux / GCC 16.2.0 (AWS) | 7a2065d, AVX-512 kernel | 75070390e, icelake kernel |
+| Windows / MSVC 19.52 | 7a2065d, AVX-512 kernel | 75070390e, icelake kernel |
 
 The harness compared the two tapes position by position on every test of the suite, and the counts below held identically on all three builds:
 
@@ -573,13 +586,15 @@ The harness compared the two tapes position by position on every test of the sui
 | Google Maps Response (minified + prettified) | 3,117 × 2 | 0 |
 | Instruments (minified + prettified) | 27,173 × 2 | 0 |
 | Marine IK (minified + prettified) | 643,012 × 2 | 0 |
-| Random (minified + prettified) | 88,017 × 2 | 0 |
+| Mesh (minified + prettified) | 153,274 × 2 | 0 |
+| Semantic Scholar (minified + prettified) | 709,962 × 2 | 0 |
 | Twitter (minified + prettified) | 55,263 × 2 | 0 |
-| **Total** | **2,634,960** | **0** |
+| Update Center (minified + prettified) | 63,419 × 2 | 0 |
+| **Total** | **4,312,236** | **0** |
 
-Every one of the 2,634,960 positions matches on each of the three builds, 7,904,880 in all. An error in the compress extraction, the widening, the base-offset add, or the count-gated stores would show up as a wrong or missing tape position; none does. The per-document counts are also identical to those of the five AVX2 and NEON builds in §10.4, so the same document produces the same tape on all three ISAs and under all three compilers on x86. Across all eight builds that is 21,079,680 positions with zero mismatches.
+Every one of the 4,312,236 positions matches on each of the three builds, 12,936,708 in all. An error in the compress extraction, the widening, the base-offset add, or the count-gated stores would show up as a wrong or missing tape position; none does. The per-document counts are also identical to those of the five AVX2 and NEON builds in §10.4, so the same document produces the same tape on all three ISAs and under all three compilers on x86. Across all eight builds that is 34,497,888 positions with zero mismatches.
 
-The check ran at e7d0d31, the commit swept in both §10.2 and §11.2, with the same per-compiler AVX-512 steps, so it covers exactly the compress drain, widening and count-gated stores measured there.
+The check ran at 7a2065d, the commit swept in §11.2, with the same per-compiler AVX-512 steps, so it covers the compress drain, widening and count-gated stores measured there. The builds do not record which CPU model the check ran on, so it is not split into AMD and Intel.
 
 With the extraction instructions essentially the same and the tapes identical, the AVX-512 throughput differences in §11.2 come from the surrounding architecture (the drain context and the other differences §4 lists), not from doing less work. The §10.4 scope limit on control-character edge cases applies here too.
 
@@ -589,7 +604,7 @@ With the extraction instructions essentially the same and the tapes identical, t
 
 Honesty about scope: simdjson's stage 1 provides capabilities Jsonifier's does not, and the comparison is complete only with them stated. Multi-document streaming is no longer among them for Jsonifier's schema-free parser: `jsonifier_core::iterateMany` runs this paper's stage 1 over fixed-size windows of a multi-document buffer, recovers document boundaries at window edges, accepts whitespace-separated (NDJSON) and comma-separated streams, and reports truncated trailing documents, as described and benchmarked against simdjson's `iterate_many` in the companion paper on generic parsing [8], §8. The remaining gaps are narrower. simdjson additionally supports RFC 7464 JSON text sequences and single-array (`comma_delimited_array`) streams, partial-UTF-8 tail trimming for chunked network input, a threaded mode that indexes the next window on a second thread, and the sentinel-padding scheme that makes its on-demand API safe against truncated garbage; Jsonifier has none of these. Neither library resumes a single document split across separate input buffers: both require each document to be complete within one window. Jsonifier's typed parser remains aimed at whole-document parsing into caller-defined types, and its Partial-Reading option addresses selective field extraction, not streaming.
 
-The remaining benchmark losses are likewise stated plainly. On AVX2 there are none: all three x86 builds sweep all 25 tests. On NEON, macOS/GCC has one loss, minified Marine IK (−8.3%), while macOS/Clang retains three losses on a virtualized M2 Pro instance, all on prettified documents; the largest is prettified Google Maps Response (−10.0%). No test fails to win on more than one build. On AVX-512 (§11) there are no losses or ties under any compiler. Each remaining loss is an open item.
+The remaining benchmark losses are likewise stated plainly. On AVX2 there are none; a single sweep may show some variation. On NEON, macOS/GCC has three losses and four ties, the largest loss being minified Marine IK (−19.9%), and macOS/Clang has seven losses and five ties, the largest being prettified Twitter (−35.3%); 18 of the 58 NEON results did not converge. On AVX-512 (§11) there are no losses on AMD and four on Intel, the largest being prettified Github Events under MSVC (−60.3%). Each remaining loss is an open item.
 
 Additionally, the conformance evidence in §9 covers RFC 8259 document-level validity as exercised by the standard fail/pass corpus plus Jsonifier's extended suites; it is not a claim of byte-identical error *positions* with any other parser, and error-reporting granularity (Jsonifier reports global index, line, and local index with source context) is a feature comparison outside this paper's scope.
 
@@ -597,9 +612,9 @@ Additionally, the conformance evidence in §9 covers RFC 8259 document-level val
 
 ## 13. Conclusion
 
-Six divergences separate Jsonifier's stage 1 from its simdjson ancestry: a batched drain that hands the out-of-order scheduler independent work instead of a hand-built pipeline; a compress-based AVX-512 index extraction operating as the batched architecture's native drain rather than as a kernel override retrofitted into an interleaved one; step geometry tuned per compiler on the position that the toolchain is part of the microarchitecture; UTF-8 validation eliminated from stage 1 entirely, fused register-by-register into the string-unescaping loop itself, and carried across the loop's SIMD width cascade through a three-byte validation state, riding loads the loop already performs at every width it occupies; a compile-time minified specialization that deletes whitespace classification when the caller knows it is unnecessary; and tape accounting built on precomputed counts. A seventh finding, the placement of control-character validation in stage 2 rather than stage 1 as ratified by the full conformance matrix, yields the general principle that validation placement should follow byte-access patterns rather than precedent.
+Six divergences separate Jsonifier's stage 1 from its simdjson ancestry: a batched drain that hands the out-of-order scheduler independent work instead of a hand-built pipeline; a compress-based AVX-512 index extraction operating as the batched architecture's native drain rather than as a kernel override retrofitted into an interleaved one; step geometry tuned per compiler on the position that the toolchain is part of the microarchitecture; UTF-8 validation eliminated from stage 1 entirely and confined to string bytes, on AVX-512 inside the string-unescaping loop itself, with a three-byte validation state that carries it between loops and register widths; a compile-time minified specialization that deletes whitespace classification when the caller knows it is unnecessary; and tape accounting built on precomputed counts. A seventh finding, the placement of control-character validation in stage 2 rather than stage 1 as ratified by the full conformance matrix, yields the general principle that validation placement should follow byte-access patterns rather than precedent.
 
-On the AVX2/NEON sweep the design records 121-0-4 against simdjson (on-demand) across 125 tests on five platform/compiler combinations, with perfect 25-0-0 sweeps under MSVC, Clang and GCC on the same x86 host. On three AVX-512 combinations sharing one AMD EPYC 9V45, where the compress drain of §4 is measured on real silicon in the November 30, 2026 sweep, the record is 75-0-0 across 75 tests, a perfect sweep under all three compilers. Both sweeps ran the §5 step geometry on every target. Every structural position both libraries emit matches exactly across the suite on eight builds, three of them AVX-512, and every benchmark and correctness check ran against the same Jsonifier commit, e7d0d31. The residual losses localize to specific toolchains and content shapes rather than to the architecture. None of these divergences individually is a revolution; stage 1 has looked "solved" since 2019 precisely because the foundational algorithms are excellent. The companion paper [5] carries the same approach through the rest of the pipeline.
+On the AVX2/NEON sweep the design records 126-9-10 against simdjson (on-demand) across 145 tests on five platform/compiler combinations, with 29-0-0 under MSVC, Clang and GCC on the same x86 host. On six AVX-512 combinations, where the compress drain of §4 is measured, the record is 170-0-4 across 174 tests: 87-0-0 on an AMD EPYC 9V45 and 83-0-4 on Intel Xeons. Both sweeps ran the §5 step geometry on every target. Every structural position both libraries emit matches exactly across the suite on eight builds, three of them AVX-512, and every benchmark and correctness check ran against the same Jsonifier library code. The residual losses are on NEON and on Intel AVX-512, and none is explained yet. None of these divergences individually is a revolution; stage 1 has looked "solved" since 2019 precisely because the foundational algorithms are excellent. The companion paper [5] carries the same approach through the rest of the pipeline.
 
 ---
 
