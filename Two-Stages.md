@@ -112,17 +112,17 @@ Against simdjson, counting a test for Jsonifier by the verdict of whichever of i
 | macOS / Clang 23.1 (Apple M2 Pro, NEON) | 49 / 0 / 0 | 49 / 0 / 0 |
 | **Aggregate** | **244 / 0 / 1** | **244 / 0 / 1** |
 
-With objects reused, across the 220 corpus tests the fused path wins 189, ties 5 and loses 26 to the two-stage path. On x86 the fused path wins all 66 minified documents and 50 of the 66 prettified ones, with 1 tie (prettified Canada under MSVC); the tape's 15 wins are the four Marine IK documents on each build plus prettified CitmCatalog under MSVC and Canada Small on both Linux builds. On the M2 Pro the fused path wins 43 of the 44 minified documents, with 1 tie (Canada Small on macOS/GCC), and 30 of the 44 prettified ones, with 3 ties and 11 tape wins. Against simdjson, the faster Jsonifier path and the fused path alone each win 244 of the 245 and lose 1, prettified Canada on macOS/GCC (1,191 against simdjson's 1,273 MB/s, 0.94×).
+With objects reused, across the 220 corpus tests the fused path wins 189, ties 5 and loses 26 to the two-stage path. On x86 the fused path wins all 66 minified documents and 50 of the 66 prettified ones, with 1 tie (prettified Canada under MSVC); the tape's 15 wins are the four Marine IK documents on each build plus prettified CitmCatalog under MSVC and Canada Small on both Linux builds. On the M2 Pro the fused path wins 43 of the 44 minified documents, with 1 tie (Canada Small on macOS/GCC), and 30 of the 44 prettified ones, with 3 ties and 11 tape wins. Against simdjson, the faster Jsonifier path and the fused path alone each win 244 of the 245 and lose 1, prettified Canada on macOS/GCC (1,191 against simdjson's 1,273 MiB/s, 0.94×).
 
 ### 2.3 Per-test results
 
-Throughput is in MB/s. "Faster Jsonifier path" is the Welch's t-test verdict between the two Jsonifier paths, "Best Jsonifier path vs simdjson" is the verdict for whichever of the two has the higher throughput. Ratios here and in §2.4 are computed from unrounded throughput, so one recomputed from the rounded columns can differ in the last digit.
+Throughput is in MiB/s. "Faster Jsonifier path" is the Welch's t-test verdict between the two Jsonifier paths, "Best Jsonifier path vs simdjson" is the verdict for whichever of the two has the higher throughput. Ratios here and in §2.4 are computed from unrounded throughput, so one recomputed from the rounded columns can differ in the last digit.
 
 #### Freshly allocated objects
 
 **Windows / MSVC 19.52 (i9-14900KF, AVX2)**
 
-| Test | Fused (MB/s) | Two-stage (MB/s) | simdjson (MB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
+| Test | Fused (MiB/s) | Two-stage (MiB/s) | simdjson (MiB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
 |---|---|---|---|---|---|---|
 | Bool (POD) | 664 | n/a | 177 | n/a | n/a | Win |
 | Double (POD) | 897 | n/a | 336 | n/a | n/a | Win |
@@ -176,7 +176,7 @@ Throughput is in MB/s. "Faster Jsonifier path" is the Welch's t-test verdict bet
 
 **Linux / Clang 24.0 (i9-14900KF, AVX2)**
 
-| Test | Fused (MB/s) | Two-stage (MB/s) | simdjson (MB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
+| Test | Fused (MiB/s) | Two-stage (MiB/s) | simdjson (MiB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
 |---|---|---|---|---|---|---|
 | Bool (POD) | 1,921 | n/a | 481 | n/a | n/a | Win |
 | Double (POD) | 1,175 | n/a | 417 | n/a | n/a | Win |
@@ -230,7 +230,7 @@ Throughput is in MB/s. "Faster Jsonifier path" is the Welch's t-test verdict bet
 
 **Linux / GCC 16.2 (i9-14900KF, AVX2)**
 
-| Test | Fused (MB/s) | Two-stage (MB/s) | simdjson (MB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
+| Test | Fused (MiB/s) | Two-stage (MiB/s) | simdjson (MiB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
 |---|---|---|---|---|---|---|
 | Bool (POD) | 2,374 | n/a | 469 | n/a | n/a | Win |
 | Double (POD) | 1,116 | n/a | 427 | n/a | n/a | Win |
@@ -284,7 +284,7 @@ Throughput is in MB/s. "Faster Jsonifier path" is the Welch's t-test verdict bet
 
 **macOS / GCC 16.2 (Apple M2 Pro, NEON)**
 
-| Test | Fused (MB/s) | Two-stage (MB/s) | simdjson (MB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
+| Test | Fused (MiB/s) | Two-stage (MiB/s) | simdjson (MiB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
 |---|---|---|---|---|---|---|
 | Bool (POD) | 2,417 | n/a | 411 | n/a | n/a | Win |
 | Double (POD) | 830 | n/a | 284 | n/a | n/a | Win |
@@ -338,7 +338,7 @@ Throughput is in MB/s. "Faster Jsonifier path" is the Welch's t-test verdict bet
 
 **macOS / Clang 23.1 (Apple M2 Pro, NEON)**
 
-| Test | Fused (MB/s) | Two-stage (MB/s) | simdjson (MB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
+| Test | Fused (MiB/s) | Two-stage (MiB/s) | simdjson (MiB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
 |---|---|---|---|---|---|---|
 | Bool (POD) | 982 | n/a | 267 | n/a | n/a | Win |
 | Double (POD) | 858 | n/a | 261 | n/a | n/a | Win |
@@ -394,7 +394,7 @@ Throughput is in MB/s. "Faster Jsonifier path" is the Welch's t-test verdict bet
 
 **Windows / MSVC 19.52 (i9-14900KF, AVX2)**
 
-| Test | Fused (MB/s) | Two-stage (MB/s) | simdjson (MB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
+| Test | Fused (MiB/s) | Two-stage (MiB/s) | simdjson (MiB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
 |---|---|---|---|---|---|---|
 | Bool (POD) | 766 | n/a | 182 | n/a | n/a | Win |
 | Double (POD) | 1,106 | n/a | 362 | n/a | n/a | Win |
@@ -448,7 +448,7 @@ Throughput is in MB/s. "Faster Jsonifier path" is the Welch's t-test verdict bet
 
 **Linux / Clang 24.0 (i9-14900KF, AVX2)**
 
-| Test | Fused (MB/s) | Two-stage (MB/s) | simdjson (MB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
+| Test | Fused (MiB/s) | Two-stage (MiB/s) | simdjson (MiB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
 |---|---|---|---|---|---|---|
 | Bool (POD) | 2,102 | n/a | 475 | n/a | n/a | Win |
 | Double (POD) | 1,288 | n/a | 438 | n/a | n/a | Win |
@@ -502,7 +502,7 @@ Throughput is in MB/s. "Faster Jsonifier path" is the Welch's t-test verdict bet
 
 **Linux / GCC 16.2 (i9-14900KF, AVX2)**
 
-| Test | Fused (MB/s) | Two-stage (MB/s) | simdjson (MB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
+| Test | Fused (MiB/s) | Two-stage (MiB/s) | simdjson (MiB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
 |---|---|---|---|---|---|---|
 | Bool (POD) | 2,578 | n/a | 472 | n/a | n/a | Win |
 | Double (POD) | 1,197 | n/a | 438 | n/a | n/a | Win |
@@ -556,7 +556,7 @@ Throughput is in MB/s. "Faster Jsonifier path" is the Welch's t-test verdict bet
 
 **macOS / GCC 16.2 (Apple M2 Pro, NEON)**
 
-| Test | Fused (MB/s) | Two-stage (MB/s) | simdjson (MB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
+| Test | Fused (MiB/s) | Two-stage (MiB/s) | simdjson (MiB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
 |---|---|---|---|---|---|---|
 | Bool (POD) | 1,942 | n/a | 422 | n/a | n/a | Win |
 | Double (POD) | 923 | n/a | 299 | n/a | n/a | Win |
@@ -610,7 +610,7 @@ Throughput is in MB/s. "Faster Jsonifier path" is the Welch's t-test verdict bet
 
 **macOS / Clang 23.1 (Apple M2 Pro, NEON)**
 
-| Test | Fused (MB/s) | Two-stage (MB/s) | simdjson (MB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
+| Test | Fused (MiB/s) | Two-stage (MiB/s) | simdjson (MiB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
 |---|---|---|---|---|---|---|
 | Bool (POD) | 1,138 | n/a | 271 | n/a | n/a | Win |
 | Double (POD) | 1,055 | n/a | 297 | n/a | n/a | Win |
@@ -668,19 +668,19 @@ Which Jsonifier path is faster depends mostly on the document on x86, and more o
 
 **POD-type tests: outside the comparison.** The sweep does not register the two-stage path on the five POD-type tests, so they have no fused-against-tape verdict. Against simdjson On Demand the fused path wins all 25 in both runs. These documents are the case §2 argues from: nothing to skip, every value materialized, so the tape would be pure overhead.
 
-**Minified documents: the fused path's.** Freshly allocated, the fused path wins 107 of the 110 minified documents and ties 2, Marine IK Reverse on macOS/GCC and Marine IK on macOS/Clang; the tape takes Twitter Small on macOS/GCC (0.97×, 1,869 against 1,928 MB/s). The fused path's margins run from 3% (Marine IK Reverse on macOS/Clang, 567 against 552 MB/s) to 1.68× (Instruments on macOS/GCC, 2,334 against 1,389 MB/s) on the full-size documents and from 8% (Marine IK Reverse Small on macOS/GCC, 503 against 465) to 1.58× (Instruments Small under MSVC, 2,223 against 1,405) on the Small ones. With objects reused it wins 109 and ties 1, Canada Small on macOS/GCC. This is the workload the fused key literals of §3 were built for: machine-generated JSON in declared order.
+**Minified documents: the fused path's.** Freshly allocated, the fused path wins 107 of the 110 minified documents and ties 2, Marine IK Reverse on macOS/GCC and Marine IK on macOS/Clang; the tape takes Twitter Small on macOS/GCC (0.97×, 1,869 against 1,928 MiB/s). The fused path's margins run from 3% (Marine IK Reverse on macOS/Clang, 567 against 552 MiB/s) to 1.68× (Instruments on macOS/GCC, 2,334 against 1,389 MiB/s) on the full-size documents and from 8% (Marine IK Reverse Small on macOS/GCC, 503 against 465) to 1.58× (Instruments Small under MSVC, 2,223 against 1,405) on the Small ones. With objects reused it wins 109 and ties 1, Canada Small on macOS/GCC. This is the workload the fused key literals of §3 were built for: machine-generated JSON in declared order.
 
-**Prettified documents on x86: the fused path wins 48 of 66, the tape keeps the Marine IK family.** The fused path wins all nine full-size documents outside the Marine IK family on both Linux builds and eight under MSVC, where the tape also takes prettified CitmCatalog; on the Small copies it wins eight of those nine on both Linux builds (the tape takes Canada Small) and six under MSVC (the tape takes Canada Small, CitmCatalog Small and Github Events Small). Its margins reach 1.33× (Random on Linux/Clang, 2,186 against 1,646 MB/s) on the full-size documents and 1.27× (Random Small on Linux/Clang, 2,684 against 2,113) on the Small ones. The tape's 18 wins are narrow: from 1% (CitmCatalog under MSVC, 2,698 against 2,660 MB/s) to 11% (Marine IK Reverse on Linux/Clang, 2,585 against 2,334 MB/s) on the full-size documents and from under 1% (CitmCatalog Small under MSVC, 1,212 against 1,204) to 20% (Marine IK Reverse Small under MSVC, 1,645 against 1,374) on the Small ones. Marine IK is almost entirely floating-point arrays, so its lines are short and numerous, which is where the fused path's per-line work (the newline test, the depth multiplication, the span check and the branch on its result) weighs most against stage 1's layout-independent vector classification. We have not isolated this, and state it as a hypothesis. With objects reused the fused path wins 50, ties 1 and the tape takes 15: Canada Small, CitmCatalog Small and Github Events Small under MSVC move to the fused path, prettified Canada under MSVC becomes a tie, and the tape's widest margin is 1.23× (Marine IK Reverse Small under MSVC).
+**Prettified documents on x86: the fused path wins 48 of 66, the tape keeps the Marine IK family.** The fused path wins all nine full-size documents outside the Marine IK family on both Linux builds and eight under MSVC, where the tape also takes prettified CitmCatalog; on the Small copies it wins eight of those nine on both Linux builds (the tape takes Canada Small) and six under MSVC (the tape takes Canada Small, CitmCatalog Small and Github Events Small). Its margins reach 1.33× (Random on Linux/Clang, 2,186 against 1,646 MiB/s) on the full-size documents and 1.27× (Random Small on Linux/Clang, 2,684 against 2,113) on the Small ones. The tape's 18 wins are narrow: from 1% (CitmCatalog under MSVC, 2,698 against 2,660 MiB/s) to 11% (Marine IK Reverse on Linux/Clang, 2,585 against 2,334 MiB/s) on the full-size documents and from under 1% (CitmCatalog Small under MSVC, 1,212 against 1,204) to 20% (Marine IK Reverse Small under MSVC, 1,645 against 1,374) on the Small ones. Marine IK is almost entirely floating-point arrays, so its lines are short and numerous, which is where the fused path's per-line work (the newline test, the depth multiplication, the span check and the branch on its result) weighs most against stage 1's layout-independent vector classification. We have not isolated this, and state it as a hypothesis. With objects reused the fused path wins 50, ties 1 and the tape takes 15: Canada Small, CitmCatalog Small and Github Events Small under MSVC move to the fused path, prettified Canada under MSVC becomes a tie, and the tape's widest margin is 1.23× (Marine IK Reverse Small under MSVC).
 
 **Prettified documents on the M2 Pro: mostly the fused path's, with more ties and tape wins than on x86.** Of the 44 prettified documents, the fused path wins 31, the tape wins 6 and 7 are ties. The tape takes Twitter (0.97×), Marine IK Small (0.92×) and Marine IK Reverse Small (0.94×) on macOS/GCC, and Marine IK Reverse (0.93×), Marine IK Small (0.92×) and Marine IK Reverse Small (0.94×) on macOS/Clang; the ties are Apache Builds, Marine IK, Instruments Small and Random Small on macOS/GCC and Canada, Instruments and Marine IK on macOS/Clang. The fused path's margins reach 1.23× (CitmCatalog on macOS/GCC) and 1.19× (CitmCatalog on macOS/Clang) on the full-size documents. Reused, the fused path wins 30, the tape 11 and 3 are ties: on macOS/GCC the tape takes Google Maps Response (0.96×), Random (0.78×) and five Small documents, Apache Builds Small (0.86×), Google Maps Response Small, Marine IK Small, Marine IK Reverse Small and Random Small; on macOS/Clang it takes Marine IK Reverse and the Small copies of Google Maps Response (0.84×), Marine IK and Marine IK Reverse. Reusing objects moves the M2 Pro toward the tape, the opposite of x86.
 
-**One tie against simdjson for the fused path alone freshly allocated, one loss reused.** Against simdjson On Demand the fused path alone wins 244 of the 245 tests freshly allocated and ties 1: prettified Canada Small on Linux/Clang, a tie for the fused path (1,781 against simdjson's 1,782 MB/s) and a win for the tape (1,830), so taking the faster Jsonifier path changes exactly that one verdict. Reused, the fused path and the faster path both win 244 and lose prettified Canada on macOS/GCC, where simdjson runs 1,273 MB/s against the fused path's 1,191 and the tape's 1,181 (0.94×).
+**One tie against simdjson for the fused path alone freshly allocated, one loss reused.** Against simdjson On Demand the fused path alone wins 244 of the 245 tests freshly allocated and ties 1: prettified Canada Small on Linux/Clang, a tie for the fused path (1,781 against simdjson's 1,782 MiB/s) and a win for the tape (1,830), so taking the faster Jsonifier path changes exactly that one verdict. Reused, the fused path and the faster path both win 244 and lose prettified Canada on macOS/GCC, where simdjson runs 1,273 MiB/s against the fused path's 1,191 and the tape's 1,181 (0.94×).
 
 **MSVC slows all three by about the same median.** All libraries run slower under MSVC than under Linux/Clang on the same i9-14900KF. Across the 10 full-size minified documents in declared key order, the fused path reaches a median 72% of its Linux/Clang throughput, the two-stage path 70% and simdjson 68%. The spread between documents is narrowest for the two-stage path (from 58% on Apache Builds to 87% on Marine IK), wider for the fused path (from 51% on Apache Builds to 91% on Instruments) and widest for simdjson, which keeps 55% of its Linux/Clang throughput on Canada and more than all of it (131%) on Instruments. We have not profiled why.
 
 **Against simdjson, Jsonifier wins all 245 tests freshly allocated with whichever path is faster and 244 reused, and 244 in both runs with the fused path alone.**
 
-**Reverse key order.** Requesting every key in reverse order is meant to force simdjson's On Demand API into the rescanning behavior described in §3, and under MSVC it still shows: simdjson parses minified Marine IK Reverse at 204 MB/s, against 361 MB/s for the same document in declared order, so the faster Jsonifier path is 3.42× faster than simdjson freshly allocated (3.72× reused). The prettified form shows the same gap, at 707 MB/s against 1,314, and the faster Jsonifier path is 3.11× faster (3.40× reused). The Small copies show it too, at 163 MB/s minified and 617 MB/s prettified under MSVC. On the other builds simdjson parses the full-size reversed document no more than 3% slower than the declared one, and sometimes faster (by up to 20%, prettified on macOS/GCC), and the faster Jsonifier path is 1.15× to 1.65× faster than simdjson on it, freshly allocated, and 1.19× to 1.68× reused. Why the rescan cost shows up mostly under MSVC has not been profiled; §2.8 shows it again, wider, on the AVX-512 MSVC build.
+**Reverse key order.** Requesting every key in reverse order is meant to force simdjson's On Demand API into the rescanning behavior described in §3, and under MSVC it still shows: simdjson parses minified Marine IK Reverse at 204 MiB/s, against 361 MiB/s for the same document in declared order, so the faster Jsonifier path is 3.42× faster than simdjson freshly allocated (3.72× reused). The prettified form shows the same gap, at 707 MiB/s against 1,314, and the faster Jsonifier path is 3.11× faster (3.40× reused). The Small copies show it too, at 163 MiB/s minified and 617 MiB/s prettified under MSVC. On the other builds simdjson parses the full-size reversed document no more than 3% slower than the declared one, and sometimes faster (by up to 20%, prettified on macOS/GCC), and the faster Jsonifier path is 1.15× to 1.65× faster than simdjson on it, freshly allocated, and 1.19× to 1.68× reused. Why the rescan cost shows up mostly under MSVC has not been profiled; §2.8 shows it again, wider, on the AVX-512 MSVC build.
 
 The routing implication supports §2's rule of thumb: on every build, minified input belongs to the fused path, and so does prettified input on x86 except the float- and number-heavy Marine IK family, Canada Small and, under MSVC, CitmCatalog, where the tape is ahead by at most 20%. The M2 Pro is less settled: freshly allocated the tape takes six prettified documents and ties seven, and reused it takes eleven. Routing each test to its faster path would change one verdict against simdjson, prettified Canada Small on Linux/Clang freshly allocated, from a tie to a win. The router does not take the document's shape into account.
 
@@ -692,7 +692,7 @@ simdjson 5 adds a C++26 static-reflection reader (`document.get<T>()`): stage 1 
 
 **Linux / GCC 16.2 (i9-14900KF, AVX2)**
 
-| Test | Two-stage Jsonifier (MB/s) | simdjson reflection (MB/s) | Two-stage ÷ reflection | Verdict |
+| Test | Two-stage Jsonifier (MiB/s) | simdjson reflection (MiB/s) | Two-stage ÷ reflection | Verdict |
 |---|---|---|---|---|
 | Apache Builds (minified) | 1,379 | 1,400 | 0.99× | **Loss** |
 | Canada (minified) | 786 | 834 | 0.94× | **Loss** |
@@ -741,7 +741,7 @@ simdjson 5 adds a C++26 static-reflection reader (`document.get<T>()`): stage 1 
 
 **macOS / GCC 16.2 (Apple M2 Pro, NEON)**
 
-| Test | Two-stage Jsonifier (MB/s) | simdjson reflection (MB/s) | Two-stage ÷ reflection | Verdict |
+| Test | Two-stage Jsonifier (MiB/s) | simdjson reflection (MiB/s) | Two-stage ÷ reflection | Verdict |
 |---|---|---|---|---|
 | Apache Builds (minified) | 945 | 834 | 1.13× | Win |
 | Canada (minified) | 474 | 538 | 0.88× | **Loss** |
@@ -792,7 +792,7 @@ simdjson 5 adds a C++26 static-reflection reader (`document.get<T>()`): stage 1 
 
 **Linux / GCC 16.2 (i9-14900KF, AVX2)**
 
-| Test | Two-stage Jsonifier (MB/s) | simdjson reflection (MB/s) | Two-stage ÷ reflection | Verdict |
+| Test | Two-stage Jsonifier (MiB/s) | simdjson reflection (MiB/s) | Two-stage ÷ reflection | Verdict |
 |---|---|---|---|---|
 | Apache Builds (minified) | 1,995 | 1,797 | 1.11× | Win |
 | Canada (minified) | 915 | 987 | 0.93× | **Loss** |
@@ -841,7 +841,7 @@ simdjson 5 adds a C++26 static-reflection reader (`document.get<T>()`): stage 1 
 
 **macOS / GCC 16.2 (Apple M2 Pro, NEON)**
 
-| Test | Two-stage Jsonifier (MB/s) | simdjson reflection (MB/s) | Two-stage ÷ reflection | Verdict |
+| Test | Two-stage Jsonifier (MiB/s) | simdjson reflection (MiB/s) | Two-stage ÷ reflection | Verdict |
 |---|---|---|---|---|
 | Apache Builds (minified) | 1,568 | 1,037 | 1.51× | Win |
 | Canada (minified) | 567 | 668 | 0.85× | **Loss** |
@@ -888,15 +888,15 @@ simdjson 5 adds a C++26 static-reflection reader (`document.get<T>()`): stage 1 
 | Twitter Small (minified) | 2,313 | 1,410 | 1.64× | Win |
 | Twitter Small (prettified) | 2,513 | 1,799 | 1.40× | Win |
 
-In the freshly allocated run, two-stage Jsonifier wins 64 of these 88 tests, ties 5 and loses 19, by up to 17% (minified Github Events on Linux/GCC, 1,461 against 1,757 MB/s). Fourteen of the losses are on Linux/GCC: both forms of Apache Builds, Canada, Github Events, Random and Twitter, minified Marine IK Reverse, both forms of Github Events Small and prettified Google Maps Response Small. The other five are on macOS/GCC: both forms of Canada, minified Marine IK, prettified Marine IK Reverse and minified Marine IK Reverse Small (0.87× to 0.96×). The ties are prettified Twitter Small on Linux/GCC and prettified Marine IK, minified Marine IK Reverse, minified Github Events Small and minified Marine IK Small on macOS/GCC. With the fused path instead, Jsonifier beats the reflection reader on 77, ties 5 and loses 6. With objects reused, two-stage Jsonifier wins 73, ties 2 and loses 13, seven on Linux/GCC and six on macOS/GCC, by up to 23% (prettified Canada on macOS/GCC, 1,181 against 1,525 MB/s); the ties are minified Github Events on Linux/GCC and prettified Marine IK on macOS/GCC. The fused path beats the reflection reader on 82 and loses 6. We have not profiled these losses. Verdicts are Welch's t-tests, not ratio thresholds, so a row near 1.00× can go either way: freshly allocated minified Apache Builds on Linux/GCC (1,379 against 1,400 MB/s, 0.99×) is a loss, while prettified Twitter Small on the same build (2,541 against 2,542) is a tie.
+In the freshly allocated run, two-stage Jsonifier wins 64 of these 88 tests, ties 5 and loses 19, by up to 17% (minified Github Events on Linux/GCC, 1,461 against 1,757 MiB/s). Fourteen of the losses are on Linux/GCC: both forms of Apache Builds, Canada, Github Events, Random and Twitter, minified Marine IK Reverse, both forms of Github Events Small and prettified Google Maps Response Small. The other five are on macOS/GCC: both forms of Canada, minified Marine IK, prettified Marine IK Reverse and minified Marine IK Reverse Small (0.87× to 0.96×). The ties are prettified Twitter Small on Linux/GCC and prettified Marine IK, minified Marine IK Reverse, minified Github Events Small and minified Marine IK Small on macOS/GCC. With the fused path instead, Jsonifier beats the reflection reader on 77, ties 5 and loses 6. With objects reused, two-stage Jsonifier wins 73, ties 2 and loses 13, seven on Linux/GCC and six on macOS/GCC, by up to 23% (prettified Canada on macOS/GCC, 1,181 against 1,525 MiB/s); the ties are minified Github Events on Linux/GCC and prettified Marine IK on macOS/GCC. The fused path beats the reflection reader on 82 and loses 6. We have not profiled these losses. Verdicts are Welch's t-tests, not ratio thresholds, so a row near 1.00× can go either way: freshly allocated minified Apache Builds on Linux/GCC (1,379 against 1,400 MiB/s, 0.99×) is a loss, while prettified Twitter Small on the same build (2,541 against 2,542) is a tie.
 
 ### 2.6 Partial reading: where the tape earns its keep
 
-The harness has one test built for the workload the tape exists for. "Twitter Partial" parses the Twitter document, and its Small copy, into a type that holds three fields per status (`text`, `user.screen_name` and `retweet_count`) and skips everything else. The harness reads the keys without assuming their order, and simdjson On Demand reads the same three fields. The harness requires stage 1 and stage 2 for this test, so both Jsonifier rows run the two-stage path; the table uses the "jsonifier (two-stage)" row. The two rows agree within 4% on 33 of the 40 results; the widest gap is freshly allocated prettified Twitter on macOS/Clang, where the two-stage row runs at 5,726 MB/s against the "jsonifier" row's 4,744. Results that did not converge are marked n/c.
+The harness has one test built for the workload the tape exists for. "Twitter Partial" parses the Twitter document, and its Small copy, into a type that holds three fields per status (`text`, `user.screen_name` and `retweet_count`) and skips everything else. The harness reads the keys without assuming their order, and simdjson On Demand reads the same three fields. The harness requires stage 1 and stage 2 for this test, so both Jsonifier rows run the two-stage path; the table uses the "jsonifier (two-stage)" row. The two rows agree within 4% on 33 of the 40 results; the widest gap is freshly allocated prettified Twitter on macOS/Clang, where the two-stage row runs at 5,726 MiB/s against the "jsonifier" row's 4,744. Results that did not converge are marked n/c.
 
 #### Freshly allocated objects
 
-| Platform / Compiler | Document | Jsonifier stage 1 + 2 (MB/s) | simdjson On Demand (MB/s) | Jsonifier ÷ simdjson | Verdict |
+| Platform / Compiler | Document | Jsonifier stage 1 + 2 (MiB/s) | simdjson On Demand (MiB/s) | Jsonifier ÷ simdjson | Verdict |
 |---|---|---|---|---|---|
 | Windows / MSVC 19.52 (i9-14900KF, AVX2) | Twitter (minified) | 7,099 | 4,309 | 1.65× | Win |
 | Windows / MSVC 19.52 (i9-14900KF, AVX2) | Twitter (prettified) | 8,186 | 5,261 | 1.56× | Win |
@@ -921,7 +921,7 @@ The harness has one test built for the workload the tape exists for. "Twitter Pa
 
 #### Reused objects
 
-| Platform / Compiler | Document | Jsonifier stage 1 + 2 (MB/s) | simdjson On Demand (MB/s) | Jsonifier ÷ simdjson | Verdict |
+| Platform / Compiler | Document | Jsonifier stage 1 + 2 (MiB/s) | simdjson On Demand (MiB/s) | Jsonifier ÷ simdjson | Verdict |
 |---|---|---|---|---|---|
 | Windows / MSVC 19.52 (i9-14900KF, AVX2) | Twitter (minified) | 7,386 | 4,465 | 1.65× | Win |
 | Windows / MSVC 19.52 (i9-14900KF, AVX2) | Twitter (prettified) | 8,541 | 5,428 | 1.57× | Win |
@@ -950,7 +950,7 @@ Jsonifier wins 38 of the 40 results, ties 1 and loses 1, and wins by up to 1.65�
 
 The sweep's "Validate" test checks a 617 KiB document for well-formedness without materializing anything, against Glaze's validator; simdjson is not registered for it, and it runs freshly allocated only. Jsonifier wins on all five builds, by 1.07× to 1.27×:
 
-| Platform / Compiler | Jsonifier (MB/s) | Glaze (MB/s) | Jsonifier ÷ Glaze | Verdict |
+| Platform / Compiler | Jsonifier (MiB/s) | Glaze (MiB/s) | Jsonifier ÷ Glaze | Verdict |
 |---|---|---|---|---|
 | Windows / MSVC 19.52 (i9-14900KF, AVX2) | 3,035 | 2,402 | 1.26× | Win |
 | Linux / Clang 24.0 (i9-14900KF, AVX2) | 3,179 | 2,673 | 1.19× | Win |
@@ -958,16 +958,16 @@ The sweep's "Validate" test checks a 617 KiB document for well-formedness withou
 | macOS / GCC 16.2 (Apple M2 Pro, NEON) | 2,235 | 2,080 | 1.07× | Win |
 | macOS / Clang 23.1 (Apple M2 Pro, NEON) | 2,511 | 1,984 | 1.27× | Win |
 
-The narrowest win is on macOS/GCC, 1.07× (2,235 against 2,080 MB/s), and the widest on Linux/GCC, 1.27× (2,770 against 2,179 MB/s).
+The narrowest win is on macOS/GCC, 1.07× (2,235 against 2,080 MiB/s), and the widest on Linux/GCC, 1.27× (2,770 against 2,179 MiB/s).
 
 ### 2.8 AVX-512 builds
 
 Every result above comes from AVX2 and NEON builds. The same tests also ran on three AVX-512 builds, Linux / Clang 24.0, Linux / GCC 16.2 and Windows / MSVC 19.52, on cloud-hosted CI runners with an AMD EPYC 9V45 (Zen 5) processor, from the Json-Performance branch `benchmarking-avx512-main` at the same commits as §2.1, on November 30, 2026. Jsonifier and both of its paths run their AVX-512 kernels, and simdjson runs its `icelake` kernel. Sampling, convergence limits (RSE under 5%, mean shift under 2.5%) and verdicts are as in §2.1. The Linux / GCC build also runs the reflection reader of §2.5. The runners are shared virtual machines, and the CPU and operating-system images differ from the AVX2 builds, so a result here cannot be set against the matching AVX2 result to isolate the instruction set; every comparison below is within one build.
 
-- **The routing split holds.** Freshly allocated, across the 132 corpus tests the fused path wins 109, 3 are ties and the tape wins 20; reused, 108, 4 and 20. Freshly allocated, the fused path wins all 66 minified documents. On prettified input it wins 43 of 66, with 3 ties (Github Events and Instruments Small under MSVC, Marine IK Reverse on Linux / GCC), by up to 1.23× (Github Events on Linux / Clang) on the full-size documents and 1.18× (Apache Builds Small on Linux / Clang) on the Small ones. The tape's 20 prettified wins sit in the Marine IK family and the number-heavy Canada and CitmCatalog documents, plus Google Maps Response and its Small copy on Linux / GCC and Github Events Small under MSVC, by up to 1.09× full-size (CitmCatalog on Linux / GCC) and 1.22× Small (CitmCatalog Small on Linux / GCC). Reused, the tape also takes two minified documents under MSVC, Github Events Small by a wide 1.41× (1,081 against 767 MB/s) and Random Small by 1.34× (844 against 631).
-- **Against simdjson, Jsonifier wins 145 of 147 tests freshly allocated and 146 reused, with no losses.** The faster Jsonifier path ties prettified Twitter Small under MSVC in both runs and prettified Apache Builds on Linux / GCC freshly allocated. The fused path alone also loses prettified CitmCatalog Small on Linux / GCC in both runs (2,085 against simdjson's 2,213 MB/s freshly allocated), which the tape wins (2,540), so the fused path alone wins 144, ties 2 and loses 1 freshly allocated, and wins 145, ties 1 and loses 1 reused.
+- **The routing split holds.** Freshly allocated, across the 132 corpus tests the fused path wins 109, 3 are ties and the tape wins 20; reused, 108, 4 and 20. Freshly allocated, the fused path wins all 66 minified documents. On prettified input it wins 43 of 66, with 3 ties (Github Events and Instruments Small under MSVC, Marine IK Reverse on Linux / GCC), by up to 1.23× (Github Events on Linux / Clang) on the full-size documents and 1.18× (Apache Builds Small on Linux / Clang) on the Small ones. The tape's 20 prettified wins sit in the Marine IK family and the number-heavy Canada and CitmCatalog documents, plus Google Maps Response and its Small copy on Linux / GCC and Github Events Small under MSVC, by up to 1.09× full-size (CitmCatalog on Linux / GCC) and 1.22× Small (CitmCatalog Small on Linux / GCC). Reused, the tape also takes two minified documents under MSVC, Github Events Small by a wide 1.41× (1,081 against 767 MiB/s) and Random Small by 1.34× (844 against 631).
+- **Against simdjson, Jsonifier wins 145 of 147 tests freshly allocated and 146 reused, with no losses.** The faster Jsonifier path ties prettified Twitter Small under MSVC in both runs and prettified Apache Builds on Linux / GCC freshly allocated. The fused path alone also loses prettified CitmCatalog Small on Linux / GCC in both runs (2,085 against simdjson's 2,213 MiB/s freshly allocated), which the tape wins (2,540), so the fused path alone wins 144, ties 2 and loses 1 freshly allocated, and wins 145, ties 1 and loses 1 reused.
 - **Stage 1 + reflection on Linux / GCC.** Against simdjson's reflection reader, two-stage Jsonifier wins 35 of the 44 corpus tests freshly allocated and loses 9, all of them forms of Apache Builds, Github Events and Twitter, by up to 14% (prettified Github Events, 0.86×). Reused it wins 35, ties 1 (prettified Apache Builds) and loses 8, by up to 9% (prettified Twitter, 0.91×). With the fused path instead, Jsonifier beats the reflection reader on 40 freshly allocated, with 1 tie and 3 losses, and on 43 reused, with 1 loss.
-- **Reverse key order costs simdjson most under MSVC.** On this build simdjson parses minified Marine IK Reverse at 114 MB/s against 205 MB/s in declared order, and the faster Jsonifier path is 5.33× faster freshly allocated (6.02× reused); on the prettified form it is 4.46× faster (4.59× reused). On both Linux builds simdjson reads the full-size reversed document within 1% of the declared one in minified form, and faster in prettified form, and the faster Jsonifier path is 1.43× (Linux / Clang) and 1.47× (Linux / GCC) faster on the minified form, and 1.17× and 1.32× on the prettified form.
+- **Reverse key order costs simdjson most under MSVC.** On this build simdjson parses minified Marine IK Reverse at 114 MiB/s against 205 MiB/s in declared order, and the faster Jsonifier path is 5.33× faster freshly allocated (6.02× reused); on the prettified form it is 4.46× faster (4.59× reused). On both Linux builds simdjson reads the full-size reversed document within 1% of the declared one in minified form, and faster in prettified form, and the faster Jsonifier path is 1.43× (Linux / Clang) and 1.47× (Linux / GCC) faster on the minified form, and 1.17× and 1.32× on the prettified form.
 - **Partial reading.** Freshly allocated, Jsonifier wins all four Twitter Partial results under MSVC (2.05× to 2.25× full-size, 1.63× to 1.81× Small) and all four on Linux / Clang (1.19× to 1.26× full-size, 1.10× to 1.16× Small); on Linux / GCC it wins both full-size results (1.17× and 1.22×) and minified Twitter Small (1.04×) and loses prettified Twitter Small (0.98×), for 11 wins and 1 loss. Reused it wins every result except prettified Twitter Small on Linux / GCC, a tie (1.00×): 2.19× to 2.36× full-size under MSVC, 1.22× to 1.30× on Linux / Clang and 1.16× to 1.22× on Linux / GCC, for 11 wins and 1 tie.
 - **Validation.** Jsonifier wins on all three builds, by 1.19× under MSVC, 1.52× on Linux / Clang and 1.23× on Linux / GCC.
 
@@ -989,7 +989,7 @@ Every result above comes from AVX2 and NEON builds. The same tests also ran on t
 
 **Windows / MSVC 19.52 (EPYC 9V45, AVX-512)**
 
-| Test | Fused (MB/s) | Two-stage (MB/s) | simdjson (MB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
+| Test | Fused (MiB/s) | Two-stage (MiB/s) | simdjson (MiB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
 |---|---|---|---|---|---|---|
 | Bool (POD) | 608 | n/a | 163 | n/a | n/a | Win |
 | Double (POD) | 790 | n/a | 298 | n/a | n/a | Win |
@@ -1043,7 +1043,7 @@ Every result above comes from AVX2 and NEON builds. The same tests also ran on t
 
 **Linux / Clang 24.0 (EPYC 9V45, AVX-512)**
 
-| Test | Fused (MB/s) | Two-stage (MB/s) | simdjson (MB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
+| Test | Fused (MiB/s) | Two-stage (MiB/s) | simdjson (MiB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
 |---|---|---|---|---|---|---|
 | Bool (POD) | 1,575 | n/a | 369 | n/a | n/a | Win |
 | Double (POD) | 1,210 | n/a | 430 | n/a | n/a | Win |
@@ -1097,7 +1097,7 @@ Every result above comes from AVX2 and NEON builds. The same tests also ran on t
 
 **Linux / GCC 16.2 (EPYC 9V45, AVX-512)**
 
-| Test | Fused (MB/s) | Two-stage (MB/s) | simdjson (MB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
+| Test | Fused (MiB/s) | Two-stage (MiB/s) | simdjson (MiB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
 |---|---|---|---|---|---|---|
 | Bool (POD) | 2,630 | n/a | 478 | n/a | n/a | Win |
 | Double (POD) | 1,254 | n/a | 383 | n/a | n/a | Win |
@@ -1167,7 +1167,7 @@ Every result above comes from AVX2 and NEON builds. The same tests also ran on t
 
 **Windows / MSVC 19.52 (EPYC 9V45, AVX-512)**
 
-| Test | Fused (MB/s) | Two-stage (MB/s) | simdjson (MB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
+| Test | Fused (MiB/s) | Two-stage (MiB/s) | simdjson (MiB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
 |---|---|---|---|---|---|---|
 | Bool (POD) | 749 | n/a | 171 | n/a | n/a | Win |
 | Double (POD) | 1,100 | n/a | 336 | n/a | n/a | Win |
@@ -1221,7 +1221,7 @@ Every result above comes from AVX2 and NEON builds. The same tests also ran on t
 
 **Linux / Clang 24.0 (EPYC 9V45, AVX-512)**
 
-| Test | Fused (MB/s) | Two-stage (MB/s) | simdjson (MB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
+| Test | Fused (MiB/s) | Two-stage (MiB/s) | simdjson (MiB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
 |---|---|---|---|---|---|---|
 | Bool (POD) | 1,834 | n/a | 401 | n/a | n/a | Win |
 | Double (POD) | 1,310 | n/a | 431 | n/a | n/a | Win |
@@ -1275,7 +1275,7 @@ Every result above comes from AVX2 and NEON builds. The same tests also ran on t
 
 **Linux / GCC 16.2 (EPYC 9V45, AVX-512)**
 
-| Test | Fused (MB/s) | Two-stage (MB/s) | simdjson (MB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
+| Test | Fused (MiB/s) | Two-stage (MiB/s) | simdjson (MiB/s) | Fused ÷ two-stage | Faster Jsonifier path | Best Jsonifier path vs simdjson |
 |---|---|---|---|---|---|---|
 | Bool (POD) | 2,387 | n/a | 477 | n/a | n/a | Win |
 | Double (POD) | 1,312 | n/a | 393 | n/a | n/a | Win |
@@ -1331,7 +1331,7 @@ Every result above comes from AVX2 and NEON builds. The same tests also ran on t
 
 **Linux / GCC 16.2 (EPYC 9V45, AVX-512)**
 
-| Test | Two-stage Jsonifier (MB/s) | simdjson reflection (MB/s) | Two-stage ÷ reflection | Verdict |
+| Test | Two-stage Jsonifier (MiB/s) | simdjson reflection (MiB/s) | Two-stage ÷ reflection | Verdict |
 |---|---|---|---|---|
 | Apache Builds (minified) | 1,410 | 1,370 | 1.03× | Win |
 | Canada (minified) | 748 | 703 | 1.06× | Win |
@@ -1382,7 +1382,7 @@ Every result above comes from AVX2 and NEON builds. The same tests also ran on t
 
 **Linux / GCC 16.2 (EPYC 9V45, AVX-512)**
 
-| Test | Two-stage Jsonifier (MB/s) | simdjson reflection (MB/s) | Two-stage ÷ reflection | Verdict |
+| Test | Two-stage Jsonifier (MiB/s) | simdjson reflection (MiB/s) | Two-stage ÷ reflection | Verdict |
 |---|---|---|---|---|
 | Apache Builds (minified) | 1,843 | 1,635 | 1.13× | Win |
 | Canada (minified) | 848 | 810 | 1.05× | Win |
@@ -1431,7 +1431,7 @@ Every result above comes from AVX2 and NEON builds. The same tests also ran on t
 
 #### Freshly allocated objects: partial reading and validation
 
-| Platform / Compiler | Document | Jsonifier stage 1 + 2 (MB/s) | simdjson On Demand (MB/s) | Jsonifier ÷ simdjson | Verdict |
+| Platform / Compiler | Document | Jsonifier stage 1 + 2 (MiB/s) | simdjson On Demand (MiB/s) | Jsonifier ÷ simdjson | Verdict |
 |---|---|---|---|---|---|
 | Windows / MSVC 19.52 (EPYC 9V45, AVX-512) | Twitter (minified) | 7,159 | 3,178 | 2.25× | Win |
 | Windows / MSVC 19.52 (EPYC 9V45, AVX-512) | Twitter (prettified) | 8,057 | 3,921 | 2.05× | Win |
@@ -1448,7 +1448,7 @@ Every result above comes from AVX2 and NEON builds. The same tests also ran on t
 
 **Reused objects.**
 
-| Platform / Compiler | Document | Jsonifier stage 1 + 2 (MB/s) | simdjson On Demand (MB/s) | Jsonifier ÷ simdjson | Verdict |
+| Platform / Compiler | Document | Jsonifier stage 1 + 2 (MiB/s) | simdjson On Demand (MiB/s) | Jsonifier ÷ simdjson | Verdict |
 |---|---|---|---|---|---|
 | Windows / MSVC 19.52 (EPYC 9V45, AVX-512) | Twitter (minified) | 7,689 | 3,258 | 2.36× | Win |
 | Windows / MSVC 19.52 (EPYC 9V45, AVX-512) | Twitter (prettified) | 8,905 | 4,063 | 2.19× | Win |
@@ -1465,7 +1465,7 @@ Every result above comes from AVX2 and NEON builds. The same tests also ran on t
 
 **Validation.**
 
-| Platform / Compiler | Jsonifier (MB/s) | Glaze (MB/s) | Jsonifier ÷ Glaze | Verdict |
+| Platform / Compiler | Jsonifier (MiB/s) | Glaze (MiB/s) | Jsonifier ÷ Glaze | Verdict |
 |---|---|---|---|---|
 | Windows / MSVC 19.52 (EPYC 9V45, AVX-512) | 2,858 | 2,403 | 1.19× | Win |
 | Linux / Clang 24.0 (EPYC 9V45, AVX-512) | 3,786 | 2,487 | 1.52× | Win |
