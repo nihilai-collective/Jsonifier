@@ -34,8 +34,7 @@ namespace jsonifier::internal {
 			}
 		}
 
-		JSONIFIER_INLINE static generic::parse_statuses impl(document_state* doc, read_structural_index_ptr position, uint64_t depth,
-			std::vector<number_type>& out) noexcept {
+		JSONIFIER_INLINE static generic::parse_statuses impl(document_state* doc, read_structural_index_ptr position, uint64_t depth, std::vector<number_type>& out) noexcept {
 			read_buffer_ptr root{ doc->root };
 			read_buffer_ptr docEnd{ doc->end };
 			read_structural_index_ptr tapeEnd{ doc->tapeEnd };

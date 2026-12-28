@@ -105,11 +105,11 @@ namespace jsonifier::internal {
 		}
 
 	  protected:
-		inline prettifier() noexcept				   = default;
-		prettifier& operator=(prettifier&& other)	   = delete;
-		prettifier(prettifier&& other)				   = delete;
-		prettifier& operator=(const prettifier& other) = delete;
-		prettifier(const prettifier& other)			   = delete;
+		inline prettifier() noexcept			 = default;
+		prettifier& operator=(prettifier&&)		 = delete;
+		prettifier(prettifier&&)				 = delete;
+		prettifier& operator=(const prettifier&) = delete;
+		prettifier(const prettifier&)			 = delete;
 
 		template<bool minified> JSONIFIER_INLINE static uint64_t valueLength(read_buffer_ptr valueStart, read_buffer_ptr nextStructural) noexcept {
 			uint64_t length{ static_cast<uint64_t>(nextStructural - valueStart) };
@@ -151,8 +151,8 @@ namespace jsonifier::internal {
 						++iter;
 						if constexpr (!options.minified) {
 							if (iter < endStructural && jsonTypes[static_cast<uint64_t>(stringRootIter[*iter])] == number) [[unlikely]] {
-								derivedRef.lastError =
-									internal::error::constructError<status_classes::prettifying, prettify_statuses::incorrect_structural_index>(rootIter, &rootIter[*iter], endIter);
+								derivedRef.lastError = internal::error::constructError<status_classes::prettifying, prettify_statuses::incorrect_structural_index>(rootIter,
+									&rootIter[*iter], endIter);
 								return std::numeric_limits<uint64_t>::max();
 							}
 						}
@@ -164,7 +164,7 @@ namespace jsonifier::internal {
 					case static_cast<uint64_t>(colon): {
 						static constexpr char valuesNew[3]{ ':', options.indentChar };
 						static constexpr uint16_t colonIndentChar{ pack_values<string_literal{ valuesNew }>::value };
-						pow2_memcpy::impl<2>(&outBuffer[status.index], &colonIndentChar);
+						pow2_memcpy::template impl<2>(&outBuffer[status.index], &colonIndentChar);
 						status.index += 2;
 						++iter;
 						break;
@@ -211,7 +211,7 @@ namespace jsonifier::internal {
 					}
 					case static_cast<uint64_t>(null): {
 						static constexpr uint32_t nullV{ pack_values<string_literal{ "null" }>::value };
-						pow2_memcpy::impl<4>(&outBuffer[status.index], &nullV);
+						pow2_memcpy::template impl<4>(&outBuffer[status.index], &nullV);
 						status.index += 4;
 						++iter;
 						break;
@@ -219,12 +219,12 @@ namespace jsonifier::internal {
 					case static_cast<uint64_t>(boolean): {
 						if (stringRootIter[*iter] == uint_c_v<'f'>) {
 							static constexpr uint64_t falseV{ pack_values<string_literal{ "false" }>::value };
-							pow2_memcpy::impl<8>(&outBuffer[status.index], &falseV);
+							pow2_memcpy::template impl<8>(&outBuffer[status.index], &falseV);
 							status.index += 5;
 							++iter;
 						} else {
 							static constexpr uint32_t trueV{ pack_values<string_literal{ "true" }>::value };
-							pow2_memcpy::impl<4>(&outBuffer[status.index], &trueV);
+							pow2_memcpy::template impl<4>(&outBuffer[status.index], &trueV);
 							status.index += 4;
 							++iter;
 						}

@@ -217,8 +217,7 @@ namespace jsonifier::internal {
 		static constexpr uint64_t value{ impl() };
 	};
 
-	template<typename value_type, codegen_directions direction, uint64_t budget> inline constexpr bool inlineCodegen{
-		fitsCodegenBudget<budget>(codegen_cost<base_t<value_type>, direction, budget>::value)
-	};
+	template<typename value_type, codegen_directions direction, uint64_t budget>
+	inline constexpr bool inlineCodegen{ fitsCodegenBudget<budget>(codegen_cost<base_t<value_type>, direction, budget>::value) };
 
 }

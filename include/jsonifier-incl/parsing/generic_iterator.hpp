@@ -60,12 +60,12 @@ namespace jsonifier::internal {
 		}
 
 	  protected:
-		inline generic_iterator() noexcept						   = default;
-		generic_iterator& operator=(generic_iterator&& other)	   = delete;
-		generic_iterator(generic_iterator&& other)				   = delete;
-		generic_iterator& operator=(const generic_iterator& other) = delete;
-		generic_iterator(const generic_iterator& other)			   = delete;
-		inline ~generic_iterator() noexcept						   = default;
+		inline generic_iterator() noexcept					 = default;
+		generic_iterator& operator=(generic_iterator&&)		 = delete;
+		generic_iterator(generic_iterator&&)				 = delete;
+		generic_iterator& operator=(const generic_iterator&) = delete;
+		generic_iterator(const generic_iterator&)			 = delete;
+		inline ~generic_iterator() noexcept					 = default;
 
 		derived_type& __restrict derivedRef{ *static_cast<derived_type*>(this) };
 	};

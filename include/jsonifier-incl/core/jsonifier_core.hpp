@@ -68,8 +68,8 @@ namespace jsonifier {
 			  lastError{ other.lastError } {
 		}
 
-		jsonifier_core& operator=(const jsonifier_core& other) = delete;
-		jsonifier_core(const jsonifier_core& other)			   = delete;
+		jsonifier_core& operator=(const jsonifier_core&) = delete;
+		jsonifier_core(const jsonifier_core&)			 = delete;
 
 		template<parse_options options = parse_options{ .newLineDelimited = true }, typename buffer_type>
 		inline generic::document_stream<jsonifier_core, options> iterateMany(const buffer_type& in, uint64_t batchSize = options.defaultBatchSize) noexcept {

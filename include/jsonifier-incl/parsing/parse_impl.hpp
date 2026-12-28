@@ -512,8 +512,7 @@ namespace jsonifier::internal {
 					}
 				} else {
 					if constexpr (options.knownOrder) {
-						if (const uint64_t indexNew = antiHashStatesNew<memberCount, value_type>.values[index].load(std::memory_order_relaxed);
-							indexNew < memberCount) [[likely]] {
+						if (const uint64_t indexNew = antiHashStatesNew<memberCount, value_type>.values[index].load(std::memory_order_relaxed); indexNew < memberCount) [[likely]] {
 							if (auto step = dispatch::impl(value, iter, depth, context, indexNew); step.parse_result != parse_results::inactive_member) {
 								realignAfter(step, index, indexNew);
 								return step;
@@ -1051,8 +1050,8 @@ namespace jsonifier::internal {
 			return step;
 		}
 
-		template<typename value_type, typename iterator_type, typename context_type> JSONIFIER_NOINLINE static parse_step<iterator_type>
-		iterateResumed(value_type& value, parse_step<iterator_type> step, uint64_t depth, context_type& context) {
+		template<typename value_type, typename iterator_type, typename context_type>
+		JSONIFIER_NOINLINE static parse_step<iterator_type> iterateResumed(value_type& value, parse_step<iterator_type> step, uint64_t depth, context_type& context) {
 			static_cast<void>(((bases::index < step.resumeIndex ||
 								   (step = bases::processIndex(value, step.iter, depth, context),
 									   step.parse_result == parse_results::active_member || step.parse_result == parse_results::realigned)) &&
@@ -1060,8 +1059,8 @@ namespace jsonifier::internal {
 			return step.parse_result == parse_results::active_member || step.parse_result == parse_results::realigned ? iterateRemaining(value, step.iter, depth, context) : step;
 		}
 
-		template<typename value_type, typename iterator_type, typename context_type> JSONIFIER_NOINLINE static parse_step<typename context_type::iterator_type>
-		iterateRemaining(value_type& value, iterator_type iter, uint64_t depth, context_type& context) {
+		template<typename value_type, typename iterator_type, typename context_type>
+		JSONIFIER_NOINLINE static parse_step<typename context_type::iterator_type> iterateRemaining(value_type& value, iterator_type iter, uint64_t depth, context_type& context) {
 			using cursor = cursor_t<optionsNew, context_type>;
 			parse_step<typename context_type::iterator_type> step{ iter, parse_results::active_member };
 			while (step.parse_result == parse_results::active_member) {

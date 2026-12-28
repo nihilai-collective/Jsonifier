@@ -50,8 +50,8 @@ namespace jsonifier::internal {
 		using size_type = uint64_t;
 		static constexpr uint64_t blocksPerStep{ sizeof...(indices) };
 
-		template<bool gateQuotes = true> JSONIFIER_INLINE static void impl(const array<uint64_t, blocksPerStep>& __restrict bitsArr, const array<uint64_t, blocksPerStep>& __restrict cnts,
-			write_structural_index_ptr tape, size_type strIdx) noexcept {
+		template<bool gateQuotes = true> JSONIFIER_INLINE static void impl(const array<uint64_t, blocksPerStep>& __restrict bitsArr,
+			const array<uint64_t, blocksPerStep>& __restrict cnts, write_structural_index_ptr tape, size_type strIdx) noexcept {
 			const array<uint64_t, blocksPerStep> offsets{ laneOffsets(cnts) };
 			const __m512i compressionMask{ _mm512_set_epi32(0x3f3e3d3c, 0x3b3a3938, 0x37363534, 0x33323130, 0x2f2e2d2c, 0x2b2a2928, 0x27262524, 0x23222120, 0x1f1e1d1c, 0x1b1a1918,
 				0x17161514, 0x13121110, 0x0f0e0d0c, 0x0b0a0908, 0x07060504, 0x03020100) };
@@ -152,8 +152,8 @@ namespace jsonifier::internal {
 		using size_type = uint64_t;
 		static constexpr uint64_t blocksPerStep{ sizeof...(indices) };
 
-		template<bool gateQuotes = true> JSONIFIER_INLINE static void impl(const array<uint64_t, blocksPerStep>& __restrict bitsArr, const array<uint64_t, blocksPerStep>& __restrict cnts,
-			write_structural_index_ptr tape, size_type strIdx) noexcept {
+		template<bool gateQuotes = true> JSONIFIER_INLINE static void impl(const array<uint64_t, blocksPerStep>& __restrict bitsArr,
+			const array<uint64_t, blocksPerStep>& __restrict cnts, write_structural_index_ptr tape, size_type strIdx) noexcept {
 			const array<uint64_t, blocksPerStep> offsets{ laneOffsets(cnts) };
 			(drainLane<indices, gateQuotes>(bitsArr, cnts, tape + offsets[tag<indices>{}], strIdx), ...);
 		}

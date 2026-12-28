@@ -75,8 +75,8 @@ namespace jsonifier::internal {
 
 	template<uint_types v_type> JSONIFIER_INLINE void copy3Digits(write_buffer_ptr buf, const v_type value) noexcept {
 		uint32_t packed;
-		pow2_memcpy::impl<4ULL>(&packed, &threeDigitData[value]);
-		pow2_memcpy::impl<2ULL>(buf, &packed);
+		pow2_memcpy::template impl<4ULL>(&packed, &threeDigitData[value]);
+		pow2_memcpy::template impl<2ULL>(buf, &packed);
 		buf[2] = static_cast<uint8_t>(packed >> 16);
 	}
 
@@ -86,7 +86,7 @@ namespace jsonifier::internal {
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type a{ static_cast<v_type>(value * 3518437209ULL >> 45) };
 			*buf = static_cast<uint8_t>(a + '0');
-			pow2_memcpy::impl<4ULL>(buf + 1, fourDigitData + value - a * 10000);
+			pow2_memcpy::template impl<4ULL>(buf + 1, fourDigitData + value - a * 10000);
 			return buf + 5;
 		}
 	};
@@ -94,8 +94,8 @@ namespace jsonifier::internal {
 	template<uint_types v_type> struct to_chars_internal<v_type, 6ULL> {
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type ab{ static_cast<v_type>(value * 3518437209ULL >> 45) };
-			pow2_memcpy::impl<2ULL>(buf, twoDigitData + ab);
-			pow2_memcpy::impl<4ULL>(buf + 2, fourDigitData + value - (ab * 10000ULL));
+			pow2_memcpy::template impl<2ULL>(buf, twoDigitData + ab);
+			pow2_memcpy::template impl<4ULL>(buf + 2, fourDigitData + value - (ab * 10000ULL));
 			return buf + 6;
 		}
 	};
@@ -104,7 +104,7 @@ namespace jsonifier::internal {
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type abc{ static_cast<v_type>(value * 3518437209ULL >> 45) };
 			copy3Digits(buf, abc);
-			pow2_memcpy::impl<4ULL>(buf + 3, fourDigitData + value - (abc * 10000ULL));
+			pow2_memcpy::template impl<4ULL>(buf + 3, fourDigitData + value - (abc * 10000ULL));
 			return buf + 7;
 		}
 	};
@@ -112,8 +112,8 @@ namespace jsonifier::internal {
 	template<uint_types v_type> struct to_chars_internal<v_type, 8ULL> {
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			const v_type abcd{ static_cast<v_type>(value * 3518437209ULL >> 45) };
-			pow2_memcpy::impl<4ULL>(buf, fourDigitData + abcd);
-			pow2_memcpy::impl<4ULL>(buf + 4, fourDigitData + value - (abcd * 10000ULL));
+			pow2_memcpy::template impl<4ULL>(buf, fourDigitData + abcd);
+			pow2_memcpy::template impl<4ULL>(buf + 4, fourDigitData + value - (abcd * 10000ULL));
 			return buf + 8;
 		}
 	};
@@ -124,8 +124,8 @@ namespace jsonifier::internal {
 			const v_type bcdefghi{ static_cast<v_type>(value - a * 100000000ULL) };
 			const v_type bcde{ static_cast<v_type>(bcdefghi * 3518437209ULL >> 45) };
 			*buf = static_cast<uint8_t>(a + '0');
-			pow2_memcpy::impl<4ULL>(buf + 1, fourDigitData + bcde);
-			pow2_memcpy::impl<4ULL>(buf + 5, fourDigitData + bcdefghi - bcde * 10000ULL);
+			pow2_memcpy::template impl<4ULL>(buf + 1, fourDigitData + bcde);
+			pow2_memcpy::template impl<4ULL>(buf + 5, fourDigitData + bcdefghi - bcde * 10000ULL);
 			return buf + 9;
 		}
 	};
@@ -135,9 +135,9 @@ namespace jsonifier::internal {
 			const v_type ab{ static_cast<v_type>(value / 100000000ULL) };
 			const v_type cdefghij{ static_cast<v_type>(value - ab * 100000000ULL) };
 			const v_type cdef{ static_cast<v_type>(cdefghij * 3518437209ULL >> 45) };
-			pow2_memcpy::impl<2ULL>(buf, twoDigitData + ab);
-			pow2_memcpy::impl<4ULL>(buf + 2, fourDigitData + cdef);
-			pow2_memcpy::impl<4ULL>(buf + 6, fourDigitData + cdefghij - cdef * 10000ULL);
+			pow2_memcpy::template impl<2ULL>(buf, twoDigitData + ab);
+			pow2_memcpy::template impl<4ULL>(buf + 2, fourDigitData + cdef);
+			pow2_memcpy::template impl<4ULL>(buf + 6, fourDigitData + cdefghij - cdef * 10000ULL);
 			return buf + 10;
 		}
 	};
@@ -148,8 +148,8 @@ namespace jsonifier::internal {
 			const v_type defghijk{ value - abc * 100000000ULL };
 			const v_type defg{ defghijk * 3518437209ULL >> 45 };
 			copy3Digits(buf, abc);
-			pow2_memcpy::impl<4ULL>(buf + 3, fourDigitData + defg);
-			pow2_memcpy::impl<4ULL>(buf + 7, fourDigitData + defghijk - defg * 10000ULL);
+			pow2_memcpy::template impl<4ULL>(buf + 3, fourDigitData + defg);
+			pow2_memcpy::template impl<4ULL>(buf + 7, fourDigitData + defghijk - defg * 10000ULL);
 			return buf + 11;
 		}
 	};
@@ -159,9 +159,9 @@ namespace jsonifier::internal {
 			const v_type abcd{ value / 100000000ULL };
 			const v_type efghijkl{ value - abcd * 100000000ULL };
 			const v_type efgh{ efghijkl * 3518437209ULL >> 45 };
-			pow2_memcpy::impl<4ULL>(buf, fourDigitData + abcd);
-			pow2_memcpy::impl<4ULL>(buf + 4, fourDigitData + efgh);
-			pow2_memcpy::impl<4ULL>(buf + 8, fourDigitData + efghijkl - efgh * 10000ULL);
+			pow2_memcpy::template impl<4ULL>(buf, fourDigitData + abcd);
+			pow2_memcpy::template impl<4ULL>(buf + 4, fourDigitData + efgh);
+			pow2_memcpy::template impl<4ULL>(buf + 8, fourDigitData + efghijkl - efgh * 10000ULL);
 			return buf + 12;
 		}
 	};
@@ -173,9 +173,9 @@ namespace jsonifier::internal {
 			const v_type a{ abcde * 3518437209ULL >> 45 };
 			const v_type fghi{ fghijklm * 3518437209ULL >> 45 };
 			*buf = static_cast<uint8_t>(a + '0');
-			pow2_memcpy::impl<4ULL>(buf + 1, fourDigitData + abcde - a * 10000ULL);
-			pow2_memcpy::impl<4ULL>(buf + 5, fourDigitData + fghi);
-			pow2_memcpy::impl<4ULL>(buf + 9, fourDigitData + fghijklm - fghi * 10000ULL);
+			pow2_memcpy::template impl<4ULL>(buf + 1, fourDigitData + abcde - a * 10000ULL);
+			pow2_memcpy::template impl<4ULL>(buf + 5, fourDigitData + fghi);
+			pow2_memcpy::template impl<4ULL>(buf + 9, fourDigitData + fghijklm - fghi * 10000ULL);
 			return buf + 13;
 		}
 	};
@@ -186,10 +186,10 @@ namespace jsonifier::internal {
 			const v_type ghijklmn{ value - abcdef * 100000000ULL };
 			const v_type ab{ abcdef * 3518437209ULL >> 45 };
 			const v_type ghij{ ghijklmn * 3518437209ULL >> 45 };
-			pow2_memcpy::impl<2ULL>(buf, twoDigitData + ab);
-			pow2_memcpy::impl<4ULL>(buf + 2, fourDigitData + abcdef - ab * 10000ULL);
-			pow2_memcpy::impl<4ULL>(buf + 6, fourDigitData + ghij);
-			pow2_memcpy::impl<4ULL>(buf + 10, fourDigitData + ghijklmn - ghij * 10000ULL);
+			pow2_memcpy::template impl<2ULL>(buf, twoDigitData + ab);
+			pow2_memcpy::template impl<4ULL>(buf + 2, fourDigitData + abcdef - ab * 10000ULL);
+			pow2_memcpy::template impl<4ULL>(buf + 6, fourDigitData + ghij);
+			pow2_memcpy::template impl<4ULL>(buf + 10, fourDigitData + ghijklmn - ghij * 10000ULL);
 			return buf + 14;
 		}
 	};
@@ -201,9 +201,9 @@ namespace jsonifier::internal {
 			const v_type abc{ abcdefg * 3518437209ULL >> 45 };
 			const v_type hijk{ hijklmno * 3518437209ULL >> 45 };
 			copy3Digits(buf, abc);
-			pow2_memcpy::impl<4ULL>(buf + 3, fourDigitData + abcdefg - abc * 10000ULL);
-			pow2_memcpy::impl<4ULL>(buf + 7, fourDigitData + hijk);
-			pow2_memcpy::impl<4ULL>(buf + 11, fourDigitData + hijklmno - hijk * 10000ULL);
+			pow2_memcpy::template impl<4ULL>(buf + 3, fourDigitData + abcdefg - abc * 10000ULL);
+			pow2_memcpy::template impl<4ULL>(buf + 7, fourDigitData + hijk);
+			pow2_memcpy::template impl<4ULL>(buf + 11, fourDigitData + hijklmno - hijk * 10000ULL);
 			return buf + 15;
 		}
 	};
@@ -214,10 +214,10 @@ namespace jsonifier::internal {
 			const v_type ijklmnop{ value - abcdefgh * 100000000ULL };
 			const v_type abcd{ abcdefgh * 3518437209ULL >> 45 };
 			const v_type ijkl{ ijklmnop * 3518437209ULL >> 45 };
-			pow2_memcpy::impl<4ULL>(buf, fourDigitData + abcd);
-			pow2_memcpy::impl<4ULL>(buf + 4, fourDigitData + abcdefgh - abcd * 10000ULL);
-			pow2_memcpy::impl<4ULL>(buf + 8, fourDigitData + ijkl);
-			pow2_memcpy::impl<4ULL>(buf + 12, fourDigitData + ijklmnop - ijkl * 10000ULL);
+			pow2_memcpy::template impl<4ULL>(buf, fourDigitData + abcd);
+			pow2_memcpy::template impl<4ULL>(buf + 4, fourDigitData + abcdefgh - abcd * 10000ULL);
+			pow2_memcpy::template impl<4ULL>(buf + 8, fourDigitData + ijkl);
+			pow2_memcpy::template impl<4ULL>(buf + 12, fourDigitData + ijklmnop - ijkl * 10000ULL);
 			return buf + 16;
 		}
 	};
@@ -231,10 +231,10 @@ namespace jsonifier::internal {
 			const v_type bcde{ bcdefghi * 3518437209ULL >> 45 };
 			const v_type jklm{ jklmnopq * 3518437209ULL >> 45 };
 			*buf = static_cast<uint8_t>(a + '0');
-			pow2_memcpy::impl<4ULL>(buf + 1, fourDigitData + bcde);
-			pow2_memcpy::impl<4ULL>(buf + 5, fourDigitData + bcdefghi - bcde * 10000ULL);
-			pow2_memcpy::impl<4ULL>(buf + 9, fourDigitData + jklm);
-			pow2_memcpy::impl<4ULL>(buf + 13, fourDigitData + jklmnopq - jklm * 10000ULL);
+			pow2_memcpy::template impl<4ULL>(buf + 1, fourDigitData + bcde);
+			pow2_memcpy::template impl<4ULL>(buf + 5, fourDigitData + bcdefghi - bcde * 10000ULL);
+			pow2_memcpy::template impl<4ULL>(buf + 9, fourDigitData + jklm);
+			pow2_memcpy::template impl<4ULL>(buf + 13, fourDigitData + jklmnopq - jklm * 10000ULL);
 			return buf + 17;
 		}
 	};
@@ -247,11 +247,11 @@ namespace jsonifier::internal {
 			const v_type cdefghij{ abcdefghij - ab * 100000000ULL };
 			const v_type cdef{ cdefghij * 3518437209ULL >> 45 };
 			const v_type klmn{ klmnopqr * 3518437209ULL >> 45 };
-			pow2_memcpy::impl<2ULL>(buf, twoDigitData + ab);
-			pow2_memcpy::impl<4ULL>(buf + 2, fourDigitData + cdef);
-			pow2_memcpy::impl<4ULL>(buf + 6, fourDigitData + cdefghij - cdef * 10000ULL);
-			pow2_memcpy::impl<4ULL>(buf + 10, fourDigitData + klmn);
-			pow2_memcpy::impl<4ULL>(buf + 14, fourDigitData + klmnopqr - klmn * 10000ULL);
+			pow2_memcpy::template impl<2ULL>(buf, twoDigitData + ab);
+			pow2_memcpy::template impl<4ULL>(buf + 2, fourDigitData + cdef);
+			pow2_memcpy::template impl<4ULL>(buf + 6, fourDigitData + cdefghij - cdef * 10000ULL);
+			pow2_memcpy::template impl<4ULL>(buf + 10, fourDigitData + klmn);
+			pow2_memcpy::template impl<4ULL>(buf + 14, fourDigitData + klmnopqr - klmn * 10000ULL);
 			return buf + 18;
 		}
 	};
@@ -265,10 +265,10 @@ namespace jsonifier::internal {
 			const v_type defg{ defghijk * 3518437209ULL >> 45 };
 			const v_type lmno{ lmnopqrs * 3518437209ULL >> 45 };
 			copy3Digits(buf, abc);
-			pow2_memcpy::impl<4ULL>(buf + 3, fourDigitData + defg);
-			pow2_memcpy::impl<4ULL>(buf + 7, fourDigitData + defghijk - defg * 10000ULL);
-			pow2_memcpy::impl<4ULL>(buf + 11, fourDigitData + lmno);
-			pow2_memcpy::impl<4ULL>(buf + 15, fourDigitData + lmnopqrs - lmno * 10000ULL);
+			pow2_memcpy::template impl<4ULL>(buf + 3, fourDigitData + defg);
+			pow2_memcpy::template impl<4ULL>(buf + 7, fourDigitData + defghijk - defg * 10000ULL);
+			pow2_memcpy::template impl<4ULL>(buf + 11, fourDigitData + lmno);
+			pow2_memcpy::template impl<4ULL>(buf + 15, fourDigitData + lmnopqrs - lmno * 10000ULL);
 			return buf + 19;
 		}
 	};
@@ -281,11 +281,11 @@ namespace jsonifier::internal {
 			const v_type efghijkl{ abcdefghijkl - abcd * 100000000ULL };
 			const v_type efgh{ efghijkl * 3518437209ULL >> 45 };
 			const v_type mnop{ mnopqrst * 3518437209ULL >> 45 };
-			pow2_memcpy::impl<4ULL>(buf, fourDigitData + abcd);
-			pow2_memcpy::impl<4ULL>(buf + 4, fourDigitData + efgh);
-			pow2_memcpy::impl<4ULL>(buf + 8, fourDigitData + efghijkl - efgh * 10000ULL);
-			pow2_memcpy::impl<4ULL>(buf + 12, fourDigitData + mnop);
-			pow2_memcpy::impl<4ULL>(buf + 16, fourDigitData + mnopqrst - mnop * 10000ULL);
+			pow2_memcpy::template impl<4ULL>(buf, fourDigitData + abcd);
+			pow2_memcpy::template impl<4ULL>(buf + 4, fourDigitData + efgh);
+			pow2_memcpy::template impl<4ULL>(buf + 8, fourDigitData + efghijkl - efgh * 10000ULL);
+			pow2_memcpy::template impl<4ULL>(buf + 12, fourDigitData + mnop);
+			pow2_memcpy::template impl<4ULL>(buf + 16, fourDigitData + mnopqrst - mnop * 10000ULL);
 			return buf + 20;
 		}
 	};
@@ -298,23 +298,30 @@ namespace jsonifier::internal {
 	// Idea for this specific evolved implementation of our original 4-digit algorithm (shown above), sampled from Dr. Lemire's library, simdjson: https://github.com/simdjson/simdjson
 	struct digit_writer {
 		JSONIFIER_INLINE static void writeFour(write_buffer_ptr buf, const uint32_t value) noexcept {
-			pow2_memcpy::impl<4ULL>(buf, fourDigitData + value);
+			pow2_memcpy::template impl<4ULL>(buf, fourDigitData + value);
 		}
 
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeOneOrTwo(write_buffer_ptr buf, const uint32_t value) noexcept {
-			pow2_memcpy::impl<2ULL>(buf, oneOrTwoDigitData + value);
+			pow2_memcpy::template impl<2ULL>(buf, oneOrTwoDigitData + value);
 			return buf + 1 + static_cast<uint64_t>(value >= 10U);
 		}
 
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeOneToFour(write_buffer_ptr buf, const uint32_t value) noexcept {
+			if constexpr (std::endian::native == std::endian::little) {
+				const uint32_t chars{ fourDigitData[value] };
+				const uint32_t skippedBits{ static_cast<uint32_t>(std::countr_zero((chars ^ 0x30303030U) | 1U << 24)) & 24U };
+				const uint32_t trimmed{ chars >> skippedBits };
+				pow2_memcpy::template impl<4ULL>(buf, &trimmed);
+				return buf + 4 - (skippedBits >> 3);
+			}
 			const uint32_t zerosLocal{ static_cast<uint32_t>(value < 10U) + static_cast<uint32_t>(value < 100U) + static_cast<uint32_t>(value < 1000U) };
-			pow2_memcpy::impl<4ULL>(buf, std::bit_cast<read_buffer_ptr>(fourDigitData + value) + zerosLocal);
+			pow2_memcpy::template impl<4ULL>(buf, std::bit_cast<read_buffer_ptr>(fourDigitData + value) + zerosLocal);
 			return buf + 4 - zerosLocal;
 		}
 
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeOneToThree(write_buffer_ptr buf, const uint32_t value) noexcept {
 			const uint32_t packed{ packedThreeDigitData[value] };
-			pow2_memcpy::impl<4ULL>(buf, &packed);
+			pow2_memcpy::template impl<4ULL>(buf, &packed);
 			return buf + (std::endian::native == std::endian::little ? packed >> 24 : packed & 0xFFU);
 		}
 
@@ -325,17 +332,28 @@ namespace jsonifier::internal {
 			return buf + 8;
 		}
 
-		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeBelow1e8(write_buffer_ptr buf, const uint32_t value) noexcept {
-			if (value < 1000U) {
-				return writeOneToThree(buf, value);
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeOneToEight(write_buffer_ptr buf, const uint32_t value) noexcept {
+			const uint32_t high{ static_cast<uint32_t>((static_cast<uint64_t>(value) * 109951163ULL) >> 40) };
+			if constexpr (std::endian::native == std::endian::little) {
+				const uint64_t chars{ static_cast<uint64_t>(fourDigitData[high]) | static_cast<uint64_t>(fourDigitData[value - high * 10000U]) << 32 };
+				const uint64_t skippedBits{ static_cast<uint64_t>(std::countr_zero((chars ^ 0x3030303030303030ULL) | 1ULL << 56)) & 56ULL };
+				const uint64_t trimmed{ chars >> skippedBits };
+				pow2_memcpy::template impl<8ULL>(buf, &trimmed);
+				return buf + 8 - (skippedBits >> 3);
 			}
-			if (value < 10000U) {
+			if (high == 0U) {
 				return writeOneToFour(buf, value);
 			}
-			const uint32_t high{ static_cast<uint32_t>((static_cast<uint64_t>(value) * 109951163ULL) >> 40) };
 			buf = writeOneToFour(buf, high);
 			writeFour(buf, value - high * 10000U);
 			return buf + 4;
+		}
+
+		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeBelow1e8(write_buffer_ptr buf, const uint32_t value) noexcept {
+			if (value < 10000U) {
+				return writeOneToFour(buf, value);
+			}
+			return writeOneToEight(buf, value);
 		}
 	};
 
@@ -346,10 +364,8 @@ namespace jsonifier::internal {
 			}
 			const uint64_t high{ static_cast<uint64_t>(value) / 100000000ULL };
 			const uint32_t low{ static_cast<uint32_t>(static_cast<uint64_t>(value) - high * 100000000ULL) };
-			if (high < 100ULL) {
-				buf = digit_writer::writeOneOrTwo(buf, static_cast<uint32_t>(high));
-			} else if (high < 100000000ULL) {
-				buf = digit_writer::writeBelow1e8(buf, static_cast<uint32_t>(high));
+			if (high < 100000000ULL) {
+				buf = digit_writer::writeOneToEight(buf, static_cast<uint32_t>(high));
 			} else {
 				const uint64_t top{ high / 100000000ULL };
 				buf = digit_writer::writeOneToFour(buf, static_cast<uint32_t>(top));
@@ -362,9 +378,9 @@ namespace jsonifier::internal {
 	template<uint32_types v_type> struct to_chars<v_type> {
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			return value < 100000U	  ? value < 1000U ? value < 100U ? value < 10U ? (static_cast<void>(buf[0] = static_cast<uint8_t>(value + '0')), buf + 1)
-																				   : (static_cast<void>(pow2_memcpy::impl<2ULL>(buf, twoDigitData + value)), buf + 2)
+																				   : (static_cast<void>(pow2_memcpy::template impl<2ULL>(buf, twoDigitData + value)), buf + 2)
 																	 : (static_cast<void>(copy3Digits(buf, value)), buf + 3)
-					: value < 10000ULL			   ? (static_cast<void>(pow2_memcpy::impl<4ULL>(buf, fourDigitData + value)), buf + 4)
+					: value < 10000ULL			   ? (static_cast<void>(pow2_memcpy::template impl<4ULL>(buf, fourDigitData + value)), buf + 4)
 												   : implInternal<5ULL>(buf, value)
 				: value < 10000000U	  ? value < 1000000U ? implInternal<6ULL>(buf, value) : implInternal<7ULL>(buf, value)
 				: value < 1000000000U ? value < 100000000U ? implInternal<8ULL>(buf, value) : implInternal<9ULL>(buf, value)
@@ -375,9 +391,9 @@ namespace jsonifier::internal {
 	template<uint16_types v_type> struct to_chars<v_type> {
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf JSONIFIER_LIFETIME_BOUND, const v_type value) noexcept {
 			return value < 1000U   ? value < 100U ? value < 10U ? (static_cast<void>(buf[0] = static_cast<uint8_t>(value + '0')), buf + 1)
-																: (static_cast<void>(pow2_memcpy::impl<2ULL>(buf, twoDigitData + value)), buf + 2)
+																: (static_cast<void>(pow2_memcpy::template impl<2ULL>(buf, twoDigitData + value)), buf + 2)
 												  : (static_cast<void>(copy3Digits(buf, value)), buf + 3)
-				: value < 10000ULL ? (static_cast<void>(pow2_memcpy::impl<4ULL>(buf, fourDigitData + value)), buf + 4)
+				: value < 10000ULL ? (static_cast<void>(pow2_memcpy::template impl<4ULL>(buf, fourDigitData + value)), buf + 4)
 								   : implInternal<5ULL>(buf, value);
 		}
 	};
@@ -385,7 +401,7 @@ namespace jsonifier::internal {
 	template<uint8_types v_type> struct to_chars<v_type> {
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(write_buffer_ptr buf, const v_type value) noexcept {
 			return value < 100 ? value < 10 ? (static_cast<void>(buf[0] = static_cast<uint8_t>(value + '0')), buf + 1)
-											: (static_cast<void>(pow2_memcpy::impl<2>(buf, &twoDigitData[value])), buf + 2)
+											: (static_cast<void>(pow2_memcpy::template impl<2>(buf, &twoDigitData[value])), buf + 2)
 							   : (static_cast<void>(copy3Digits(buf, value)), buf + 3);
 		}
 	};

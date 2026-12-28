@@ -37,7 +37,8 @@ namespace jsonifier::internal {
 	struct invalid_escape_op {
 		JSONIFIER_INLINE static jsonifier_simd_int_t impl(const jsonifier_simd_int_t value) noexcept {
 			const jsonifier_simd_int_t nibbleMask{ simd::setValues<jsonifier_simd_int_t, 0x0Fu>() };
-			const jsonifier_simd_int_t low{ simd::opShuffle(simd::gatherValues<jsonifier_simd_int_t>(escapeLowNibbles<simdBytesPerRegister>.data()), simd::opAnd(value, nibbleMask)) };
+			const jsonifier_simd_int_t low{ simd::opShuffle(simd::gatherValues<jsonifier_simd_int_t>(escapeLowNibbles<simdBytesPerRegister>.data()),
+				simd::opAnd(value, nibbleMask)) };
 			const jsonifier_simd_int_t high{ simd::opShuffle(simd::gatherValues<jsonifier_simd_int_t>(escapeHighNibbles<simdBytesPerRegister>.data()),
 				simd::opAnd(simd::opSrLi<4>(value), nibbleMask)) };
 			return simd::opAnd(low, high);
@@ -376,7 +377,7 @@ namespace jsonifier::internal {
 			}
 			const uint64_t remaining{ length - index };
 			JSONIFIER_INDETERMINATE alignas(simdBytesPerRegister) uint8_t tail[simdBytesPerBlock * 2 + lookAhead * 2];
-			tail_block_builder::impl<simdBytesPerBlock * 2>(+tail, rootIter + index, remaining);
+			tail_block_builder::template impl<simdBytesPerBlock * 2>(+tail, rootIter + index, remaining);
 			return scanner.processBlock(+tail) && (remaining < simdBytesPerBlock || scanner.processBlock(tail + simdBytesPerBlock)) && scanner.finish();
 		}
 

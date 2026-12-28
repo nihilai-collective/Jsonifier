@@ -105,8 +105,8 @@ namespace jsonifier::internal {
 
 	struct serialize_inline_string_writer_ro {
 		JSONIFIER_INLINE uint64_t operator()(char* ptrNew, uint64_t) const noexcept {
-			pow2_memcpy::impl<8>(ptrNew, &low);
-			pow2_memcpy::impl<8>(ptrNew + 8, &high);
+			pow2_memcpy::template impl<8>(ptrNew, &low);
+			pow2_memcpy::template impl<8>(ptrNew + 8, &high);
 			ptrNew[length + 1] = '"';
 			return length + 2;
 		}
@@ -273,7 +273,8 @@ namespace jsonifier::internal {
 				if constexpr (std::endian::native == std::endian::little) {
 					const uint64_t length{ object.size() };
 					uint64_t words[2];
-					if (length - 1 < inlineStringCapacity - 2 && buffer.capacity() >= inlineStringCapacity && string_serializer<options>::loadInlineWords(object.data(), length, words)) {
+					if (length - 1 < inlineStringCapacity - 2 && buffer.capacity() >= inlineStringCapacity &&
+						string_serializer<options>::loadInlineWords(object.data(), length, words)) {
 						buffer.resize_and_overwrite(inlineStringCapacity,
 							serialize_inline_string_writer_ro{ .length = length, .high = (words[1] << 8) | (words[0] >> 56), .low = (words[0] << 8) | static_cast<uint8_t>('"') });
 						return true;
@@ -359,12 +360,12 @@ namespace jsonifier::internal {
 		}
 
 	  protected:
-		inline serializer() noexcept				   = default;
-		serializer& operator=(serializer&& other)	   = delete;
-		serializer(serializer&& other)				   = delete;
-		serializer& operator=(const serializer& other) = delete;
-		serializer(const serializer& other)			   = delete;
-		inline ~serializer() noexcept				   = default;
+		inline serializer() noexcept			 = default;
+		serializer& operator=(serializer&&)		 = delete;
+		serializer(serializer&&)				 = delete;
+		serializer& operator=(const serializer&) = delete;
+		serializer(const serializer&)			 = delete;
+		inline ~serializer() noexcept			 = default;
 	};
 
 }

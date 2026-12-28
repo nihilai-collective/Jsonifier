@@ -479,7 +479,7 @@ namespace jsonifier {
 			if (newSize > capacityVal || !dataVal) [[unlikely]] {
 				reserveOutline(newSize);
 			}
-			sizeVal = static_cast<size_type>(std::move(operation)(dataVal, newSize));
+			sizeVal			 = static_cast<size_type>(std::move(operation)(dataVal, newSize));
 			dataVal[sizeVal] = value_type{};
 		}
 

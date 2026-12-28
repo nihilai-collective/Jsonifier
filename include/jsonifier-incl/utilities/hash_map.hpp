@@ -762,8 +762,7 @@ namespace jsonifier::internal {
 			if (remaining <= 0) [[unlikely]] {
 				return nullptr;
 			}
-			const uint64_t scanLen{ (static_cast<uint64_t>(remaining) < subAmount02) ? static_cast<uint64_t>(remaining) : subAmount02 };
-			return memchar<'"', base_t<decltype(*iter)>>::impl(iter + subAmount01, scanLen);
+			return bounded_memchar<'"', subAmount02, base_t<decltype(*iter)>>::impl(iter + subAmount01, static_cast<uint64_t>(remaining));
 		}
 	};
 }

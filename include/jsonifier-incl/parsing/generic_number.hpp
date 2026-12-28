@@ -67,7 +67,7 @@ namespace jsonifier::internal {
 			uint64_t mantissa{};
 			parseInteger<0>(iter, mantissa);
 			uint64_t digitCount{ static_cast<uint64_t>(iter - integerStart) };
-			if (digitCount == 0 || (digitCount > 1 && *integerStart == uint_c_v<'0'>)) [[unlikely]] {
+			if (digitCount == 0 || ( digitCount > 1 && *integerStart == uint_c_v<'0'> )) [[unlikely]] {
 				return nullptr;
 			}
 			uint64_t fractionDigits{};
@@ -81,7 +81,7 @@ namespace jsonifier::internal {
 				}
 				digitCount += fractionDigits;
 			}
-			if (digitCount > maxExactDigits || (iter != valueEnd && (*iter | 0x20) == uint_c_v<'e'>)) [[unlikely]] {
+			if (digitCount > maxExactDigits || ( iter != valueEnd && (*iter | 0x20) == uint_c_v<'e'> )) [[unlikely]] {
 				return implOutline(value, valueStart, valueEnd);
 			}
 			if (mantissa <= format::maxMantissaFastPathValue && rounds_to_nearest::roundsToNearest) [[likely]] {
@@ -129,7 +129,7 @@ namespace jsonifier::internal {
 			tape_double_parser::parseInteger<0>(iter, magnitude);
 			const uint64_t digitCount{ static_cast<uint64_t>(iter - integerStart) };
 			if (digitCount - 1 >= maxExactDigits || (iter != valueEnd && !validPostPrimitiveTable[static_cast<uint64_t>(*iter)]) ||
-				(digitCount > 1 && *integerStart == uint_c_v<'0'>)) [[unlikely]] {
+				( digitCount > 1 && *integerStart == uint_c_v<'0'> )) [[unlikely]] {
 				return implOutline(value, valueStart, valueEnd);
 			}
 			value = static_cast<value_type>(negative ? 0 - magnitude : magnitude);

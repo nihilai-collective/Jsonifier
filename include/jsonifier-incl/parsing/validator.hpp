@@ -67,11 +67,11 @@ namespace jsonifier::internal {
 		}
 
 	  protected:
-		inline validator() noexcept					 = default;
-		validator& operator=(validator&& other)		 = delete;
-		validator(validator&& other)				 = delete;
-		validator& operator=(const validator& other) = delete;
-		validator(const validator& other)			 = delete;
+		inline validator() noexcept				= default;
+		validator& operator=(validator&& other) = delete;
+		validator(validator&& other)			= delete;
+		validator& operator=(const validator&)	= delete;
+		validator(const validator& other)		= delete;
 
 		template<parse_statuses status, typename context_type>
 		JSONIFIER_COLD static unrestrict_t<write_structural_index_ptr> fail(read_buffer_ptr errorPos, context_type& context) noexcept {

@@ -204,11 +204,11 @@ namespace jsonifier::internal {
 		}
 
 	  protected:
-		inline parser() noexcept			   = default;
-		parser& operator=(parser&& other)	   = delete;
-		parser(parser&& other)				   = delete;
-		parser& operator=(const parser& other) = delete;
-		parser(const parser& other)			   = delete;
+		inline parser() noexcept		 = default;
+		parser& operator=(parser&&)		 = delete;
+		parser(parser&&)				 = delete;
+		parser& operator=(const parser&) = delete;
+		parser(const parser&)			 = delete;
 
 		template<parse_statuses status> JSONIFIER_COLD bool reportError(const auto* rootIter, const auto* errorIter, const auto* endIter) {
 			derivedRef.lastError = error::constructError<status_classes::parsing, status>(rootIter, errorIter, endIter);

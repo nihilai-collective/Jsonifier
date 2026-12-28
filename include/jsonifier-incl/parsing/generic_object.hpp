@@ -211,7 +211,8 @@ namespace jsonifier::generic {
 			internal::read_structural_index_ptr const tapeEnd{ state->tapeEnd };
 			internal::unrestrict_t<internal::read_structural_index_ptr> separator{ state->cursor };
 			if (separator == open + 1) {
-				if (tapeEnd - separator <= 3 || !state->template charAt<internal::uint_c_v<'"'>>(separator) || !state->template charAt<internal::uint_c_v<':'>>(separator + 1) || state->template keyMatches<minified>(separator, key)) [[unlikely]] {
+				if (tapeEnd - separator <= 3 || !state->template charAt<internal::uint_c_v<'"'>>(separator) || !state->template charAt<internal::uint_c_v<':'>>(separator + 1) ||
+					state->template keyMatches<minified>(separator, key)) [[unlikely]] {
 					return false;
 				}
 				separator = state->skipValue(separator + 2);

@@ -605,10 +605,10 @@ namespace jsonifier::internal {
 			tryExtend(s);
 		}
 
-		stackvec& operator=(stackvec&& other) = delete;
-		stackvec(stackvec&&)				  = delete;
-		stackvec& operator=(const stackvec&)  = delete;
-		stackvec(const stackvec&)			  = delete;
+		stackvec& operator=(stackvec&&)		 = delete;
+		stackvec(stackvec&&)				 = delete;
+		stackvec& operator=(const stackvec&) = delete;
+		stackvec(const stackvec&)			 = delete;
 
 		JSONIFIER_INLINE constexpr void resizeUnchecked(uint64_t newLen, limb value) noexcept {
 			if (newLen > length) {
@@ -880,10 +880,10 @@ namespace jsonifier::internal {
 			vec.normalize();
 		}
 
-		bigint& operator=(bigint&& other) = delete;
-		bigint(bigint&&)				  = delete;
-		bigint& operator=(const bigint&)  = delete;
-		bigint(const bigint&)			  = delete;
+		bigint& operator=(bigint&&)		 = delete;
+		bigint(bigint&&)				 = delete;
+		bigint& operator=(const bigint&) = delete;
+		bigint(const bigint&)			 = delete;
 
 		JSONIFIER_INLINE constexpr bool pow5(uint32_t exp) noexcept {
 			static constexpr uint64_t largeLength{ sizeof(largePowerOf5) / sizeof(limb) };
@@ -1080,7 +1080,7 @@ namespace jsonifier::internal {
 		static constexpr auto cmpZeros{ intCmpZeros<char_types> };
 		uint64_t val;
 		while (last - first >= cmpLength) {
-			pow2_memcpy::impl<sizeof(uint64_t)>(&val, first);
+			pow2_memcpy::template impl<sizeof(uint64_t)>(&val, first);
 			if (val != cmpZeros) {
 				return true;
 			}
@@ -1100,7 +1100,7 @@ namespace jsonifier::internal {
 		static constexpr auto cmpZeros{ intCmpZeros<char_types> };
 		uint64_t val;
 		while (last - first >= cmpLength) {
-			pow2_memcpy::impl<sizeof(uint64_t)>(&val, first);
+			pow2_memcpy::template impl<sizeof(uint64_t)>(&val, first);
 			if (val != cmpZeros) {
 				break;
 			}

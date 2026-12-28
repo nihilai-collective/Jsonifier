@@ -195,7 +195,7 @@ namespace jsonifier::internal {
 		register_string_copy_context(const register_string_copy_context&)			 = delete;
 
 		JSONIFIER_INLINE uint64_t operator()(char* __restrict ptrNew, uint64_t) const noexcept {
-			pow2_memcpy::impl<width>(ptrNew, source);
+			pow2_memcpy::template impl<width>(ptrNew, source);
 			return length;
 		}
 

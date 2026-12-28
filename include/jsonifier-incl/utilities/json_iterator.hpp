@@ -656,8 +656,8 @@ namespace jsonifier::internal {
 				case static_cast<uint64_t>(ws_sizes::gt_2): {
 					const uint64_t difference{ remaining - 2 };
 					uint32_t chunk;
-					pow2_memcpy::impl<2>(std::bit_cast<write_buffer_ptr>(&chunk), iterLocal);
-					pow2_memcpy::impl<2>(std::bit_cast<write_buffer_ptr>(&chunk) + 2, iterLocal + difference);
+					pow2_memcpy::template impl<2>(std::bit_cast<write_buffer_ptr>(&chunk), iterLocal);
+					pow2_memcpy::template impl<2>(std::bit_cast<write_buffer_ptr>(&chunk) + 2, iterLocal + difference);
 					const uint32_t diff{ chunk ^ static_cast<uint32_t>(fill) };
 					if (diff) {
 						return setTag(iterLocal + (simd::countrZeroUnsafe(diff) >> 3), indent_result_types::fail);
@@ -677,8 +677,8 @@ namespace jsonifier::internal {
 				case static_cast<uint64_t>(ws_sizes::gt_4): {
 					const uint64_t difference{ remaining - 4 };
 					uint64_t chunk;
-					pow2_memcpy::impl<4>(std::bit_cast<write_buffer_ptr>(&chunk), iterLocal);
-					pow2_memcpy::impl<4>(std::bit_cast<write_buffer_ptr>(&chunk) + 4, iterLocal + difference);
+					pow2_memcpy::template impl<4>(std::bit_cast<write_buffer_ptr>(&chunk), iterLocal);
+					pow2_memcpy::template impl<4>(std::bit_cast<write_buffer_ptr>(&chunk) + 4, iterLocal + difference);
 					const uint64_t diff{ chunk ^ fill };
 					if (diff) {
 						return setTag(iterLocal + (simd::countrZeroUnsafe(diff) >> 3), indent_result_types::fail);
@@ -1380,7 +1380,7 @@ namespace jsonifier::internal {
 		}
 
 		template<typename context_type> JSONIFIER_INLINE static bool skipKeyAndColon(write_structural_index_ptr& iter, context_type& context) noexcept {
-			if ((context.endIter - iter >= 2) && ((context.stringRoot[iter[0]] == uint_c_v<'"'>) & (context.stringRoot[iter[1]] == uint_c_v<':'>))) [[likely]] {
+			if ((context.endIter - iter >= 2) && (( context.stringRoot[iter[0]] == uint_c_v<'"'> )&( context.stringRoot[iter[1]] == uint_c_v<':'> ))) [[likely]] {
 				iter += 2;
 				return true;
 			}
