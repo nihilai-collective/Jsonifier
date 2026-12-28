@@ -313,10 +313,11 @@ namespace jsonifier::internal {
 				const uint32_t trimmed{ chars >> skippedBits };
 				pow2_memcpy::template impl<4ULL>(buf, &trimmed);
 				return buf + 4 - (skippedBits >> 3);
+			} else {
+				const uint32_t zerosLocal{ static_cast<uint32_t>(value < 10U) + static_cast<uint32_t>(value < 100U) + static_cast<uint32_t>(value < 1000U) };
+				pow2_memcpy::template impl<4ULL>(buf, std::bit_cast<read_buffer_ptr>(fourDigitData + value) + zerosLocal);
+				return buf + 4 - zerosLocal;
 			}
-			const uint32_t zerosLocal{ static_cast<uint32_t>(value < 10U) + static_cast<uint32_t>(value < 100U) + static_cast<uint32_t>(value < 1000U) };
-			pow2_memcpy::template impl<4ULL>(buf, std::bit_cast<read_buffer_ptr>(fourDigitData + value) + zerosLocal);
-			return buf + 4 - zerosLocal;
 		}
 
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeOneToThree(write_buffer_ptr buf, const uint32_t value) noexcept {
@@ -340,13 +341,14 @@ namespace jsonifier::internal {
 				const uint64_t trimmed{ chars >> skippedBits };
 				pow2_memcpy::template impl<8ULL>(buf, &trimmed);
 				return buf + 8 - (skippedBits >> 3);
+			} else {
+				if (high == 0U) {
+					return writeOneToFour(buf, value);
+				}
+				buf = writeOneToFour(buf, high);
+				writeFour(buf, value - high * 10000U);
+				return buf + 4;
 			}
-			if (high == 0U) {
-				return writeOneToFour(buf, value);
-			}
-			buf = writeOneToFour(buf, high);
-			writeFour(buf, value - high * 10000U);
-			return buf + 4;
 		}
 
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeBelow1e8(write_buffer_ptr buf, const uint32_t value) noexcept {
