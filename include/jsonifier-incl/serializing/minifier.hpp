@@ -170,7 +170,7 @@ namespace jsonifier::internal {
 			if (!(firstWhitespace | secondWhitespace)) {
 				storeBlock(first, out);
 				storeBlock(second, out + simdBytesPerBlock);
-				return 4 * simdBytesPerBlock;
+				return 2 * simdBytesPerBlock;
 			}
 			uint64_t written{ store(first, firstWhitespace, out) };
 			return written + store(second, secondWhitespace, out + written);
