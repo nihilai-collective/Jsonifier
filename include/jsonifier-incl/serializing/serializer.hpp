@@ -162,6 +162,17 @@ namespace jsonifier::internal {
 
 	template<typename value_type> using scalar_value_t = std::conditional_t<bool_types<value_type>, bool, remove_cvref_t<value_type>>;
 
+	template<serialize_options options> struct serialize_pod {
+		template<typename value_type_new> JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(const value_type_new& value, write_buffer_ptr bufferPtr) noexcept {
+			if constexpr (integer_types<value_type_new> && sizeof(value_type_new) != 4) {
+				using wide_type = std::conditional_t<std::is_signed_v<value_type_new>, int64_t, uint64_t>;
+				return pod_to_chars<wide_type>::impl(bufferPtr, static_cast<wide_type>(value));
+			} else {
+				return serialize<options>::impl(value, bufferPtr, 0);
+			}
+		}
+	};
+
 	template<serialize_options options, typename value_type> struct serialize_value_writer_ro {
 		JSONIFIER_INLINE serialize_value_writer_ro(const value_type valueNew) noexcept : value{ valueNew } {
 		}
@@ -174,9 +185,9 @@ namespace jsonifier::internal {
 		JSONIFIER_INLINE_EXCEPT_GCC_LINUX uint64_t operator()(char* ptrNew, uint64_t) noexcept {
 			write_buffer_ptr start{ std::bit_cast<write_buffer_ptr>(ptrNew) };
 			if constexpr (int_types<value_type>) {
-				return static_cast<uint64_t>(to_chars<value_type>::impl(start, value) - start);
+				return static_cast<uint64_t>(pod_to_chars<value_type>::impl(start, value) - start);
 			} else {
-				return static_cast<uint64_t>(serialize<options>::impl(value, start, 0) - start);
+				return static_cast<uint64_t>(serialize_pod<options>::impl(value, start) - start);
 			}
 		}
 
@@ -238,7 +249,7 @@ namespace jsonifier::internal {
 #if JSONIFIER_COMPILER_MSVC
 			if (buffer.capacity() < newSize) {
 				JSONIFIER_INDETERMINATE alignas(64) uint8_t scratch[newSize];
-				const uint64_t length{ static_cast<uint64_t>(serialize<options>::impl(object, scratch, 0) - scratch) };
+				const uint64_t length{ static_cast<uint64_t>(serialize_pod<options>::impl(object, scratch) - scratch) };
 				if constexpr (resize_and_overwriteable_types<remove_cvref_t<buffer_type>>) {
 					const uint64_t requestSize{ length > buffer.capacity() ? newSize : length };
 					buffer.resize_and_overwrite(requestSize, serialize_copier_ro<newSize>{ scratch, length });
@@ -259,7 +270,7 @@ namespace jsonifier::internal {
 				if (buffer.size() < newSize) {
 					buffer.resize(newSize);
 				}
-				const auto bufferPtr{ serialize<options>::impl(object, buffer.data(), 0) };
+				const auto bufferPtr{ serialize_pod<options>::impl(object, buffer.data()) };
 				buffer.resize(static_cast<uint64_t>(bufferPtr - buffer.data()));
 			}
 			return true;
