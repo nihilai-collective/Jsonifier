@@ -283,7 +283,7 @@ namespace jsonifier {
 			return internal::string_search::findLastNotOf(data(), size(), internal::forward<arg_types>(args)...);
 		}
 
-		static consteval size_type maxSize() noexcept {
+		static constexpr size_type maxSize() noexcept {
 			static constexpr size_type allocMax{ allocator::maxSize() };
 			static constexpr size_type storageMax{ internal::max(allocMax, static_cast<size_type>(bufferSize)) };
 			return internal::min(static_cast<size_type>((std::numeric_limits<difference_type>::max)()), storageMax - 1);
