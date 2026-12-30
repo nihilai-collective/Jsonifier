@@ -469,6 +469,30 @@ namespace jsonifier::internal {
 
 }
 
+#if defined(reinterpret_cast)
+	#error "reinterpret_cast has already been defined at the preprocessor level."
+#endif
+
+#if defined(const_cast)
+	#error "const_cast has already been defined at the preprocessor level."
+#endif
+
+#if defined(dynamic_cast)
+	#error "dynamic_cast has already been defined at the preprocessor level."
+#endif
+
+#if defined(memcpy)
+	#error "memcpy has already been defined at the preprocessor level."
+#endif
+
+#if defined(memmove)
+	#error "memmove has already been defined at the preprocessor level."
+#endif
+
+#if defined(memset)
+	#error "memset has already been defined at the preprocessor level."
+#endif
+
 #define reinterpret_cast jsonifier::internal::banned_reinterpret_cast
 #define const_cast jsonifier::internal::banned_const_cast
 #define dynamic_cast jsonifier::internal::banned_dynamic_cast
