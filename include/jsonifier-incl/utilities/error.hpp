@@ -200,9 +200,8 @@ namespace jsonifier::internal {
 
 		template<typename error_class> inline error(std::source_location sourceLocationNew, status_classes statusClassNew, read_buffer_ptr rootIterNew, read_buffer_ptr errorPosNew,
 			read_buffer_ptr endIterNew, error_class typeNew) noexcept
-			: fileName{ sourceLocationNew.file_name() }, rootIter{ rootIterNew }, errorPos{ errorPosNew }, endIter{ endIterNew },
-			  fileColumn{ sourceLocationNew.column() }, errorType{ static_cast<uint64_t>(typeNew) },
-			  fileLine{ sourceLocationNew.line() }, status_class{ statusClassNew } {
+			: fileName{ sourceLocationNew.file_name() }, rootIter{ rootIterNew }, errorPos{ errorPosNew }, endIter{ endIterNew }, fileColumn{ sourceLocationNew.column() },
+			  errorType{ static_cast<uint64_t>(typeNew) }, fileLine{ sourceLocationNew.line() }, status_class{ statusClassNew } {
 		}
 
 		template<status_classes status_class, typename error_class> inline static error constructError(error_class typeNew, read_buffer_ptr rootIter, read_buffer_ptr errorPos,
@@ -298,7 +297,7 @@ namespace jsonifier::internal {
 			status_class = status_classes::unset;
 		}
 
-		std::string_view fileName{};
+		string_view fileName{};
 		read_buffer_ptr rootIter{};
 		read_buffer_ptr errorPos{};
 		read_buffer_ptr endIter{};

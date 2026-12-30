@@ -425,7 +425,8 @@ namespace jsonifier::internal {
 				if (narrow_tail_dispatch<minified>::impl(*this, tailPtr, tape + tapeCount, string_block_reader::index, remaining, narrowCount)) {
 					tapeCount += narrowCount;
 				} else {
-					processTailBlock<gateQuotes>(tailPtr, string_block_reader::index, tail_block_builder::inputLanes(remaining), bsRegister, quoteRegister, opTable, spaceMask, args...);
+					processTailBlock<gateQuotes>(tailPtr, string_block_reader::index, tail_block_builder::inputLanes(remaining), bsRegister, quoteRegister, opTable, spaceMask,
+						args...);
 				}
 			}
 		}
@@ -460,9 +461,9 @@ namespace jsonifier::internal {
 			cntsArr[currentBlock] = simd::tape_writer_op::correctedPopcount(structurals);
 		}
 
-		template<bool gateQuotes, typename... jsonifier_simd_int_types> JSONIFIER_INLINE void processTailBlock(read_buffer_ptr blockPtr, uint64_t blockBaseIndex, uint64_t inputLanes,
-			const jsonifier_simd_int_t bsRegister, const jsonifier_simd_int_t quoteRegister, const jsonifier_simd_int_t opTable, const jsonifier_simd_int_t spaceMask,
-			const jsonifier_simd_int_types... args) noexcept {
+		template<bool gateQuotes, typename... jsonifier_simd_int_types> JSONIFIER_INLINE void processTailBlock(read_buffer_ptr blockPtr, uint64_t blockBaseIndex,
+			uint64_t inputLanes, const jsonifier_simd_int_t bsRegister, const jsonifier_simd_int_t quoteRegister, const jsonifier_simd_int_t opTable,
+			const jsonifier_simd_int_t spaceMask, const jsonifier_simd_int_types... args) noexcept {
 			array<uint64_t, 1> bitsArr;
 			array<uint64_t, 1> cntsArr;
 			processBlocksImpl<0, gateQuotes>(bitsArr, cntsArr, blockPtr, bsRegister, quoteRegister, opTable, spaceMask, args...);
@@ -592,8 +593,8 @@ namespace jsonifier::internal {
 				if (narrow_tail_dispatch<minified>::impl(rope, tailPtr, tapeLocal + tapeCountLocal, indexLocal, remaining, narrowCount)) {
 					tapeCountLocal += narrowCount;
 				} else {
-					tapeCountLocal += processTailBlock<gateQuotes>(rope, tailPtr, tapeLocal + tapeCountLocal, indexLocal, tail_block_builder::inputLanes(remaining),
-						bsRegister, quoteRegister, opTable, spaceMask, args...);
+					tapeCountLocal += processTailBlock<gateQuotes>(rope, tailPtr, tapeLocal + tapeCountLocal, indexLocal, tail_block_builder::inputLanes(remaining), bsRegister,
+						quoteRegister, opTable, spaceMask, args...);
 				}
 			}
 			tapeCount = tapeCountLocal;

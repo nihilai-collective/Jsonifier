@@ -537,9 +537,7 @@ namespace jsonifier::internal {
 
 		enum class ws_sizes : uint8_t { eq_0, eq_1, eq_2, gt_2, eq_4, gt_4, eq_8 };
 
-		static constexpr uint16_t commaNewline{ std::endian::native == std::endian::little
-				? static_cast<uint16_t>(',' | ('\n' << 8))
-				: static_cast<uint16_t>((',' << 8) | '\n') };
+		static constexpr uint16_t commaNewline{ std::endian::native == std::endian::little ? static_cast<uint16_t>(',' | ('\n' << 8)) : static_cast<uint16_t>((',' << 8) | '\n') };
 		static constexpr uint32_t tagShift{ 62u };
 		static constexpr uintptr_t tagMask{ uintptr_t{ 0x3 } << tagShift };
 		static constexpr uintptr_t addrMask{ ~tagMask };
@@ -969,9 +967,7 @@ namespace jsonifier::internal {
 		}
 
 		template<typename context_type> JSONIFIER_INLINE static bool collectObjectColon(read_buffer_ptr& iter, context_type& context) noexcept {
-			static constexpr uint16_t colonSpace{ std::endian::native == std::endian::little
-					? static_cast<uint16_t>(':' | (' ' << 8))
-					: static_cast<uint16_t>((':' << 8) | ' ') };
+			static constexpr uint16_t colonSpace{ std::endian::native == std::endian::little ? static_cast<uint16_t>(':' | (' ' << 8)) : static_cast<uint16_t>((':' << 8) | ' ') };
 			if (context.endIter - iter >= 2) [[likely]] {
 				uint16_t chunk{ val_loader<uint16_t>::impl(iter) };
 				if (chunk == colonSpace) [[likely]] {

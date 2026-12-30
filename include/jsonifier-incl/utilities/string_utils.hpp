@@ -110,8 +110,7 @@ namespace jsonifier::internal {
 
 	// Sampled from Dr. Lemire's library, simdjson: https://github.com/simdjson/simdjson
 	JSONIFIER_INLINE uint32_t hexToU32NoCheck(read_buffer_ptr string1) noexcept {
-		return digitToVal32<>[630ull + string1[0]] | digitToVal32<>[420ull + string1[1]] |
-			digitToVal32<>[210ull + string1[2]] | digitToVal32<>[0ull + string1[3]];
+		return digitToVal32<>[630ull + string1[0]] | digitToVal32<>[420ull + string1[1]] | digitToVal32<>[210ull + string1[2]] | digitToVal32<>[0ull + string1[3]];
 	}
 
 	// Sampled from Dr. Lemire's library, simdjson: https://github.com/simdjson/simdjson

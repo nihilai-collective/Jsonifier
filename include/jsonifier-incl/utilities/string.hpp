@@ -242,7 +242,7 @@ namespace jsonifier {
 
 		JSONIFIER_INLINE string_base substr(size_type position, size_type count = std::numeric_limits<size_type>::max()) const {
 			if (static_cast<int64_t>(position) >= static_cast<int64_t>(sizeVal)) [[unlikely]] {
-				throw std::out_of_range("Substring position is out of range.");
+				throw std::out_of_range{ "Substring position is out of range." };
 			}
 
 			count = internal::min(count, sizeVal - position);
@@ -266,8 +266,8 @@ namespace jsonifier {
 			}
 		}
 
-		template<typename value_type_newer> JSONIFIER_INLINE explicit operator std::basic_string<value_type_newer>() const {
-			std::basic_string<value_type_newer> returnValue{};
+		template<internal::string_types value_type_newer> JSONIFIER_INLINE explicit operator value_type_newer() const {
+			value_type_newer returnValue{};
 			if (sizeVal > 0) [[likely]] {
 				returnValue.resize(sizeVal);
 				jsonifierMemcpy(returnValue.data(), data(), returnValue.size());
@@ -744,7 +744,7 @@ namespace jsonifier {
 
 		JSONIFIER_INLINE constexpr string_base substr(size_type position, size_type count = std::numeric_limits<size_type>::max()) const {
 			if (static_cast<int64_t>(position) >= static_cast<int64_t>(sizeVal)) [[unlikely]] {
-				throw std::out_of_range("Substring position is out of range.");
+				throw std::out_of_range{ "Substring position is out of range." };
 			}
 
 			count = internal::min(count, sizeVal - position);
@@ -780,8 +780,8 @@ namespace jsonifier {
 			return newLhs;
 		}
 
-		template<typename value_type_newer> JSONIFIER_INLINE explicit constexpr operator std::basic_string<value_type_newer>() const {
-			std::basic_string<value_type_newer> returnValue{};
+		template<internal::string_types value_type_newer> JSONIFIER_INLINE explicit constexpr operator value_type_newer() const {
+			value_type_newer returnValue{};
 			if (sizeVal > 0) [[likely]] {
 				returnValue.resize(sizeVal);
 				jsonifierMemcpy(returnValue.data(), data(), returnValue.size());

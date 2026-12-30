@@ -97,8 +97,7 @@ namespace jsonifier::internal {
 				low	 = val_loader<uint32_t>::impl(keyData);
 				high = val_loader<uint32_t>::impl(keyData + keyLength - 4);
 			} else if (keyLength > 0) {
-				low = keyData[0] | (static_cast<uint64_t>(keyData[keyLength >> 1]) << 8) |
-					(static_cast<uint64_t>(keyData[keyLength - 1]) << 16);
+				low = keyData[0] | (static_cast<uint64_t>(keyData[keyLength >> 1]) << 8) | (static_cast<uint64_t>(keyData[keyLength - 1]) << 16);
 			}
 			const uint64_t lengthAndObject{ (static_cast<uint64_t>(objectIndex) << 32) | keyLength };
 			return mix64(low ^ hashSeed ^ lengthAndObject, mixMultiplier) ^ mix64(high + mixMultiplier, hashSeed ^ lengthAndObject);
@@ -261,9 +260,9 @@ namespace jsonifier::internal {
 			return value;
 		}
 
+		field_trail trails[trailSlots]{};
 		alloc_buffer<int8_t> controls{};
 		alloc_buffer<entry> entries{};
-		field_trail trails[trailSlots]{};
 		uint64_t groupMask{};
 		uint64_t count{};
 		uint32_t slotCount{};

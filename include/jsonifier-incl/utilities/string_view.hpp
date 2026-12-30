@@ -69,8 +69,8 @@ namespace jsonifier {
 			return *this;
 		}
 
-		template<typename value_type_newer = value_type> JSONIFIER_INLINE constexpr explicit operator std::basic_string<value_type_newer>() const {
-			std::basic_string<value_type_newer> returnValue{};
+		template<internal::string_types value_type_newer> JSONIFIER_INLINE constexpr explicit operator value_type_newer() const {
+			value_type_newer returnValue{};
 			returnValue.resize(sizeVal);
 			if (sizeVal > 0 && dataVal) [[likely]] {
 				internal::jsonifierMemcpy(returnValue.data(), data(), returnValue.size());
@@ -111,7 +111,7 @@ namespace jsonifier {
 
 		JSONIFIER_INLINE constexpr string_view substr(const size_type offsetNew = 0, size_type countNew = npos) const {
 			if (offsetNew > sizeVal) [[unlikely]] {
-				throw std::out_of_range("Substring position is out of range.");
+				throw std::out_of_range{ "Substring position is out of range." };
 			}
 
 			countNew = internal::min(countNew, sizeVal - offsetNew);
