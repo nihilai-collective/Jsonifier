@@ -22,11 +22,11 @@
 ##### *Often more than slightly.
 
 ----
-Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to read and write JSON **1.7x to 2.0x faster than Glaze** and **1.4x to 2.3x faster than simdjson**, across every major compiler and both x86-64 and ARM64. ([Dec 27, 2026 to Dec 30, 2026 results](https://github.com/nihilai-collective/Json-Performance))
+Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to read and write JSON **1.7x to 2.0x faster than Glaze** and **1.4x to 2.2x faster than simdjson**, across every major compiler and both x86-64 and ARM64. ([Dec 30, 2026 results](https://github.com/nihilai-collective/Json-Performance))
 
-* **Schema-aware (reflected structs):** 3268 wins, 62 ties, and 69 losses in 3399 head-to-head tests against Glaze and simdjson on Linux, macOS, and Windows.
-* **Faster reads:** geometric-mean parse throughput is 1.47x to 1.70x that of Glaze, 1.36x to 1.78x that of simdjson On Demand, and 1.31x to 1.58x that of simdjson's C++26 reflection reader on every GCC build.
-* **Faster writes:** geometric-mean serialization throughput is 2.32x to 3.22x that of Glaze and 4.30x to 5.08x that of simdjson's C++26 reflection writer.
+* **Schema-aware (reflected structs):** 3265 wins, 73 ties, and 61 losses in 3399 head-to-head tests against Glaze and simdjson on Linux, macOS, and Windows.
+* **Faster reads:** geometric-mean parse throughput is 1.44x to 1.70x that of Glaze, 1.36x to 1.74x that of simdjson On Demand, and 1.31x to 1.53x that of simdjson's C++26 reflection reader on every GCC build.
+* **Faster writes:** geometric-mean serialization throughput is 2.27x to 3.39x that of Glaze and 4.30x to 4.86x that of simdjson's C++26 reflection writer.
 * **Generic (schemaless) parsing:** 4539 wins, 47 ties, and 78 losses in 4664 head-to-head tests against simdjson On Demand, running 1.27x to 1.54x faster across all 11 builds.
 * **Portable:** CI-verified on GCC, Clang, and MSVC, on both the detected SIMD backend (whatever the runner's CPU supports, such as AVX-512 on x86-64 or NEON on arm64 macOS) and the pure-scalar fallback.
 * **Strict:** fully [RFC8259](https://datatracker.ietf.org/doc/html/rfc8259) compliant.
@@ -36,7 +36,7 @@ Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to re
 
 | Suite | ISA | Builds | Wins | Ties | Losses | Win rate | Geomean vs fastest rival |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Schema-aware | AVX2 / NEON | 5 | **1476** | 37 | 32 | **95.5%** | **1.61x** |
+| Schema-aware | AVX2 / NEON | 5 | **1473** | 48 | 24 | **95.3%** | **1.60x** |
 | Schema-aware | AVX-512 (AMD) | 3 | **905** | 5 | 17 | **97.6%** | **1.63x** |
 | Schema-aware | AVX-512 (Intel) | 3 | **887** | 20 | 20 | **95.7%** | **1.54x** |
 | Generic (schemaless) | AVX2 / NEON | 5 | **2069** | 22 | 29 | **97.6%** | **1.35x** |
@@ -45,17 +45,17 @@ Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to re
 | Stage-1 (structural indexing) | AVX2 / NEON | 5 | **135** | 3 | 7 | **93.1%** | **1.21x** |
 | Stage-1 (structural indexing) | AVX-512 (AMD) | 3 | **87** | 0 | 0 | **100.0%** | **1.37x** |
 | Stage-1 (structural indexing) | AVX-512 (Intel) | 3 | **86** | 0 | 1 | **98.9%** | **1.29x** |
-| **Total** | | | **8115** | **112** | **155** | **96.8%** | |
+| **Total** | | | **8112** | **123** | **147** | **96.8%** | |
 
 ### Schema-aware
 
 | Build | vs Glaze | vs simdjson | W-T-L | Win rate |
 | :--- | :---: | :---: | :---: | :---: |
-| Linux GCC 16.2.1 | 1.84x | 2.27x | 309-0-0 | 100.0% |
-| Linux Clang 24.0.0 | 1.89x | 1.52x | 309-0-0 | 100.0% |
-| macOS GCC 16.2.0 | 1.97x | 2.23x | 261-30-18 | 84.5% |
-| macOS Clang 23.1.8 | 1.83x | 1.53x | 290-7-12 | 93.9% |
-| Windows MSVC 19.52.37032.0 | 1.80x | 1.77x | 307-0-2 | 99.4% |
+| Linux GCC 16.2.1 | 1.82x | 2.21x | 309-0-0 | 100.0% |
+| Linux Clang 24.0.0 | 1.89x | 1.50x | 309-0-0 | 100.0% |
+| macOS GCC 16.2.0 | 1.96x | 2.18x | 261-32-16 | 84.5% |
+| macOS Clang 23.1.8 | 1.86x | 1.52x | 288-15-6 | 93.2% |
+| Windows MSVC 19.52.37032.0 | 1.77x | 1.74x | 306-1-2 | 99.0% |
 | Linux GCC 16.2.0 (AMD AVX-512) | 2.01x | 2.14x | 301-0-8 | 97.4% |
 | Linux Clang 24.0.0 (AMD AVX-512) | 2.04x | 1.48x | 307-2-0 | 99.4% |
 | Windows MSVC 19.52.37032.0 (AMD AVX-512) | 1.82x | 1.61x | 297-3-9 | 96.1% |
