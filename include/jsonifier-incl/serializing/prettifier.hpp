@@ -114,7 +114,7 @@ namespace jsonifier::internal {
 		template<bool minified> JSONIFIER_INLINE static uint64_t valueLength(read_buffer_ptr valueStart, read_buffer_ptr nextStructural) noexcept {
 			uint64_t length{ static_cast<uint64_t>(nextStructural - valueStart) };
 			if constexpr (!minified) {
-				while (length > 0 && whitespaceTable[static_cast<uint64_t>(valueStart[length - 1])]) {
+				while (length > 0 && whitespaceTable[valueStart[length - 1]]) {
 					--length;
 				}
 			}
@@ -130,7 +130,7 @@ namespace jsonifier::internal {
 			read_buffer_ptr newPtr{};
 			prettify_status status{};
 			while (iter < endStructural) {
-				switch (static_cast<uint64_t>(jsonTypes[static_cast<uint64_t>(stringRootIter[*iter])])) {
+				switch (static_cast<uint64_t>(jsonTypes[stringRootIter[*iter]])) {
 					case static_cast<uint64_t>(string): {
 						newPtr = stringRootIter + *iter;
 						++iter;
@@ -150,7 +150,7 @@ namespace jsonifier::internal {
 						newPtr = stringRootIter + *iter;
 						++iter;
 						if constexpr (!options.minified) {
-							if (iter < endStructural && jsonTypes[static_cast<uint64_t>(stringRootIter[*iter])] == number) [[unlikely]] {
+							if (iter < endStructural && jsonTypes[stringRootIter[*iter]] == number) [[unlikely]] {
 								derivedRef.lastError = internal::error::constructError<status_classes::prettifying, prettify_statuses::incorrect_structural_index>(rootIter,
 									&rootIter[*iter], endIter);
 								return std::numeric_limits<uint64_t>::max();

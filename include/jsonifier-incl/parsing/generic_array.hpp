@@ -48,7 +48,7 @@ namespace jsonifier::internal {
 					return generic::parse_statuses::incorrect_type;
 				}
 				read_buffer_ptr parsedEnd{ parseNumber(scratch.emplace_back(), valueStart, valueEnd, docEnd) };
-				if (!parsedEnd || (parsedEnd != valueEnd && !validPostPrimitiveTable[static_cast<uint64_t>(*parsedEnd)])) [[unlikely]] {
+				if (!parsedEnd || (parsedEnd != valueEnd && !validPostPrimitiveTable[*parsedEnd])) [[unlikely]] {
 					doc->cursor = position;
 					return generic::parse_statuses::invalid_number_value;
 				}
@@ -195,7 +195,7 @@ namespace jsonifier::generic {
 				return parse_statuses::success;
 			}
 			static constexpr uint64_t shortFractionSliceLimit{ 10 };
-			const uint64_t firstSliceLength{ position + 1 < state->tapeEnd ? static_cast<uint64_t>(*(position + 1) - *position) : shortFractionSliceLimit + 1 };
+			const uint64_t firstSliceLength{ position + 1 < state->tapeEnd ? *(position + 1) - *position : shortFractionSliceLimit + 1 };
 			if (firstSliceLength <= shortFractionSliceLimit) {
 				return internal::profiled_array_reader<internal::number_shapes::short_fraction, float_type>::impl(state, position, depth, out);
 			}

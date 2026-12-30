@@ -246,7 +246,7 @@ namespace jsonifier::generic {
 			internal::read_buffer_ptr const separator{ state->root + *candidate };
 			if constexpr (minified && std::endian::native == std::endian::little) {
 				if (internal::val_loader<uint16_t>::impl(separator) == commaQuote) [[likely]] {
-					if (static_cast<uint64_t>(candidate[2] - *candidate) == key.size() + 3 && separator[key.size() + 3] == internal::uint_c_v<':'> &&
+					if (candidate[2] - *candidate == key.size() + 3 && separator[key.size() + 3] == internal::uint_c_v<':'> &&
 						document_state::sameKeyBytes(separator + 2, key.data(), key.size())) [[likely]] {
 						state->cursor = candidate + 3;
 						return candidate + 3;
@@ -353,7 +353,7 @@ namespace jsonifier::generic {
 				}
 				bool matched{};
 				if constexpr (escapeAware) {
-					matched = static_cast<uint64_t>(*(cursor + 1) - *cursor) > key.size() + 2 && state->keyHasEscape(cursor) && state->unescapedKeyMatches(cursor, key);
+					matched = *(cursor + 1) - *cursor > key.size() + 2 && state->keyHasEscape(cursor) && state->unescapedKeyMatches(cursor, key);
 				} else {
 					matched = state->template keyMatches<minified>(cursor, key);
 				}

@@ -150,7 +150,7 @@ namespace jsonifier::internal {
 				scannedBytes = simdBytesPerBlock;
 				return rawQuotes;
 			}
-			scannedBytes = static_cast<uint64_t>(simd::countrZeroUnsafe(backslashes));
+			scannedBytes = simd::countrZeroUnsafe(backslashes);
 			return rawQuotes & ((1ull << scannedBytes) - 1);
 		}
 	};
@@ -2087,7 +2087,7 @@ namespace jsonifier::internal {
 			if (!cursor::hasMoreInput(iter, context)) [[unlikely]] {
 				return nullptr;
 			}
-			switch (static_cast<uint8_t>(*cursor::valuePtr(iter, context))) {
+			switch (*cursor::valuePtr(iter, context)) {
 				case uint_c_v<'{'>: {
 					return iterateVariantTypesOutline<json_types::object>(value, iter, depth, context);
 				}
@@ -2141,7 +2141,7 @@ namespace jsonifier::internal {
 			if (!cursor::hasMoreInput(iter, context)) [[unlikely]] {
 				return nullptr;
 			}
-			switch (static_cast<uint8_t>(*cursor::valuePtr(iter, context))) {
+			switch (*cursor::valuePtr(iter, context)) {
 				case uint_c_v<'{'>: {
 					return iterateVariantTypes<json_types::object>(value, iter, depth, context);
 				}
@@ -2340,7 +2340,7 @@ namespace jsonifier::internal {
 			read_buffer_ptr endPtr{ cursor::notAtEnd(iter, context) ? cursor::valuePtr(iter, context) : cursor::stringEnd(context) };
 			uint64_t newSize{ static_cast<uint64_t>(endPtr - newPtr) };
 			if constexpr (!options.minified) {
-				while (newSize > 0 && whitespaceTable[static_cast<uint64_t>(newPtr[newSize - 1])]) {
+				while (newSize > 0 && whitespaceTable[newPtr[newSize - 1]]) {
 					--newSize;
 				}
 			}

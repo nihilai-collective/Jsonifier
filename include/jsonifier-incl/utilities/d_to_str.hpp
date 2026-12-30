@@ -212,7 +212,7 @@ namespace jsonifier::internal {
 				if (hasLastDigit) {
 					out[length++] = leadingDigitPos;
 					out[length++] = pointPos;
-					for (int32_t i{ static_cast<int32_t>(leadingDigitPos) - 1 }; i >= 0; --i) {
+					for (int32_t i{ leadingDigitPos - 1 }; i >= 0; --i) {
 						out[length++] = static_cast<uint8_t>(i);
 					}
 					out[length++] = lastDigitPos;
@@ -223,12 +223,12 @@ namespace jsonifier::internal {
 					}
 					out[0] = leadingDigitPos;
 					out[1] = pointPos;
-					for (int32_t i{ 2 }; i < static_cast<int32_t>(length); ++i) {
-						out[i] = static_cast<uint8_t>(static_cast<int32_t>(leadingDigitPos) + 1 - i);
+					for (int32_t i{ 2 }; i < length; ++i) {
+						out[i] = static_cast<uint8_t>(leadingDigitPos + 1 - i);
 					}
 				}
 				for (uint8_t i{ 0 }; i < 4U; ++i) {
-					out[length++] = static_cast<uint8_t>(static_cast<int32_t>(expPos) + static_cast<int32_t>(i));
+					out[length++] = static_cast<uint8_t>(expPos + i);
 				}
 				out[15] = length;
 			}
@@ -271,7 +271,7 @@ namespace jsonifier::internal {
 
 				e.startPos = decExp < 0 ? static_cast<uint8_t>(1 - decExp) : static_cast<uint8_t>(0);
 				e.pointPos = decExp >= 0 ? static_cast<uint8_t>(1 + decExp) : static_cast<uint8_t>(1);
-				e.shiftPos = static_cast<uint8_t>(static_cast<int32_t>(e.pointPos) + (decExp >= 0 ? 1 : 0));
+				e.shiftPos = static_cast<uint8_t>(e.pointPos + (decExp >= 0 ? 1 : 0));
 
 #if JSONIFIER_ANY_AVX || ((JSONIFIER_NEON || JSONIFIER_SVE2) && !JSONIFIER_COMPILER_GCC)
 				constexpr int32_t bcdSize{ 16 };
@@ -443,7 +443,7 @@ namespace jsonifier::internal {
 		jsonifier_simd_int_128 src{ vreinterpretq_u8_u64(vsetq_lane_u64(tail, vreinterpretq_u64_u8(ascii), 1)) };
 		jsonifier_simd_int_128 shuffle{ vld1q_u8(entry.shuffle) };
 		jsonifier_simd_int_128 out{ vqtbl1q_u8(src, shuffle) };
-		vst1q_u8(std::bit_cast<write_buffer_ptr>(buffer), out);
+		vst1q_u8(buffer, out);
 #endif
 		return buffer + entry.length;
 	}
@@ -461,7 +461,7 @@ namespace jsonifier::internal {
 #if JSONIFIER_NEON || JSONIFIER_SVE2
 		jsonifier_simd_int_128 shuffle{ vld1q_u8(staticData.shiftShuffle + (dropLeadingZero ? 1 : 0)) };
 		jsonifier_simd_int_128 shifted{ vqtbl1q_u8(digits, shuffle) };
-		vst1q_u8(std::bit_cast<write_buffer_ptr>(buffer), shifted);
+		vst1q_u8(buffer, shifted);
 #elif JSONIFIER_ANY_AVX
 		jsonifier_simd_int_128 shuffle{ simd::gatherValuesU<jsonifier_simd_int_128>(staticData.shiftShuffle + (dropLeadingZero ? 1 : 0)) };
 		simd::storeU(simd::opShuffle(digits, shuffle), buffer);
@@ -490,7 +490,7 @@ namespace jsonifier::internal {
 		int64_t integral{ static_cast<int64_t>(p.hi >> extraShift) };
 		uint64_t fractional{ (p.hi << (64 - extraShift)) | (p.lo >> extraShift) };
 
-		uint64_t halfUlp{ pow10.hi >> (extraShift + 1 - static_cast<int32_t>(shift)) };
+		uint64_t halfUlp{ pow10.hi >> (extraShift + 1 - shift) };
 		bool roundUp{ halfUlp > ~uint64_t(0ULL) - fractional };
 		bool roundDown{ (halfUlp >> 1) > fractional };
 		integral += (roundUp ? 1LL : 0LL);
@@ -520,18 +520,18 @@ namespace jsonifier::internal {
 		JSONIFIER_ASM(("" : "+r"(decExp)));
 		uint8_t shift{ (JSONIFIER_ARCH_ARM64 && JSONIFIER_COMPILER_GCC) ? static_cast<uint8_t>(computeExpShift(static_cast<int32_t>(binExp), decExp + 1) + extraShift)
 																		: staticData.expShifts.data[static_cast<uint64_t>(binExp + float_traits<double>::expOffset)] };
-		uint64_t even{ 1ULL - static_cast<uint64_t>(binSig & 1U) };
+		uint64_t even{ 1ULL - (binSig & 1U) };
 
 		if constexpr (numBits == 32) {
 			static constexpr int32_t extraShift32{ 34 };
-			shift = static_cast<uint8_t>(static_cast<int32_t>(shift) + (extraShift32 - exp_shift_table::extraShift));
+			shift = static_cast<uint8_t>(shift + (extraShift32 - exp_shift_table::extraShift));
 			uint64_t pow10Hi{ staticData.pow10Significands[-decExp - 1].hi };
 			uint64_t p{ umul128Hi64(pow10Hi + 1ULL, static_cast<uint64_t>(binSig) << shift) };
 
 			int64_t integral{ static_cast<int64_t>(p >> extraShift32) };
 			uint64_t fractional{ p & ((1ULL << extraShift32) - 1ULL) };
 
-			uint64_t halfUlp{ (pow10Hi >> (65 - static_cast<int32_t>(shift))) + even };
+			uint64_t halfUlp{ (pow10Hi >> (65 - shift)) + even };
 			bool roundUp{ ((fractional + halfUlp) >> extraShift32) != 0ULL };
 			bool roundDown{ halfUlp > fractional };
 			integral += (roundUp ? 1LL : 0LL);
@@ -548,7 +548,7 @@ namespace jsonifier::internal {
 			int64_t integral{ static_cast<int64_t>(p.hi >> extraShift) };
 			uint64_t fractional{ (p.hi << (64 - extraShift)) | (p.lo >> extraShift) };
 
-			uint64_t halfUlp{ (pow10.hi >> (extraShift + 1 - static_cast<int32_t>(shift))) + even };
+			uint64_t halfUlp{ (pow10.hi >> (extraShift + 1 - shift)) + even };
 			bool roundUp{ fractional + halfUlp < fractional };
 			bool roundDown{ halfUlp > fractional };
 			integral += (roundUp ? 1LL : 0LL);
@@ -712,7 +712,7 @@ namespace jsonifier::internal {
 					buffer[bcdSize] = static_cast<uint8_t>(_mm_extract_epi8(dig.digits, 15));
 	#else
 					const jsonifier_simd_int_128 digitBytes{ dig.digits };
-					vst1q_u8(std::bit_cast<write_buffer_ptr>(buffer), vqtbl1q_u8(digitBytes, vld1q_u8(layout.shuffle[extraIndex])));
+					vst1q_u8(buffer, vqtbl1q_u8(digitBytes, vld1q_u8(layout.shuffle[extraIndex])));
 					buffer[bcdSize] = vgetq_lane_u8(digitBytes, 15);
 	#endif
 					start[layout.pointPos]					= '.';
@@ -724,11 +724,11 @@ namespace jsonifier::internal {
 					const uint8_t skip{ static_cast<uint8_t>(hasExtraDigit ? 0 : 1) };
 					const uint8x16x2_t table{ { dig.digits, vdupq_n_u8(lastDigitChar) } };
 					const jsonifier_simd_int_128 iota{ vld1q_u8(d->shiftShuffle) };
-					vst1q_u8(std::bit_cast<write_buffer_ptr>(buffer), vqtbl2q_u8(table, vaddq_u8(iota, vdupq_n_u8(skip))));
+					vst1q_u8(buffer, vqtbl2q_u8(table, vaddq_u8(iota, vdupq_n_u8(skip))));
 					buffer[bcdSize - skip] = lastDigitChar;
 					const uint32_t pointPos{ layout.pointPos };
 					if (decExp >= 0) {
-						vst1q_u8(std::bit_cast<write_buffer_ptr>(start + pointPos + 1), vqtbl2q_u8(table, vaddq_u8(iota, vdupq_n_u8(static_cast<uint8_t>(skip + pointPos)))));
+						vst1q_u8(start + pointPos + 1, vqtbl2q_u8(table, vaddq_u8(iota, vdupq_n_u8(static_cast<uint8_t>(skip + pointPos)))));
 					}
 					start[pointPos] = '.';
 					return buffer + layout.endPos[static_cast<uint64_t>(numDigits + (hasExtraDigit ? 1 : 0) - 1)];

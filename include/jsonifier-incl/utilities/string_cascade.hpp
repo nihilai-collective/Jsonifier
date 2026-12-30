@@ -57,9 +57,9 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE static uint64_t bits(const simd_type values) noexcept {
 			if constexpr (width == 64) {
-				return static_cast<uint64_t>(simd::opBitMask(values));
+				return simd::opBitMask(values);
 			} else {
-				return static_cast<uint64_t>(static_cast<uint32_t>(simd::opBitMask(values)));
+				return static_cast<uint32_t>(simd::opBitMask(values));
 			}
 		}
 

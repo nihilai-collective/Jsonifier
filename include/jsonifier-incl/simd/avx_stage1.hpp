@@ -228,7 +228,7 @@ namespace jsonifier::internal::simd {
 		using simd_array_type = pod_simd_array_t<registerCount, registerBytes>;
 
 		JSONIFIER_INLINE static uint64_t impl(const simd_array_type lhs, const simd_array_type rhs) noexcept {
-			uint64_t result{ static_cast<uint64_t>(opCmpEq(lhs.template get<0>(), rhs.template get<0>())) };
+			uint64_t result{ opCmpEq(lhs.template get<0>(), rhs.template get<0>()) };
 			if constexpr (registerCount > 1) {
 				result |= static_cast<uint64_t>(opCmpEq(lhs.template get<1>(), rhs.template get<1>())) << (registerBytes * 1);
 				if constexpr (registerCount > 2) {
@@ -240,7 +240,7 @@ namespace jsonifier::internal::simd {
 		}
 
 		JSONIFIER_INLINE static uint64_t impl(const simd_array_type lhs, const simd_type rhsBroadcast) noexcept {
-			uint64_t result{ static_cast<uint64_t>(opCmpEq(lhs.template get<0>(), rhsBroadcast)) };
+			uint64_t result{ opCmpEq(lhs.template get<0>(), rhsBroadcast) };
 			if constexpr (registerCount > 1) {
 				result |= static_cast<uint64_t>(opCmpEq(lhs.template get<1>(), rhsBroadcast)) << (registerBytes * 1);
 				if constexpr (registerCount > 2) {
@@ -311,7 +311,7 @@ namespace jsonifier::internal::simd {
 		}
 
 		JSONIFIER_INLINE static uint64_t correctedPopcount(const uint64_t bits) noexcept {
-			return static_cast<uint64_t>(popcount(bits));
+			return popcount(bits);
 		}
 
 		JSONIFIER_INLINE static uint64_t advance(const uint64_t bits) noexcept {

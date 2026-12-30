@@ -184,7 +184,7 @@ template<vector_types value_type, serialize_options options> struct get_size_imp
 				requiredSize = 2 + newSize;
 				auto iter{ getBeginIterVec(value) };
 				for (uint64_t index{}; index != newSize; ++index) {
-					requiredSize += get_size<options>::impl(iter[static_cast<uint64_t>(index)], indent);
+					requiredSize += get_size<options>::impl(iter[index], indent);
 				}
 				return requiredSize;
 			}
@@ -199,7 +199,7 @@ template<vector_types value_type, serialize_options options> struct get_size_imp
 				} else {
 					auto iter{ getBeginIterVec(value) };
 					for (uint64_t index{}; index != newSize; ++index) {
-						requiredSize += get_size<options>::impl(iter[static_cast<uint64_t>(index)], indent);
+						requiredSize += get_size<options>::impl(iter[index], indent);
 					}
 				}
 
@@ -233,7 +233,7 @@ template<raw_array_types value_type, serialize_options options> struct get_size_
 			} else {
 				auto iter{ getBeginIterVec(value) };
 				for (uint64_t index{}; index != newSize; ++index) {
-					requiredSize += get_size<options>::impl(iter[static_cast<uint64_t>(index)], indent);
+					requiredSize += get_size<options>::impl(iter[index], indent);
 				}
 			}
 			if constexpr (options.prettify) {
@@ -264,7 +264,7 @@ template<raw_array_types value_type, serialize_options options> struct get_size_
 			} else {
 				auto iter{ +value };
 				for (uint64_t index{}; index != newSize; ++index) {
-					requiredSize += get_size<options>::impl(iter[static_cast<uint64_t>(index)], indent);
+					requiredSize += get_size<options>::impl(iter[index], indent);
 				}
 			}
 			if constexpr (options.prettify) {
@@ -1142,9 +1142,9 @@ template<char_types value_type, serialize_options options> struct serialize_impl
 				bufferPtr[1] = static_cast<uint8_t>(0x80 | (codePoint & 0x3F));
 				bufferPtr += 2;
 			} else if ((codePoint >= 0xD800 && codePoint <= 0xDFFF) || codePoint > 0x10FFFF) {
-				bufferPtr[0] = static_cast<uint8_t>(0xEF);
-				bufferPtr[1] = static_cast<uint8_t>(0xBF);
-				bufferPtr[2] = static_cast<uint8_t>(0xBD);
+				bufferPtr[0] = 0xEF;
+				bufferPtr[1] = 0xBF;
+				bufferPtr[2] = 0xBD;
 				bufferPtr += 3;
 			} else if (codePoint < 0x10000) {
 				bufferPtr[0] = static_cast<uint8_t>(0xE0 | (codePoint >> 12));

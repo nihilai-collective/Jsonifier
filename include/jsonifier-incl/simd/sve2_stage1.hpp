@@ -43,7 +43,7 @@ namespace jsonifier::internal::simd {
 
 		JSONIFIER_INLINE static uint64_t impl(const uint64_t bitmask, const ones_type allOnes) noexcept {
 			const poly128_t result{ vmull_p64(static_cast<poly64_t>(bitmask), vget_lane_p64(vreinterpret_p64_u64(allOnes), 0)) };
-			return static_cast<uint64_t>(vgetq_lane_u64(vreinterpretq_u64_p128(result), 0));
+			return vgetq_lane_u64(vreinterpretq_u64_p128(result), 0);
 		}
 	};
 
@@ -204,7 +204,7 @@ namespace jsonifier::internal::simd {
 		}
 
 		JSONIFIER_INLINE static uint64_t correctedPopcount(const uint64_t bits) noexcept {
-			return static_cast<uint64_t>(popcount(bits));
+			return popcount(bits);
 		}
 
 		JSONIFIER_INLINE static uint64_t advance(const uint64_t bits) noexcept {

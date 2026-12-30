@@ -126,7 +126,7 @@ namespace jsonifier::internal {
 			} else {
 				parse_context<parseOpts, unrestrict_t<read_buffer_ptr>, remove_reference_t<decltype(derivedRef.stringBuffer)>> context{ &derivedRef.stringBuffer,
 					&derivedRef.lastError, rootIter, endIter };
-				return runParse<parseOpts>(object, static_cast<read_buffer_ptr>(rootIter), context);
+				return runParse<parseOpts>(object, rootIter, context);
 			}
 		}
 
@@ -141,7 +141,7 @@ namespace jsonifier::internal {
 			}
 			auto* close = endIter - 1;
 			if constexpr (!options.minified) {
-				while (close > rootIter && whitespaceTable[static_cast<uint64_t>(*close)]) {
+				while (close > rootIter && whitespaceTable[*close]) {
 					--close;
 				}
 			}
@@ -220,7 +220,7 @@ namespace jsonifier::internal {
 				if (*scan == uint_c_v<'"'>) {
 					return reportError<parse_statuses::unfinished_input>(beginIter, scan, endIter);
 				}
-				if (static_cast<uint8_t>(*scan) < 0x20u) {
+				if (*scan < 0x20u) {
 					return reportError<parse_statuses::invalid_string_characters>(beginIter, scan, endIter);
 				}
 				if (*scan == uint_c_v<'\\'>) {
@@ -246,11 +246,11 @@ namespace jsonifier::internal {
 
 		template<parse_options options> JSONIFIER_INLINE static auto* skipLeadingWhitespace(auto* rootIter, const auto* endIter) noexcept {
 			if constexpr (!options.minified && options.nullTerminated) {
-				while (whitespaceTable[static_cast<uint64_t>(*rootIter)]) {
+				while (whitespaceTable[*rootIter]) {
 					++rootIter;
 				}
 			} else if constexpr (!options.minified) {
-				while (rootIter < endIter && whitespaceTable[static_cast<uint64_t>(*rootIter)]) {
+				while (rootIter < endIter && whitespaceTable[*rootIter]) {
 					++rootIter;
 				}
 			}

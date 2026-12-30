@@ -161,7 +161,7 @@ namespace jsonifier::internal::simd {
 	[[maybe_unused]] JSONIFIER_INLINE simd_int_t01 opAlignR(const simd_int_t01 value, const simd_int_t02 other) noexcept {
 		simd_int_t01 result;
 		{
-			static constexpr int64_t src{ static_cast<int64_t>(0) + static_cast<int64_t>(alignment) };
+			static constexpr int64_t src{ 0 + alignment };
 			if constexpr (src >= 0 && src < static_cast<int64_t>(simd_int_t01::eightPer)) {
 				result.values.xUint8[0] = other.values.xUint8[static_cast<uint64_t>(src)];
 			} else if constexpr (src >= static_cast<int64_t>(simd_int_t01::eightPer) && src < static_cast<int64_t>(simd_int_t01::eightPer) * 2) {
@@ -171,7 +171,7 @@ namespace jsonifier::internal::simd {
 			}
 		}
 		{
-			static constexpr int64_t src{ static_cast<int64_t>(1) + static_cast<int64_t>(alignment) };
+			static constexpr int64_t src{ 1 + alignment };
 			if constexpr (src >= 0 && src < static_cast<int64_t>(simd_int_t01::eightPer)) {
 				result.values.xUint8[1] = other.values.xUint8[static_cast<uint64_t>(src)];
 			} else if constexpr (src >= static_cast<int64_t>(simd_int_t01::eightPer) && src < static_cast<int64_t>(simd_int_t01::eightPer) * 2) {
@@ -181,7 +181,7 @@ namespace jsonifier::internal::simd {
 			}
 		}
 		{
-			static constexpr int64_t src{ static_cast<int64_t>(2) + static_cast<int64_t>(alignment) };
+			static constexpr int64_t src{ 2 + alignment };
 			if constexpr (src >= 0 && src < static_cast<int64_t>(simd_int_t01::eightPer)) {
 				result.values.xUint8[2] = other.values.xUint8[static_cast<uint64_t>(src)];
 			} else if constexpr (src >= static_cast<int64_t>(simd_int_t01::eightPer) && src < static_cast<int64_t>(simd_int_t01::eightPer) * 2) {
@@ -191,7 +191,7 @@ namespace jsonifier::internal::simd {
 			}
 		}
 		{
-			static constexpr int64_t src{ static_cast<int64_t>(3) + static_cast<int64_t>(alignment) };
+			static constexpr int64_t src{ 3 + alignment };
 			if constexpr (src >= 0 && src < static_cast<int64_t>(simd_int_t01::eightPer)) {
 				result.values.xUint8[3] = other.values.xUint8[static_cast<uint64_t>(src)];
 			} else if constexpr (src >= static_cast<int64_t>(simd_int_t01::eightPer) && src < static_cast<int64_t>(simd_int_t01::eightPer) * 2) {
@@ -201,7 +201,7 @@ namespace jsonifier::internal::simd {
 			}
 		}
 		{
-			static constexpr int64_t src{ static_cast<int64_t>(4) + static_cast<int64_t>(alignment) };
+			static constexpr int64_t src{ 4 + alignment };
 			if constexpr (src >= 0 && src < static_cast<int64_t>(simd_int_t01::eightPer)) {
 				result.values.xUint8[4] = other.values.xUint8[static_cast<uint64_t>(src)];
 			} else if constexpr (src >= static_cast<int64_t>(simd_int_t01::eightPer) && src < static_cast<int64_t>(simd_int_t01::eightPer) * 2) {
@@ -211,7 +211,7 @@ namespace jsonifier::internal::simd {
 			}
 		}
 		{
-			static constexpr int64_t src{ static_cast<int64_t>(5) + static_cast<int64_t>(alignment) };
+			static constexpr int64_t src{ 5 + alignment };
 			if constexpr (src >= 0 && src < static_cast<int64_t>(simd_int_t01::eightPer)) {
 				result.values.xUint8[5] = other.values.xUint8[static_cast<uint64_t>(src)];
 			} else if constexpr (src >= static_cast<int64_t>(simd_int_t01::eightPer) && src < static_cast<int64_t>(simd_int_t01::eightPer) * 2) {
@@ -221,7 +221,7 @@ namespace jsonifier::internal::simd {
 			}
 		}
 		{
-			static constexpr int64_t src{ static_cast<int64_t>(6) + static_cast<int64_t>(alignment) };
+			static constexpr int64_t src{ 6 + alignment };
 			if constexpr (src >= 0 && src < static_cast<int64_t>(simd_int_t01::eightPer)) {
 				result.values.xUint8[6] = other.values.xUint8[static_cast<uint64_t>(src)];
 			} else if constexpr (src >= static_cast<int64_t>(simd_int_t01::eightPer) && src < static_cast<int64_t>(simd_int_t01::eightPer) * 2) {
@@ -231,7 +231,7 @@ namespace jsonifier::internal::simd {
 			}
 		}
 		{
-			static constexpr int64_t src{ static_cast<int64_t>(7) + static_cast<int64_t>(alignment) };
+			static constexpr int64_t src{ 7 + alignment };
 			if constexpr (src >= 0 && src < static_cast<int64_t>(simd_int_t01::eightPer)) {
 				result.values.xUint8[7] = other.values.xUint8[static_cast<uint64_t>(src)];
 			} else if constexpr (src >= static_cast<int64_t>(simd_int_t01::eightPer) && src < static_cast<int64_t>(simd_int_t01::eightPer) * 2) {
@@ -241,7 +241,7 @@ namespace jsonifier::internal::simd {
 			}
 		}
 		{
-			static constexpr int64_t src{ static_cast<int64_t>(8) + static_cast<int64_t>(alignment) };
+			static constexpr int64_t src{ 8 + alignment };
 			if constexpr (src >= 0 && src < static_cast<int64_t>(simd_int_t01::eightPer)) {
 				result.values.xUint8[8] = other.values.xUint8[static_cast<uint64_t>(src)];
 			} else if constexpr (src >= static_cast<int64_t>(simd_int_t01::eightPer) && src < static_cast<int64_t>(simd_int_t01::eightPer) * 2) {
@@ -251,7 +251,7 @@ namespace jsonifier::internal::simd {
 			}
 		}
 		{
-			static constexpr int64_t src{ static_cast<int64_t>(9) + static_cast<int64_t>(alignment) };
+			static constexpr int64_t src{ 9 + alignment };
 			if constexpr (src >= 0 && src < static_cast<int64_t>(simd_int_t01::eightPer)) {
 				result.values.xUint8[9] = other.values.xUint8[static_cast<uint64_t>(src)];
 			} else if constexpr (src >= static_cast<int64_t>(simd_int_t01::eightPer) && src < static_cast<int64_t>(simd_int_t01::eightPer) * 2) {
@@ -261,7 +261,7 @@ namespace jsonifier::internal::simd {
 			}
 		}
 		{
-			static constexpr int64_t src{ static_cast<int64_t>(10) + static_cast<int64_t>(alignment) };
+			static constexpr int64_t src{ 10 + alignment };
 			if constexpr (src >= 0 && src < static_cast<int64_t>(simd_int_t01::eightPer)) {
 				result.values.xUint8[10] = other.values.xUint8[static_cast<uint64_t>(src)];
 			} else if constexpr (src >= static_cast<int64_t>(simd_int_t01::eightPer) && src < static_cast<int64_t>(simd_int_t01::eightPer) * 2) {
@@ -271,7 +271,7 @@ namespace jsonifier::internal::simd {
 			}
 		}
 		{
-			static constexpr int64_t src{ static_cast<int64_t>(11) + static_cast<int64_t>(alignment) };
+			static constexpr int64_t src{ 11 + alignment };
 			if constexpr (src >= 0 && src < static_cast<int64_t>(simd_int_t01::eightPer)) {
 				result.values.xUint8[11] = other.values.xUint8[static_cast<uint64_t>(src)];
 			} else if constexpr (src >= static_cast<int64_t>(simd_int_t01::eightPer) && src < static_cast<int64_t>(simd_int_t01::eightPer) * 2) {
@@ -281,7 +281,7 @@ namespace jsonifier::internal::simd {
 			}
 		}
 		{
-			static constexpr int64_t src{ static_cast<int64_t>(12) + static_cast<int64_t>(alignment) };
+			static constexpr int64_t src{ 12 + alignment };
 			if constexpr (src >= 0 && src < static_cast<int64_t>(simd_int_t01::eightPer)) {
 				result.values.xUint8[12] = other.values.xUint8[static_cast<uint64_t>(src)];
 			} else if constexpr (src >= static_cast<int64_t>(simd_int_t01::eightPer) && src < static_cast<int64_t>(simd_int_t01::eightPer) * 2) {
@@ -291,7 +291,7 @@ namespace jsonifier::internal::simd {
 			}
 		}
 		{
-			static constexpr int64_t src{ static_cast<int64_t>(13) + static_cast<int64_t>(alignment) };
+			static constexpr int64_t src{ 13 + alignment };
 			if constexpr (src >= 0 && src < static_cast<int64_t>(simd_int_t01::eightPer)) {
 				result.values.xUint8[13] = other.values.xUint8[static_cast<uint64_t>(src)];
 			} else if constexpr (src >= static_cast<int64_t>(simd_int_t01::eightPer) && src < static_cast<int64_t>(simd_int_t01::eightPer) * 2) {
@@ -301,7 +301,7 @@ namespace jsonifier::internal::simd {
 			}
 		}
 		{
-			static constexpr int64_t src{ static_cast<int64_t>(14) + static_cast<int64_t>(alignment) };
+			static constexpr int64_t src{ 14 + alignment };
 			if constexpr (src >= 0 && src < static_cast<int64_t>(simd_int_t01::eightPer)) {
 				result.values.xUint8[14] = other.values.xUint8[static_cast<uint64_t>(src)];
 			} else if constexpr (src >= static_cast<int64_t>(simd_int_t01::eightPer) && src < static_cast<int64_t>(simd_int_t01::eightPer) * 2) {
@@ -311,7 +311,7 @@ namespace jsonifier::internal::simd {
 			}
 		}
 		{
-			static constexpr int64_t src{ static_cast<int64_t>(15) + static_cast<int64_t>(alignment) };
+			static constexpr int64_t src{ 15 + alignment };
 			if constexpr (src >= 0 && src < static_cast<int64_t>(simd_int_t01::eightPer)) {
 				result.values.xUint8[15] = other.values.xUint8[static_cast<uint64_t>(src)];
 			} else if constexpr (src >= static_cast<int64_t>(simd_int_t01::eightPer) && src < static_cast<int64_t>(simd_int_t01::eightPer) * 2) {

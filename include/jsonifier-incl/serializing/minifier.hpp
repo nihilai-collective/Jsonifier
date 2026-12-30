@@ -188,7 +188,7 @@ namespace jsonifier::internal {
 			const uint64_t length{ in.size() };
 			read_buffer_ptr endIter{ rootIter + length };
 			uint64_t firstIndex{};
-			while (firstIndex < length && whitespaceTable[static_cast<uint64_t>(rootIter[firstIndex])]) {
+			while (firstIndex < length && whitespaceTable[rootIter[firstIndex]]) {
 				++firstIndex;
 			}
 			if (firstIndex == length) [[unlikely]] {

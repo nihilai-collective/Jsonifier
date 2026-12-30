@@ -32,7 +32,7 @@ namespace jsonifier::internal {
 		}
 
 		template<indexable_types<size_type> index_type> JSONIFIER_INLINE constexpr const_reference operator[](index_type position) const& noexcept {
-			return static_cast<const_reference>(dataVal[static_cast<uint64_t>(position)]);
+			return dataVal[static_cast<uint64_t>(position)];
 		}
 
 		template<integral_constant_types tag_type> JSONIFIER_INLINE constexpr const_r_reference operator[](tag_type position) const&& noexcept {
@@ -42,7 +42,7 @@ namespace jsonifier::internal {
 
 		template<integral_constant_types tag_type> JSONIFIER_INLINE constexpr const_reference operator[](tag_type position) const& noexcept {
 			static_assert(static_cast<uint64_t>(position) < sizeNew, "Sorry, but that index is out of bounds!");
-			return static_cast<const_reference>(dataVal[static_cast<uint64_t>(position)]);
+			return dataVal[static_cast<uint64_t>(position)];
 		}
 
 		template<indexable_types<size_type> index_type> JSONIFIER_INLINE constexpr r_reference operator[](index_type position) && noexcept {
@@ -50,7 +50,7 @@ namespace jsonifier::internal {
 		}
 
 		template<indexable_types<size_type> index_type> JSONIFIER_INLINE constexpr reference operator[](index_type position) & noexcept {
-			return static_cast<reference>(dataVal[static_cast<uint64_t>(position)]);
+			return dataVal[static_cast<uint64_t>(position)];
 		}
 
 		template<integral_constant_types tag_type> JSONIFIER_INLINE constexpr r_reference operator[](tag_type position) && noexcept {
@@ -60,7 +60,7 @@ namespace jsonifier::internal {
 
 		template<integral_constant_types tag_type> JSONIFIER_INLINE constexpr reference operator[](tag_type position) & noexcept {
 			static_assert(static_cast<uint64_t>(position) < sizeNew, "Sorry, but that index is out of bounds!");
-			return static_cast<reference>(dataVal[static_cast<uint64_t>(position)]);
+			return dataVal[static_cast<uint64_t>(position)];
 		}
 
 		JSONIFIER_INLINE constexpr void swap(array& other) noexcept(std::is_nothrow_swappable<value_type>::value) {

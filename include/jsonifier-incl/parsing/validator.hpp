@@ -104,9 +104,9 @@ namespace jsonifier::internal {
 				return validateArray(iter, depth, context);
 			} else if (c == uint_c_v<'"'>) {
 				return validateString(iter, context);
-			} else if (numberTable[static_cast<uint64_t>(c)]) {
+			} else if (numberTable[c]) {
 				return validateNumber(iter, context);
-			} else if (boolTable[static_cast<uint64_t>(c)]) {
+			} else if (boolTable[c]) {
 				return validateBool(iter, context);
 			} else if (c == uint_c_v<'n'>) {
 				return validateNull(iter, context);
@@ -200,7 +200,7 @@ namespace jsonifier::internal {
 												((chunk - 0x2020202020202020ull) & ~chunk)) &
 						0x8080808080808080ull };
 					if (flagged != 0) {
-						ptr += static_cast<uint64_t>(simd::countrZeroUnsafe(flagged)) >> 3;
+						ptr += simd::countrZeroUnsafe(flagged) >> 3;
 						found = true;
 						break;
 					}
@@ -242,7 +242,7 @@ namespace jsonifier::internal {
 			const auto readEnd{ context.stringEnd };
 			consumeChar(uint_c_v<'-'>, newPtr, bound);
 			if (consumeChar(uint_c_v<'0'>, newPtr, bound)) {
-				if (newPtr < bound && isDigit(static_cast<uint8_t>(*newPtr))) [[unlikely]] {
+				if (newPtr < bound && isDigit(*newPtr)) [[unlikely]] {
 					return fail<parse_statuses::invalid_number_value>(newPtr, context);
 				}
 			} else if (!consumeDigits(newPtr, bound, readEnd)) [[unlikely]] {
@@ -295,13 +295,13 @@ namespace jsonifier::internal {
 						nonDigits |= 0x80ull << (remaining * 8);
 					}
 					if (nonDigits != 0) {
-						newerPtr += static_cast<uint64_t>(simd::countrZeroUnsafe(nonDigits)) >> 3;
+						newerPtr += simd::countrZeroUnsafe(nonDigits) >> 3;
 						return newerPtr != start;
 					}
 					newerPtr += 8;
 				}
 			}
-			while (newerPtr < bound && isDigit(static_cast<uint8_t>(*newerPtr))) {
+			while (newerPtr < bound && isDigit(*newerPtr)) {
 				++newerPtr;
 			}
 			return newerPtr != start;

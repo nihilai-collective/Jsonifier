@@ -201,8 +201,8 @@ namespace jsonifier::internal {
 		template<typename error_class> inline error(std::source_location sourceLocationNew, status_classes statusClassNew, read_buffer_ptr rootIterNew, read_buffer_ptr errorPosNew,
 			read_buffer_ptr endIterNew, error_class typeNew) noexcept
 			: fileName{ sourceLocationNew.file_name() }, rootIter{ rootIterNew }, errorPos{ errorPosNew }, endIter{ endIterNew },
-			  fileColumn{ static_cast<uint64_t>(sourceLocationNew.column()) }, errorType{ static_cast<uint64_t>(typeNew) },
-			  fileLine{ static_cast<uint64_t>(sourceLocationNew.line()) }, status_class{ statusClassNew } {
+			  fileColumn{ sourceLocationNew.column() }, errorType{ static_cast<uint64_t>(typeNew) },
+			  fileLine{ sourceLocationNew.line() }, status_class{ statusClassNew } {
 		}
 
 		template<status_classes status_class, typename error_class> inline static error constructError(error_class typeNew, read_buffer_ptr rootIter, read_buffer_ptr errorPos,
@@ -240,7 +240,7 @@ namespace jsonifier::internal {
 				if (errorPos < endIter) {
 					uint64_t errorLength{ std::min(static_cast<uint64_t>(16ULL), static_cast<uint64_t>(endIter - errorPos)) };
 					string_view view{ std::bit_cast<const char*>(errorPos), errorLength };
-					context = string{ std::begin(view), static_cast<uint64_t>(view.size()) };
+					context = string{ std::begin(view), view.size() };
 					for (auto& c: context) {
 						if (c == '\t') {
 							c = ' ';

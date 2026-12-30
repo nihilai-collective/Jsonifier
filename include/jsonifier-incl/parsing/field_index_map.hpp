@@ -26,7 +26,7 @@ namespace jsonifier::internal {
 		}
 
 		JSONIFIER_INLINE static uint64_t firstLane(uint64_t mask) noexcept {
-			return static_cast<uint64_t>(simd::countrZeroUnsafe(mask)) >> laneShift;
+			return simd::countrZeroUnsafe(mask) >> laneShift;
 		}
 
 		JSONIFIER_INLINE static uint64_t clearLane(uint64_t mask) noexcept {
@@ -97,8 +97,8 @@ namespace jsonifier::internal {
 				low	 = val_loader<uint32_t>::impl(keyData);
 				high = val_loader<uint32_t>::impl(keyData + keyLength - 4);
 			} else if (keyLength > 0) {
-				low = static_cast<uint64_t>(static_cast<uint8_t>(keyData[0])) | (static_cast<uint64_t>(static_cast<uint8_t>(keyData[keyLength >> 1])) << 8) |
-					(static_cast<uint64_t>(static_cast<uint8_t>(keyData[keyLength - 1])) << 16);
+				low = keyData[0] | (static_cast<uint64_t>(keyData[keyLength >> 1]) << 8) |
+					(static_cast<uint64_t>(keyData[keyLength - 1]) << 16);
 			}
 			const uint64_t lengthAndObject{ (static_cast<uint64_t>(objectIndex) << 32) | keyLength };
 			return mix64(low ^ hashSeed ^ lengthAndObject, mixMultiplier) ^ mix64(high + mixMultiplier, hashSeed ^ lengthAndObject);
@@ -222,7 +222,7 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE static uint64_t mix64(uint64_t value, uint64_t multiplier) noexcept {
 #if JSONIFIER_COMPILER_CLANG || JSONIFIER_COMPILER_GCC
-			const __uint128_t product{ static_cast<__uint128_t>(value) * static_cast<__uint128_t>(multiplier) };
+			const __uint128_t product{ static_cast<__uint128_t>(value) * multiplier };
 			return static_cast<uint64_t>(product) ^ static_cast<uint64_t>(product >> 64);
 #else
 			uint64_t highPart;

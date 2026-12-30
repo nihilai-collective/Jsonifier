@@ -46,7 +46,7 @@ namespace jsonifier::internal {
 		}
 
 		JSONIFIER_INLINE static integer_type matches(const simd_type& values, const simd_type& needle) noexcept {
-			return static_cast<integer_type>(static_cast<integer_type>(simd::opCmpEq(values, needle)) & static_cast<integer_type>(searchMaskLanes));
+			return static_cast<integer_type>(simd::opCmpEq(values, needle) & searchMaskLanes);
 		}
 
 		JSONIFIER_INLINE static uint64_t lowestByte(integer_type mask) noexcept {
@@ -58,7 +58,7 @@ namespace jsonifier::internal {
 		}
 
 		JSONIFIER_INLINE static integer_type clearLowest(integer_type mask) noexcept {
-			return static_cast<integer_type>(mask & static_cast<integer_type>(mask - 1));
+			return static_cast<integer_type>(mask & (mask - 1));
 		}
 	};
 
@@ -239,8 +239,8 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE static uint64_t candidates(read_buffer_ptr text, uint64_t base, read_buffer_ptr needle, uint64_t needleLength) noexcept {
 			const auto block{ tier::load(text + base) };
-			const uint64_t firstMask{ static_cast<uint64_t>(tier::matches(block, tier::broadcast(needle[0]))) };
-			const uint64_t lastMask{ static_cast<uint64_t>(tier::matches(block, tier::broadcast(needle[needleLength - 1]))) };
+			const uint64_t firstMask{ tier::matches(block, tier::broadcast(needle[0])) };
+			const uint64_t lastMask{ tier::matches(block, tier::broadcast(needle[needleLength - 1])) };
 			return firstMask & (lastMask >> ((needleLength - 1) * searchMaskStride));
 		}
 

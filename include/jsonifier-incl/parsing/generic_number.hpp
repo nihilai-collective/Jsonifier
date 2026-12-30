@@ -128,7 +128,7 @@ namespace jsonifier::internal {
 			uint64_t magnitude{};
 			tape_double_parser::parseInteger<0>(iter, magnitude);
 			const uint64_t digitCount{ static_cast<uint64_t>(iter - integerStart) };
-			if (digitCount - 1 >= maxExactDigits || (iter != valueEnd && !validPostPrimitiveTable[static_cast<uint64_t>(*iter)]) ||
+			if (digitCount - 1 >= maxExactDigits || (iter != valueEnd && !validPostPrimitiveTable[*iter]) ||
 				( digitCount > 1 && *integerStart == uint_c_v<'0'> )) [[unlikely]] {
 				return implOutline(value, valueStart, valueEnd);
 			}

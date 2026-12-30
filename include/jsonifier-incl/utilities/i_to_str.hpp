@@ -319,7 +319,7 @@ namespace jsonifier::internal {
 		}
 
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeEight(write_buffer_ptr buf, const uint32_t value) noexcept {
-			const uint32_t high{ static_cast<uint32_t>((static_cast<uint64_t>(value) * 109951163ULL) >> 40) };
+			const uint32_t high{ static_cast<uint32_t>((value * 109951163ULL) >> 40) };
 			writeFour(buf, high);
 			writeFour(buf + 4, value - high * 10000U);
 			return buf + 8;
@@ -332,7 +332,7 @@ namespace jsonifier::internal {
 			if (value < 10000U) {
 				return writeOneToFour(buf, value);
 			}
-			const uint32_t high{ static_cast<uint32_t>((static_cast<uint64_t>(value) * 109951163ULL) >> 40) };
+			const uint32_t high{ static_cast<uint32_t>((value * 109951163ULL) >> 40) };
 			buf = writeOneToFour(buf, high);
 			writeFour(buf, value - high * 10000U);
 			return buf + 4;
@@ -344,8 +344,8 @@ namespace jsonifier::internal {
 			if (value < 100000000ULL) {
 				return digit_writer::writeBelow1e8(buf, static_cast<uint32_t>(value));
 			}
-			const uint64_t high{ static_cast<uint64_t>(value) / 100000000ULL };
-			const uint32_t low{ static_cast<uint32_t>(static_cast<uint64_t>(value) - high * 100000000ULL) };
+			const uint64_t high{ value / 100000000ULL };
+			const uint32_t low{ static_cast<uint32_t>(value - high * 100000000ULL) };
 			if (high < 100ULL) {
 				buf = digit_writer::writeOneOrTwo(buf, static_cast<uint32_t>(high));
 			} else if (high < 100000000ULL) {
@@ -416,9 +416,9 @@ namespace jsonifier::internal {
 		}
 
 		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> writeOneToEight(write_buffer_ptr buf, const uint32_t value) noexcept {
-			const uint32_t high{ static_cast<uint32_t>((static_cast<uint64_t>(value) * 109951163ULL) >> 40) };
+			const uint32_t high{ static_cast<uint32_t>((value * 109951163ULL) >> 40) };
 			if constexpr (std::endian::native == std::endian::little) {
-				const uint64_t chars{ static_cast<uint64_t>(fourDigitData[high]) | static_cast<uint64_t>(fourDigitData[value - high * 10000U]) << 32 };
+				const uint64_t chars{ fourDigitData[high] | static_cast<uint64_t>(fourDigitData[value - high * 10000U]) << 32 };
 				const uint64_t skippedBits{ static_cast<uint64_t>(std::countr_zero((chars ^ 0x3030303030303030ULL) | 1ULL << 56)) & 56ULL };
 				const uint64_t trimmed{ chars >> skippedBits };
 				pow2_memcpy::template impl<8ULL>(buf, &trimmed);
@@ -448,8 +448,8 @@ namespace jsonifier::internal {
 			if (value < 100000000ULL) {
 				return pod_digit_writer::writeBelow1e8(buf, static_cast<uint32_t>(value));
 			}
-			const uint64_t high{ static_cast<uint64_t>(value) / 100000000ULL };
-			const uint32_t low{ static_cast<uint32_t>(static_cast<uint64_t>(value) - high * 100000000ULL) };
+			const uint64_t high{ value / 100000000ULL };
+			const uint32_t low{ static_cast<uint32_t>(value - high * 100000000ULL) };
 			if (high < 100000000ULL) {
 				buf = pod_digit_writer::writeOneToEight(buf, static_cast<uint32_t>(high));
 			} else {

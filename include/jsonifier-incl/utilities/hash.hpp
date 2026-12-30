@@ -106,7 +106,7 @@ namespace jsonifier::internal {
 			if (length >= 4) {
 				uint32_t chunk32{};
 				chunk32 = readBitsCt<uint32_t>(value);
-				seed64 ^= static_cast<uint64_t>(chunk32 * 0x9E3779B185EBCA87ull);
+				seed64 ^= chunk32 * 0x9E3779B185EBCA87ull;
 				value += 4;
 				length -= 4;
 			}
@@ -114,13 +114,13 @@ namespace jsonifier::internal {
 			if (length >= 2) {
 				uint16_t chunk16{};
 				chunk16 = readBitsCt<uint16_t>(value);
-				seed64 ^= static_cast<uint64_t>(chunk16 * 0x9E3779B185EBCA87ull);
+				seed64 ^= chunk16 * 0x9E3779B185EBCA87ull;
 				value += 2;
 				length -= 2;
 			}
 
 			if (length > 0) {
-				seed64 ^= static_cast<uint64_t>(static_cast<uint8_t>(*value)) * 0x9E3779B185EBCA87ull;
+				seed64 ^= static_cast<uint8_t>(*value) * 0x9E3779B185EBCA87ull;
 			}
 
 			return seed64 ^ (seed64 >> 32);
@@ -157,20 +157,20 @@ namespace jsonifier::internal {
 
 			if (length >= 4) {
 				const uint32_t chunk32{ val_loader<uint32_t>::impl(value) };
-				seed64 ^= static_cast<uint64_t>(chunk32 * 0x9E3779B185EBCA87ull);
+				seed64 ^= chunk32 * 0x9E3779B185EBCA87ull;
 				value += 4;
 				length -= 4;
 			}
 
 			if (length >= 2) {
 				const uint16_t chunk16{ val_loader<uint16_t>::impl(value) };
-				seed64 ^= static_cast<uint64_t>(chunk16 * 0x9E3779B185EBCA87ull);
+				seed64 ^= chunk16 * 0x9E3779B185EBCA87ull;
 				value += 2;
 				length -= 2;
 			}
 
 			if (length > 0) {
-				seed64 ^= static_cast<uint64_t>(static_cast<uint8_t>(*value)) * 0x9E3779B185EBCA87ull;
+				seed64 ^= *value * 0x9E3779B185EBCA87ull;
 			}
 
 			return seed64 ^ (seed64 >> 32);

@@ -91,7 +91,7 @@ namespace jsonifier::internal {
 
 	template<int_types value_type> JSONIFIER_INLINE static bool multiply(value_type& value, value_type expValue) noexcept {
 	#if JSONIFIER_COMPILER_CLANG || JSONIFIER_COMPILER_GCC
-		const __int128_t res{ static_cast<__int128_t>(value) * static_cast<__int128_t>(expValue) };
+		const __int128_t res{ static_cast<__int128_t>(value) * expValue };
 		value = static_cast<value_type>(res);
 		return res <= std::numeric_limits<value_type>::max();
 	#else
@@ -103,7 +103,7 @@ namespace jsonifier::internal {
 
 	template<uint_types value_type> JSONIFIER_INLINE static bool multiply(value_type& value, value_type expValue) noexcept {
 	#if JSONIFIER_COMPILER_CLANG || JSONIFIER_COMPILER_GCC
-		const __uint128_t res{ static_cast<__uint128_t>(value) * static_cast<__uint128_t>(expValue) };
+		const __uint128_t res{ static_cast<__uint128_t>(value) * expValue };
 		value = static_cast<value_type>(res);
 		return res <= std::numeric_limits<value_type>::max();
 	#else
@@ -115,9 +115,9 @@ namespace jsonifier::internal {
 
 	template<int_types value_type> JSONIFIER_INLINE static bool divide(value_type& value, value_type expValue) noexcept {
 	#if JSONIFIER_COMPILER_CLANG || JSONIFIER_COMPILER_GCC
-		const __int128_t dividend{ static_cast<__int128_t>(value) };
-		value = static_cast<value_type>(dividend / static_cast<__int128_t>(expValue));
-		return (dividend % static_cast<__int128_t>(expValue)) == 0;
+		const __int128_t dividend{ value };
+		value = static_cast<value_type>(dividend / expValue);
+		return (dividend % expValue) == 0;
 	#else
 		value_type values;
 		value = _div128(0, value, expValue, &values);
@@ -127,9 +127,9 @@ namespace jsonifier::internal {
 
 	template<uint_types value_type> JSONIFIER_INLINE static bool divide(value_type& value, value_type expValue) noexcept {
 	#if JSONIFIER_COMPILER_CLANG || JSONIFIER_COMPILER_GCC
-		const __uint128_t dividend{ static_cast<__uint128_t>(value) };
-		value = static_cast<value_type>(dividend / static_cast<__uint128_t>(expValue));
-		return (dividend % static_cast<__uint128_t>(expValue)) == 0;
+		const __uint128_t dividend{ value };
+		value = static_cast<value_type>(dividend / expValue);
+		return (dividend % expValue) == 0;
 	#else
 		value_type values;
 		value = _udiv128(0, value, expValue, &values);
@@ -754,7 +754,7 @@ namespace jsonifier::internal {
 		}
 
 		JSONIFIER_INLINE bool incorrect(uint8_t raw) noexcept {
-			return static_cast<uint8_t>(raw - static_cast<uint8_t>(0x30)) > 9u;
+			return static_cast<uint8_t>(raw - 0x30) > 9u;
 		}
 
 		template<typename v_type> struct fold;
@@ -772,20 +772,20 @@ namespace jsonifier::internal {
 			JSONIFIER_INLINE static uint64_t impl(v_type raw) noexcept {
 				const v_type sub{ static_cast<v_type>(raw - repeatBytes<static_cast<uint8_t>(0x30), v_type>) };
 				v_type val{ static_cast<v_type>((sub * 10 + (sub >> 8)) & 0x00FF00FFUL) };
-				return static_cast<uint64_t>((val * 100 + (val >> 16)) & 0x0000FFFFUL);
+				return (val * 100 + (val >> 16)) & 0x0000FFFFUL;
 			}
 		};
 
 		template<uint16_types v_type> struct fold<v_type> {
 			JSONIFIER_INLINE static uint64_t impl(v_type raw) noexcept {
 				const v_type sub{ static_cast<v_type>(raw - repeatBytes<static_cast<uint8_t>(0x30), v_type>) };
-				return static_cast<uint64_t>((sub & 0xFFU) * 10 + (sub >> 8));
+				return (sub & 0xFFU) * 10 + (sub >> 8);
 			}
 		};
 
 		template<uint8_types v_type> struct fold<v_type> {
 			JSONIFIER_INLINE static uint64_t impl(v_type raw) noexcept {
-				return static_cast<uint64_t>(static_cast<v_type>(raw - static_cast<v_type>(0x30)));
+				return static_cast<v_type>(raw - 0x30);
 			}
 		};
 
@@ -1462,18 +1462,18 @@ namespace jsonifier::internal {
 				if (iter < end) [[likely]] {
 					if (*iter == uint_c_v<'-'>) {
 						++iter;
-						read_buffer_ptr resultPtr{ parseInteger<true>(value, std::bit_cast<read_buffer_ptr>(iter), std::bit_cast<read_buffer_ptr>(end)) };
+						read_buffer_ptr resultPtr{ parseInteger<true>(value, iter, end) };
 						if (resultPtr) [[likely]] {
-							iter += resultPtr - std::bit_cast<read_buffer_ptr>(iter);
+							iter += resultPtr - iter;
 							return iter;
 						} else {
 							value = 0;
 							return nullptr;
 						}
 					} else {
-						read_buffer_ptr resultPtr{ parseInteger<false>(value, std::bit_cast<read_buffer_ptr>(iter), std::bit_cast<read_buffer_ptr>(end)) };
+						read_buffer_ptr resultPtr{ parseInteger<false>(value, iter, end) };
 						if (resultPtr) [[likely]] {
-							iter += resultPtr - std::bit_cast<read_buffer_ptr>(iter);
+							iter += resultPtr - iter;
 							return iter;
 						} else {
 							value = 0;
@@ -1489,7 +1489,7 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE static bool multiply(value_type& value, value_type expValue) noexcept {
 	#if JSONIFIER_COMPILER_CLANG || JSONIFIER_COMPILER_GCC
-			const __int128_t res{ static_cast<__int128_t>(value) * static_cast<__int128_t>(expValue) };
+			const __int128_t res{ static_cast<__int128_t>(value) * expValue };
 			value = static_cast<value_type>(res);
 			return res <= std::numeric_limits<value_type>::max();
 	#else
@@ -1501,9 +1501,9 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE static bool divide(value_type& value, value_type expValue) noexcept {
 	#if JSONIFIER_COMPILER_CLANG || JSONIFIER_COMPILER_GCC
-			const __int128_t dividend{ static_cast<__int128_t>(value) };
-			value = static_cast<value_type>(dividend / static_cast<__int128_t>(expValue));
-			return (dividend % static_cast<__int128_t>(expValue)) == 0;
+			const __int128_t dividend{ value };
+			value = static_cast<value_type>(dividend / expValue);
+			return (dividend % expValue) == 0;
 	#else
 			value_type values;
 			value = _div128(0, value, expValue, &values);
@@ -1617,9 +1617,9 @@ namespace jsonifier::internal {
 				return nullptr;
 			} else {
 				if (iter < end) [[likely]] {
-					read_buffer_ptr resultPtr{ parseInteger(value, std::bit_cast<read_buffer_ptr>(iter), std::bit_cast<read_buffer_ptr>(end)) };
+					read_buffer_ptr resultPtr{ parseInteger(value, iter, end) };
 					if (resultPtr) [[likely]] {
-						iter += resultPtr - std::bit_cast<read_buffer_ptr>(iter);
+						iter += resultPtr - iter;
 						return iter;
 					} else {
 						value = 0;
@@ -1656,7 +1656,7 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE static bool multiply(value_type& value, value_type expValue) noexcept {
 	#if JSONIFIER_COMPILER_CLANG || JSONIFIER_COMPILER_GCC
-			const __uint128_t res{ static_cast<__uint128_t>(value) * static_cast<__uint128_t>(expValue) };
+			const __uint128_t res{ static_cast<__uint128_t>(value) * expValue };
 			value = static_cast<value_type>(res);
 			return res <= std::numeric_limits<value_type>::max();
 	#else
@@ -1668,9 +1668,9 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE static bool divide(value_type& value, value_type expValue) noexcept {
 	#if JSONIFIER_COMPILER_CLANG || JSONIFIER_COMPILER_GCC
-			const __uint128_t dividend{ static_cast<__uint128_t>(value) };
-			value = static_cast<value_type>(dividend / static_cast<__uint128_t>(expValue));
-			return (dividend % static_cast<__uint128_t>(expValue)) == 0;
+			const __uint128_t dividend{ value };
+			value = static_cast<value_type>(dividend / expValue);
+			return (dividend % expValue) == 0;
 	#else
 			value_type values;
 			value = _udiv128(0, value, expValue, &values);

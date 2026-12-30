@@ -97,8 +97,8 @@ namespace jsonifier::internal {
 					static constexpr auto lowBits{ repeatByte<0x01, uint64_t>() };
 					uint64_t simdValue;
 					pow2_memcpy::template impl<nBytes>(&simdValue, data);
-					const uint64_t chunk{ static_cast<uint64_t>(simdValue ^ valueNew) };
-					uint64_t next{ static_cast<uint64_t>(((chunk - lowBits) & ~chunk) & highBits) };
+					const uint64_t chunk{ simdValue ^ valueNew };
+					uint64_t next{ ((chunk - lowBits) & ~chunk) & highBits };
 					if (next) {
 						next = simd::countrZeroUnsafe(next) >> 3u;
 						data += next;
@@ -117,8 +117,8 @@ namespace jsonifier::internal {
 					static constexpr auto lowBits{ repeatByte<0x01, uint32_t>() };
 					uint32_t simdValue;
 					pow2_memcpy::template impl<nBytes>(&simdValue, data);
-					const uint32_t chunk{ static_cast<uint32_t>(simdValue ^ valueNew) };
-					uint32_t next{ static_cast<uint32_t>(((chunk - lowBits) & ~chunk) & highBits) };
+					const uint32_t chunk{ simdValue ^ valueNew };
+					uint32_t next{ ((chunk - lowBits) & ~chunk) & highBits };
 					if (next) {
 						next = static_cast<uint32_t>(simd::countrZeroUnsafe(next) >> 3u);
 						data += next;
