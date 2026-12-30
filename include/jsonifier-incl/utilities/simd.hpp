@@ -190,30 +190,13 @@ namespace jsonifier::internal {
 		}
 
 		JSONIFIER_INLINE void reset(read_buffer_ptr stringViewNew, uint64_t lengthNew) noexcept {
-			inString = std::bit_cast<read_buffer_ptr>(stringViewNew);
+			inString = stringViewNew;
 			length	 = lengthNew;
 			index	 = 0;
 		}
 
 		JSONIFIER_INLINE uint64_t getRemainderBytes() const noexcept {
 			return length - index;
-		}
-
-		alignas(simdBytesPerRegister) uint8_t block[simdBytesPerBlock]{};
-		read_buffer_ptr inString{};
-		uint64_t length{};
-		uint64_t index{};
-	};
-
-	struct string_block_reader_locals {
-		template<uint64_t paddedBytes> JSONIFIER_INLINE unrestrict_t<read_buffer_ptr> getRemainder() noexcept {
-			return tail_block_builder::template inputOrCopy<paddedBytes>(+block, inString + index, length - index);
-		}
-
-		JSONIFIER_INLINE void reset(read_buffer_ptr stringViewNew, uint64_t lengthNew) noexcept {
-			inString = std::bit_cast<read_buffer_ptr>(stringViewNew);
-			length	 = lengthNew;
-			index	 = 0;
 		}
 
 		alignas(simdBytesPerRegister) uint8_t block[simdBytesPerBlock]{};
@@ -514,7 +497,7 @@ namespace jsonifier::internal {
 	};
 
 	template<uint64_t initialBufferSize>
-	struct simd_string_reader_locals : string_block_reader_locals, add_tape_values<make_integer_sequence<simdBlocksPerStep>>, aligned_allocator<uint32_t> {
+	struct simd_string_reader_locals : string_block_reader, add_tape_values<make_integer_sequence<simdBlocksPerStep>>, aligned_allocator<uint32_t> {
 		friend add_tape_values<make_integer_sequence<simdBlocksPerStep>>;
 		using allocator = aligned_allocator<uint32_t>;
 		using rope_type = simd::rope_detector<rope_block>;
@@ -528,7 +511,7 @@ namespace jsonifier::internal {
 			if (&other != this) {
 				swap(tapeCount, other.tapeCount);
 				swap(capacity, other.capacity);
-				swap(string_block_reader_locals::length, other.string_block_reader_locals::length);
+				swap(string_block_reader::length, other.string_block_reader::length);
 				swap(tape, other.tape);
 			}
 			return *this;
@@ -595,16 +578,16 @@ namespace jsonifier::internal {
 			const jsonifier_simd_int_t quoteRegister, const jsonifier_simd_int_t opTable, const jsonifier_simd_int_t spaceMask, const jsonifier_simd_int_types... args) noexcept {
 			rope_type rope{};
 			write_structural_index_ptr tapeLocal{ tape };
-			read_buffer_ptr srcPtr{ string_block_reader_locals::inString };
-			const uint64_t lengthLocal{ string_block_reader_locals::length };
+			read_buffer_ptr srcPtr{ string_block_reader::inString };
+			const uint64_t lengthLocal{ string_block_reader::length };
 			uint64_t tapeCountLocal{ 0 };
 			uint64_t indexLocal{ 0 };
 
 			drainCascade<simdBlocksPerStep, gateQuotes>(rope, srcPtr, tapeLocal, tapeCountLocal, indexLocal, lengthLocal, bsRegister, quoteRegister, opTable, spaceMask, args...);
-			string_block_reader_locals::index = indexLocal;
+			string_block_reader::index = indexLocal;
 
 			if (const uint64_t remaining = lengthLocal - indexLocal; remaining != 0) {
-				read_buffer_ptr tailPtr{ string_block_reader_locals::template getRemainder<simdBytesPerBlock>() };
+				read_buffer_ptr tailPtr{ string_block_reader::template getRemainder<simdBytesPerBlock>() };
 				uint64_t narrowCount{};
 				if (narrow_tail_dispatch<minified>::impl(rope, tailPtr, tapeLocal + tapeCountLocal, indexLocal, remaining, narrowCount)) {
 					tapeCountLocal += narrowCount;
@@ -694,7 +677,7 @@ namespace jsonifier::internal {
 				capacity = neededCapacity;
 			}
 
-			string_block_reader_locals::reset(rootIter, stringLength);
+			string_block_reader::reset(rootIter, stringLength);
 
 			const jsonifier_simd_int_t bsRegister{ simd::setValues<jsonifier_simd_int_t, '\\'>() };
 			const jsonifier_simd_int_t quoteRegister{ simd::setValues<jsonifier_simd_int_t, '"'>() };
@@ -734,14 +717,14 @@ namespace jsonifier::internal {
 			if (valueStart == lone_value_scanner<minified, acceptStrings>::noLoneValue) {
 				return false;
 			}
-			string_block_reader_locals::reset(rootIter, stringLength);
+			string_block_reader::reset(rootIter, stringLength);
 			tape[0]	  = static_cast<uint32_t>(valueStart);
 			tapeCount = 1;
 			return true;
 		}
 
 		JSONIFIER_INLINE unrestrict_t<write_structural_index_ptr> begin() noexcept {
-			tape[tapeCount] = static_cast<uint32_t>(string_block_reader_locals::length);
+			tape[tapeCount] = static_cast<uint32_t>(string_block_reader::length);
 			return tape;
 		}
 
