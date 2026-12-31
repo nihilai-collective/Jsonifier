@@ -1,183 +1,203 @@
-<p align="center"><img src="./logo.png?raw=true" width="350"/></p>
+<p align="center"><img src="./Logo.png?raw=true" width="450"/></p>
 
-![Commit Activity](https://img.shields.io/github/commit-activity/y/nihilai-collective/jsonifier?color=999EE0&label=Commits&style=plastic)
-![License](https://img.shields.io/badge/License-MIT-blue.svg?style=plastic)
-![C++20](https://img.shields.io/badge/C%2B%2B-20-blue.svg?style=plastic)
+![Lines of Code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/nihilai-collective/jsonifier/badges/loc.json&style=plastic)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg?style=plastic)](License.md)
+[![C++](https://img.shields.io/badge/C%2B%2B-23-blue.svg?style=plastic)](https://isocpp.org/)
+[![Header-only](https://img.shields.io/badge/header--only-yes-brightgreen.svg?style=plastic)](include/)
+
+---
+## Compiler Support
+![MSVC](https://img.shields.io/github/actions/workflow/status/nihilai-collective/jsonifier/unit-tests.yml?style=plastic&logo=microsoft&logoColor=green&label=MSVC&labelColor=pewter&color=blue&branch=main)
+![GCC](https://img.shields.io/github/actions/workflow/status/nihilai-collective/jsonifier/unit-tests.yml?style=plastic&logo=linux&logoColor=green&label=GCC&labelColor=pewter&color=blue&branch=main)
+![CLANG](https://img.shields.io/github/actions/workflow/status/nihilai-collective/jsonifier/unit-tests.yml?style=plastic&logo=apple&logoColor=green&label=CLANG&labelColor=pewter&color=blue&branch=main)
+
+## Operating System Support
+![Windows](https://img.shields.io/github/actions/workflow/status/nihilai-collective/jsonifier/unit-tests.yml?style=plastic&logo=microsoft&logoColor=green&label=Windows&labelColor=pewter&color=blue&branch=main)
+![Linux](https://img.shields.io/github/actions/workflow/status/nihilai-collective/jsonifier/unit-tests.yml?style=plastic&logo=linux&logoColor=green&label=Linux&labelColor=pewter&color=blue&branch=main)
+![Mac](https://img.shields.io/github/actions/workflow/status/nihilai-collective/jsonifier/unit-tests.yml?style=plastic&logo=apple&logoColor=green&label=MacOS&labelColor=pewter&color=blue&branch=main)
+
+---
+
+# At least slightly\* faster than most JSON libraries, most of the time.  
+##### *Often more than slightly.
+
+----
+Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to read and write JSON **1.7x to 2.0x faster than Glaze** and **1.4x to 2.2x faster than simdjson**, across every major compiler and both x86-64 and ARM64. ([Dec 30, 2026 results](https://github.com/nihilai-collective/Json-Performance))
+
+* **Schema-aware (reflected structs):** 3265 wins, 73 ties, and 61 losses in 3399 head-to-head tests against Glaze and simdjson on Linux, macOS, and Windows.
+* **Faster reads:** geometric-mean parse throughput is 1.44x to 1.70x that of Glaze, 1.36x to 1.74x that of simdjson On Demand, and 1.31x to 1.53x that of simdjson's C++26 reflection reader on every GCC build.
+* **Faster writes:** geometric-mean serialization throughput is 2.27x to 3.39x that of Glaze and 4.30x to 4.86x that of simdjson's C++26 reflection writer.
+* **Generic (schemaless) parsing:** 4539 wins, 47 ties, and 78 losses in 4664 head-to-head tests against simdjson On Demand, running 1.27x to 1.54x faster across all 11 builds.
+* **Strict:** fully [RFC8259](https://datatracker.ietf.org/doc/html/rfc8259) compliant.
+
+<!-- dashboard:start -->
+### Scoreboard
+
+| Suite | ISA | Builds | Wins | Ties | Losses | Win rate | Geomean vs fastest rival |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Schema-aware | AVX2 / NEON | 5 | **1473** | 48 | 24 | **95.3%** | **1.60x** |
+| Schema-aware | AVX-512 (AMD) | 3 | **905** | 5 | 17 | **97.6%** | **1.63x** |
+| Schema-aware | AVX-512 (Intel) | 3 | **887** | 20 | 20 | **95.7%** | **1.54x** |
+| Generic (schemaless) | AVX2 / NEON | 5 | **2069** | 22 | 29 | **97.6%** | **1.35x** |
+| Generic (schemaless) | AVX-512 (AMD) | 3 | **1235** | 16 | 21 | **97.1%** | **1.39x** |
+| Generic (schemaless) | AVX-512 (Intel) | 3 | **1235** | 9 | 28 | **97.1%** | **1.30x** |
+| Stage-1 (structural indexing) | AVX2 / NEON | 5 | **135** | 3 | 7 | **93.1%** | **1.21x** |
+| Stage-1 (structural indexing) | AVX-512 (AMD) | 3 | **87** | 0 | 0 | **100.0%** | **1.37x** |
+| Stage-1 (structural indexing) | AVX-512 (Intel) | 3 | **86** | 0 | 1 | **98.9%** | **1.29x** |
+| **Total** | | | **8112** | **123** | **147** | **96.8%** | |
+
+### Schema-aware
+
+| Build | vs Glaze | vs simdjson | W-T-L | Win rate |
+| :--- | :---: | :---: | :---: | :---: |
+| Linux GCC 16.2.1 | 1.82x | 2.21x | 309-0-0 | 100.0% |
+| Linux Clang 24.0.0 | 1.89x | 1.50x | 309-0-0 | 100.0% |
+| macOS GCC 16.2.0 | 1.96x | 2.18x | 261-32-16 | 84.5% |
+| macOS Clang 23.1.8 | 1.86x | 1.52x | 288-15-6 | 93.2% |
+| Windows MSVC 19.52.37032.0 | 1.77x | 1.74x | 306-1-2 | 99.0% |
+| Linux GCC 16.2.0 (AMD AVX-512) | 2.01x | 2.14x | 301-0-8 | 97.4% |
+| Linux Clang 24.0.0 (AMD AVX-512) | 2.04x | 1.48x | 307-2-0 | 99.4% |
+| Windows MSVC 19.52.37032.0 (AMD AVX-512) | 1.82x | 1.61x | 297-3-9 | 96.1% |
+| Linux GCC 16.2.0 (Intel AVX-512) | 1.75x | 1.96x | 281-14-14 | 90.9% |
+| Linux Clang 24.0.0 (Intel AVX-512) | 1.87x | 1.37x | 304-2-3 | 98.4% |
+| Windows MSVC 19.52.37032.0 (Intel AVX-512) | 1.79x | 1.63x | 302-4-3 | 97.7% |
+
+### Generic (schemaless)
+
+| Build | vs simdjson On Demand | W-T-L | Win rate |
+| :--- | :---: | :---: | :---: |
+| Linux GCC 16.2.1 | 1.28x | 421-1-2 | 99.3% |
+| Linux Clang 24.0.0 | 1.30x | 423-0-1 | 99.8% |
+| macOS GCC 16.2.0 | 1.40x | 410-9-5 | 96.7% |
+| macOS Clang 23.1.8 | 1.44x | 391-12-21 | 92.2% |
+| Windows MSVC 19.52.37032.0 | 1.35x | 424-0-0 | 100.0% |
+| Linux GCC 16.2.0 (AMD AVX-512) | 1.27x | 397-12-15 | 93.6% |
+| Linux Clang 24.0.0 (AMD AVX-512) | 1.38x | 419-2-3 | 98.8% |
+| Windows MSVC 19.52.37032.0 (AMD AVX-512) | 1.54x | 419-2-3 | 98.8% |
+| Linux GCC 16.2.0 (Intel AVX-512) | 1.27x | 412-4-8 | 97.2% |
+| Linux Clang 24.0.0 (Intel AVX-512) | 1.29x | 413-2-9 | 97.4% |
+| Windows MSVC 19.52.37032.0 (Intel AVX-512) | 1.35x | 410-3-11 | 96.7% |
+
+### Stage-1 (structural indexing)
+
+| Build | vs simdjson stage 1 | W-T-L | Win rate |
+| :--- | :---: | :---: | :---: |
+| Linux GCC 16.2.1 | 1.24x | 29-0-0 | 100.0% |
+| Linux Clang 24.0.0 | 1.15x | 29-0-0 | 100.0% |
+| macOS GCC 16.2.0 | 1.22x | 26-1-2 | 89.7% |
+| macOS Clang 23.1.8 | 1.20x | 22-2-5 | 75.9% |
+| Windows MSVC 19.52.37032.0 | 1.24x | 29-0-0 | 100.0% |
+| Linux GCC 16.2.0 (AMD AVX-512) | 1.42x | 29-0-0 | 100.0% |
+| Linux Clang 24.0.0 (AMD AVX-512) | 1.30x | 29-0-0 | 100.0% |
+| Windows MSVC 19.52.37032.0 (AMD AVX-512) | 1.41x | 29-0-0 | 100.0% |
+| Linux GCC 16.2.0 (Intel AVX-512) | 1.35x | 29-0-0 | 100.0% |
+| Linux Clang 24.0.0 (Intel AVX-512) | 1.27x | 28-0-1 | 96.6% |
+| Windows MSVC 19.52.37032.0 (Intel AVX-512) | 1.25x | 29-0-0 | 100.0% |
+
+<sub>Geometric mean of per-test throughput ratios: Jsonifier's best variant against each competitor's best variant ("fastest rival" takes the fastest non-Jsonifier library per test). W-T-L is Jsonifier's head-to-head record, decided by Welch's t-test. Glaze has no schemaless or stage-1 entry.</sub>
+<!-- dashboard:end -->
 
 **Jsonifier is fully [RFC8259](https://datatracker.ietf.org/doc/html/rfc8259) compliant.**
 
-A high-performance C++ library for validating, serializing, parsing, prettifying, and minifying JSON data — **very rapidly**.
+A high-performance C++ library for validating, serializing, parsing, prettifying, and minifying JSON data, **very rapidly**.
 
 It achieves this through the usage of [SIMD instructions](./include/jsonifier-incl/simd) as well as compile-time [hash maps](./include/jsonifier-incl/utilities/hash_map.hpp) for efficient key lookups during parsing.
 
 - [Stage-1 Document](./Batched-Drain.md)
 - [Full Arch Document](./Two-Stages.md)
+- [Generic Parsing Document](./Generic-Parsing.md)
+- [Serialization Document](./Serialization.md)
 - [Benchmarks](https://github.com/nihilai-collective/Json-Performance)
 - [More Benchmarks](https://github.com/Loki-Astari/JsonBenchmark)
 
 ---
 
-## Compiler Support
-
-| Compiler | Status |
-|----------|--------|
-| ![MSVC](https://img.shields.io/github/actions/workflow/status/nihilai-collective/jsonifier/unit-tests.yml?style=plastic&logo=microsoft&logoColor=green&label=MSVC&labelColor=pewter&color=blue&branch=main) | Visual Studio (Latest) |
-| ![GCC](https://img.shields.io/github/actions/workflow/status/nihilai-collective/jsonifier/unit-tests.yml?style=plastic&logo=linux&logoColor=green&label=GCC&labelColor=pewter&color=blue&branch=main) | GCC (Latest) |
-| ![CLANG](https://img.shields.io/github/actions/workflow/status/nihilai-collective/jsonifier/unit-tests.yml?style=plastic&logo=apple&logoColor=green&label=CLANG&labelColor=pewter&color=blue&branch=main) | Clang (Latest) |
-
-## Operating System Support
-
-| OS | Status |
-|----|--------|
-| ![Windows](https://img.shields.io/github/actions/workflow/status/nihilai-collective/jsonifier/unit-tests.yml?style=plastic&logo=microsoft&logoColor=green&label=Windows&labelColor=pewter&color=blue&branch=main) | Windows (Latest) |
-| ![Linux](https://img.shields.io/github/actions/workflow/status/nihilai-collective/jsonifier/unit-tests.yml?style=plastic&logo=linux&logoColor=green&label=Linux&labelColor=pewter&color=blue&branch=main) | Ubuntu (Latest) |
-| ![Mac](https://img.shields.io/github/actions/workflow/status/nihilai-collective/jsonifier/unit-tests.yml?style=plastic&logo=apple&logoColor=green&label=MacOS&labelColor=pewter&color=blue&branch=main) | macOS (Latest) |
-
-> **Android:** `JSONIFIER_PLATFORM_ANDROID` is detected and handled distinctly from `JSONIFIER_PLATFORM_LINUX` (separate `mmap`/`unistd.h` wiring, its own entry in the supported-platform check), for NDK cross-compilation. It is not part of the CI matrix above, so treat it as best-effort rather than continuously verified.
-
 ## CPU Architecture Support
 
-Jsonifier automatically detects and optimizes for your CPU architecture:
+Supported backends: AVX-512 (F + BW + VBMI2), AVX2, AVX, NEON, SVE2 (experimental) and a scalar fallback.
 
-- **x64 / AMD64** — 64-bit extension of x86 with enhanced memory addressing
-- **AVX** — 128-bit vector registers for SIMD operations
-- **AVX2** — 256-bit vector registers with additional integer operations
-- **AVX-512** — 512-bit vector registers for maximum parallelism (requires F + BW + VBMI2 support detected together)
-- **PCLMULQDQ** — carry-less multiplication support, detected and used where available
-- **ARM-NEON** — SIMD instructions for ARM processors
-- **ARM-SVE2** — scalable vector extensions for ARM processors ⚠️ **experimental** — the SVE2 backend is new and still under active development; a handful of parsing cases are not yet handled correctly. NEON remains the recommended path for production ARM builds until SVE2 correctness is fully verified. Feedback and bug reports on SVE2-specific behavior are very welcome.
+We chose to pick the CPU at configure time instead of at runtime, to allow for easier force-inlining of the various functions without having to rely on virtual tables or runtime branches.
 
-Manual configuration is also available via `JSONIFIER_CPU_FLAGS` in CMake, and cross-compilation is supported by pre-defining `JSONIFIER_CPU_INSTRUCTIONS` to skip native feature detection.
+If you are shipping to other people's machines, you need to make sure to only compile for the highest backend that all of them support, or check out our [jsonifier/clickhouse](https://github.com/nihilai-collective/Jsonifier/tree/clickhouse) branch for compiling "multiple backends" into a single binary, to be chosen from at runtime.
+
+```bash
+cmake -B build -DJSONIFIER_SIMD_TIER=AVX2
+```
+
+SVE2 seems to parse incorrectly for a handful of the documents in our benchmark corpus, so use it with this in mind.
+
+If you want to run this on Android, build it with a proper cross-compiler, and make sure to build with the NEON backend if you want to ensure proper unit-tested kernels. Android itself is not part of our CI.
+
+See [One tier per build](documentation/cpu_architecture_selection.md#one-tier-per-build) and [Overriding the Detected Features](documentation/cpu_architecture_selection.md#overriding-the-detected-features).
 
 ---
 
 ## Features
 
 ### Compile-Time Reflection
-Structures are registered via template specialization using member pointers as non-type template parameters. No macros, no code generation, no runtime type registry — the entire schema is known to the compiler, which means key lookups collapse into compile-time hash-map dispatch and dead branches get eliminated before they exist. Custom JSON key names (kebab-case, digit-prefixed, reserved words) are handled at compile time via `makeJsonEntity<&member, "custom-name">()` with zero runtime overhead.
+Structs are registered via template specialization using member pointers as NTTPs (non-type template parameters). This allows us to know the entire schema at compile time, which means that key lookups are either resolved through our `knownOrder` optimization, or via compile-time hashmap lookups. You can also choose custom JSON key names using our `makeJsonEntity<&class::member, "custom-name">()` function.
 
-### SIMD-Accelerated Stage-1
-Structural indexing runs through a batched-drain, fused-scan architecture: character classification, quote-scope tracking, and UTF-8 validation happen in the same pass over the input, with cross-SIMD-width validation state carried between blocks via a dedicated register-scoped validator. The structural index itself is stored as a compact array of offsets into the source buffer rather than raw pointers, keeping the index footprint small and cache-friendly. Everything the compiler can know statically about the target architecture — cache-line size, vector width, alignment — is baked into the binary as constexpr.
+### Structural Indexing
+Structural indexing is run through what we call a [batched-drain, fused-scan](Batched-Drain.md) architecture, which is when you scan the input document to detect the indexes of structural characters. This collection of indices is stored as an array of offsets into the source buffer, as `uint32_t` values.
 
-### UTF-8 Validation, By Default
-Full UTF-8 validation runs as part of every parse, always, built on a Lemire/simdjson-derived table-lookup validator with both a bulk-buffer path and a streaming, register-scoped path that carries state across chunk boundaries. Validation is fused directly into string scanning rather than requiring a separate pass. Correctness is backed by the full Markus Kuhn UTF-8 stress-test corpus, alignment-sweep fuzzing, and page-boundary overrun checks.
+### UTF-8 Validation
+The bytes only need to be validated as valid UTF-8 inside of the strings because, by definition, every other value that gets parsed gets validated as valid UTF-8, whether you are validating that it is a valid number, null, bool, or structural. So Jsonifier's stage 1 does no UTF-8 validation. A string is validated when it is read, and there is no option to turn it off.
 
-### Purpose-Built Hash Maps
-Key lookups during parsing use compile-time-generated hash maps specialized for object size (1, 2, 3+ fields), each picking a different strategy based on what's fastest for that cardinality. No runtime hashing, no bucket walks — the lookup is generated for the specific set of keys your struct declares.
+Jsonifier only checks the strings that you read. Run `validateUtf8` over the document if you need all of its bytes checked, or `validateJson` if you need the whole document validated. See [Batched Drain, Fused Scan](Batched-Drain.md) for more.
+
+### Compile-Time Hash Maps
+When parsing in a way that uses our compile-time hashmaps, structs each get a dedicated style of hashmap depending on the "profile" of keys, where small structs (0, 1, 2, or 3 members) get simple lookups, and larger ones fall through a cascade of increasingly "elaborate" maps that allow for more complex member structures to be mapped.
 
 ### Complete JSON Support
-Full RFC8259 compliance. All types (objects, arrays, strings, numbers, booleans, null), full Unicode with proper surrogate-pair handling, all escape sequences, and `jsonifier::raw_json_data` for preserving arbitrary sub-trees verbatim.
+This parser is 100% RFC8259 compliant. All types, including objects, arrays, strings, numbers, booleans, and nulls are supported, as is full Unicode with proper surrogate-pair handling, as well as all escape sequences.
 
 ### Flexible Parsing Modes
-- **Ordered parsing** (default) — fastest, assumes JSON keys arrive in declaration order
-- **Known-order parsing** — declaration order enforced, with a fused literal-match fast path for minified input
-- **Partial reading** — parse unordered or partial JSON structures
-- **Arbitrary data** — work with unknown JSON via `raw_json_data`
+- **Default parsing**: Uses our single-pass `scalar-structural iteration` mode.
+- **Known-order parsing**: Attempts to parse the keys as though they are arriving in the `jsonifier::core` declared order, falling back to a hash lookup only if a key does not appear to match in this order.
+- **Partial reading**: Parses unordered or partial JSON structures, using our [two-stage](Two-Stages.md) architecture.
+- **Arbitrary data**: Work with unknown JSON via `raw_json_data`.
+- **Generic (schema-free) parsing**: Lazy, simdjson (On Demand)-style parsing, with optimized out-of-order field access, JSON Pointers and `iterateMany` for NDJSON and comma-delimited streams.
 
 Every parsing-family test in the suite is run across all eight combinations of `partialRead`, `knownOrder`, and `nullTerminated`.
 
+### Choosing a Parsing Mode
+Jsonifier typically defaults to the fused path, unless you specify `partialRead == true` in the `parse_options`, in which case it runs the two-stage path.
+
+It seems to be that running the tape/two-stage method, when parsing in a schema-aware context, is more efficient for parsing some prettified, number-heavy documents, primarily on x86 architectures.
+
+We would say to enable `partialRead` whenever you are parsing documents that appear to run more rapidly with it than with our fused path, in the benchmarks presented in [Two Stages, On Demand](Two-Stages.md), or when tested on your own hardware.
+
+```cpp
+parser.parseJson(data, json);
+parser.parseJson<jsonifier::parse_options{ .minified = true }>(data, json);
+parser.parseJson<jsonifier::parse_options{ .partialRead = true }>(data, json);
+```
+
 ### Safety & Reliability
-Comprehensive error reporting with source location tracking, backed by a compact, purpose-built status-code model — parsing, validation, minification, and prettification each propagate failure immediately on the first error rather than continuing to walk a broken buffer. Configurable maximum nesting depth (`parse_options::maxDepth`, default 1024) guards against malicious or runaway input.
-
-Continuous integration runs AddressSanitizer and UndefinedBehaviorSanitizer on every push across every supported platform and compiler. The conformance test suite covers the full RFC8259 pass/fail battery — both the classic `jsonchecker` corpus and the full JSONTestSuite Y/N corpus — plus dedicated UTF-8 correctness tests including the full Markus Kuhn stress-test set, chunk/block-boundary crossings, unaligned-pointer sweeps, and an mmap page-boundary fault check.
+This library has comprehensive error reporting, where the source location, error-type (parsing, validation, minification, prettification), as well as the string-bytes from the error index are reported via our `error` class. The first error is reported and the process is aborted at that point.
 
 ---
 
-## CI/CD with unit-tests
+## Testing
 
-Jsonifier uses GitHub Actions to continuously test across multiple platforms and compilers with sanitizers enabled. The test suite is built on [rt-ut](https://github.com/nihilai-collective/rt-ut), fetched directly via CMake `FetchContent`, and runs on every push and pull request:
+We run CI across a multitude of test corpuses:
+- JSONTestSuite: 95 must-accept and 188 must-reject documents
+- jsonchecker: 27 pass and 77 fail documents
+- Markus Kuhn's UTF-8 stress test
+- fast_float number corpora: 295,293 values
+- 13 real-world documents, each minified and prettified
+- 27 round-trip documents
 
-```yaml
-name: unit-tests
-on:
-  push:
-    branches: [ "**" ]
-  pull_request:
-    branches: [ "**" ]
-  workflow_dispatch:
+Across our full platform matrix:
+- macOS + Clang
+- macOS + GCC
+- Ubuntu + Clang
+- Ubuntu + GCC
+- Windows + MSVC
 
-jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            compiler: clang
-            name: "Ubuntu Clang"
-          - os: ubuntu-latest
-            compiler: gcc
-            name: "Ubuntu GCC"
-          - os: macos-latest
-            compiler: clang
-            name: "macOS Clang"
-          - os: macos-latest
-            compiler: gcc
-            name: "macOS GCC"
-          - os: windows-latest
-            compiler: msvc
-            name: "Windows MSVC"
-    runs-on: ${{ matrix.os }}
-```
+For both our full SIMD-enabled backends and also our fallback backend.
 
-This ensures memory safety and undefined behavior detection across all supported platforms. Note that sanitizers are automatically disabled for the GCC-on-macOS combination (unsupported), and UBSan has no effect under MSVC (no equivalent runtime) — Clang-cl or a Clang/GCC build is needed for UBSan coverage there.
-
-The full suite passes on **Ubuntu (Clang/GCC), macOS (Clang/GCC), and Windows (MSVC)** on every push.
-
----
-
-## Comprehensive Test Suite
-
-Jsonifier includes an extensive test suite that runs on **every push** across **all supported platforms and compilers** with **ASAN and UBSAN** enabled where supported.
-
-### Test Categories
-
-| Test Category | Description |
-|---------------|-------------|
-| **Conformance Tests** | Full RFC8259 compliance testing against two corpora, each wired up independently: `conformance.hpp` drives the classic `jsonchecker` set (77 of 79 `fail*.json` on disk + all 27 `pass*.json`, each checked against a specific expected `parse_statuses` error), and `JSONTestSuite.hpp` drives the JSONTestSuite Y/N corpus (all 188 `n_*.json` + all 95 `y_*.json`; the `i_*.json` implementation-defined cases are intentionally unused). 387 documents total, each run across all eight `partialRead` / `knownOrder` / `nullTerminated` combinations |
-| **Round-Trip Tests** | 27 serialize → parse → compare cases covering primitives, raw pointers, `unique_ptr`, and nested objects, ensuring data integrity across all types |
-| **Float Validation** | 64 edge cases including denormals, subnormal boundaries, round-half-to-even cases, infinities, and extreme exponents |
-| **Integer Validation** | Bounds testing for signed (24 pass / 11 fail) and unsigned (16 pass / 11 fail) integers, from zero through the full int64/uint64 range |
-| **String Validation** | 35 pass cases (Unicode, escape sequences, control characters, multi-byte emoji, ZWJ sequences, surrogate pairs) and 26 fail cases (malformed escapes, invalid `\u` sequences, unterminated strings) |
-| **UTF-8 Validation** | The full Markus Kuhn UTF-8 stress-test corpus, standalone 1–4 byte sequence and chunk/block-boundary tests, second-byte boundary tests per lead-byte class, fused string-parser validation (escape-aware, surrogate-pair-aware), an unaligned-pointer sweep, an unaligned invalid-sequence sweep, an mmap page-boundary fault check, and a width-transition sweep across body lengths 24–224 |
-| **Bounds/Truncation** | Progressive truncation of full JSON payloads (Twitter, Discord, Canada, CitmCatalog, Apache Builds, GitHub Events, Google Maps, Instruments, Marine IK, Mesh, Random, Abc in/out-of-order) — 17 corpus files, minified and prettified, to validate graceful failure on malformed/truncated input |
-| **Parsing Tests** | Parse/serialize/minify/prettify/validate correctness across the full real-world payload suite, both minified and prettified, across all eight `partialRead` / `knownOrder` / `nullTerminated` combinations |
-| **Intrinsics Tests** | Direct correctness testing of the SIMD abstraction layer — comparison, bitmask, logical, saturating-subtract, shift, cross-register alignment, and load/store round-trips at every unaligned offset |
-| **Error Tests** | Construction, equality, line-number reporting, and control-character escaping of the error-reporting model |
-| **Type Coverage** | Primitives, containers (`vector`, `array`, `map`, `unordered_map`), tuples, `optional`, `shared_ptr`, enums, nested structs, renamed/escaped keys — 69 dedicated unit tests |
-| **Internal Containers & Utilities** | Direct correctness tests for the library's own building blocks — the fixed-size allocator, `jsonifier::array`, the tuple implementation and its iterator, the compile-time hash and hash-map generators, comparators, enum-name reflection, and the minifier/prettifier/printer output paths — 349 dedicated unit tests |
-
-### What Gets Tested
-
-- **69 dedicated unit tests** covering reflection, renamed fields, optionals, enums, `shared_ptr`, nested structs, containers, tuples, maps, and escaped keys
-- **349 additional unit tests** directly exercising the library's internal containers and utilities — allocator, `jsonifier::array`, tuple/iterator, compile-time hash and hash-map generation, comparators, enum-name reflection, and the minify/prettify/print output paths
-- **265 conformance fail cases + 122 pass cases** (77+27 from `jsonchecker`, 188+95 from JSONTestSuite), each asserting the exact expected `parse_statuses` value — 3,096 conformance assertions per platform across all eight configs
-- **27 round-trip tests** including edge cases (null, empty, large numbers, raw pointers, `unique_ptr`, special floats)
-- **64 float edge cases** (plus dedicated serialization-fidelity checks) and **24+16 int/uint pass cases** with **11+11 matching fail cases**, backed by separate digit-boundary/`toString` tests across all eight integer types
-- **35 string pass cases + 26 fail cases**, including full Unicode/emoji/ZWJ/escape coverage
-- **A full UTF-8 correctness gauntlet** — basic sequence tests, the complete Markus Kuhn stress corpus, second-byte boundary tests, fused string-parser tests, unaligned-pointer and unaligned-invalid-sequence sweeps, an mmap page-boundary fault check, and a width-transition sweep
-- **Direct SIMD intrinsics correctness tests**, independent of parsing, covering every primitive operation across all supported backends
-- **Memory safety** — No leaks, double-frees, or use-after-free (ASAN)
-- **Undefined behavior** — No signed overflow, null pointer dereference, or invalid casts (UBSAN)
-- **Bounds checking** — Proper, graceful handling of truncated/malformed input across the full real-world payload suite
-- **Unicode and emoji** — Full UTF-8 support, including ZWJ sequences and surrogate pairs
-- **Edge cases** — Infinity, NaN, denormal numbers, integer overflow boundaries
-
-Every parsing-family category above runs across all **eight** combinations of `partialRead`, `knownOrder`, and `nullTerminated`, and the full suite passes on **Ubuntu (GCC/Clang), macOS (GCC/Clang), and Windows (MSVC)**.
-
-### Running Tests Locally
-
-```bash
-git clone https://github.com/nihilai-collective/Jsonifier.git
-cd Jsonifier
-
-cmake -B build -DJSONIFIER_UNIT_TESTS=ON
-
-cmake -B build -DJSONIFIER_UNIT_TESTS=ON -DJSONIFIER_ASAN=ON -DJSONIFIER_UBSAN=ON
-
-cmake --build build --target jsonifier-unit-tests
-./build/unit-tests/jsonifier-unit-tests
-```
+See [Unit Tests](documentation/unit_tests.md).
 
 ---
 
@@ -214,7 +234,7 @@ template<> struct jsonifier::core<catalog> {
         makeJsonEntity<&value_type::schema_version, "schema-version">()>();
 };
 
-int main() {
+int32_t main() {
     jsonifier::jsonifier_core<> parser;
 
     catalog data;
@@ -228,56 +248,65 @@ int main() {
 }
 ```
 
-Note the `makeJsonEntity<&value_type::schema_version, "schema-version">()` — Jsonifier maps the C++-legal `schema_version` member to the kebab-case `"schema-version"` key in JSON entirely at compile time, with zero runtime cost.
+You should only include the publicly exposed `<jsonifier>` header, given that including any of our internal headers would likely cause unrelated code to become uncompilable.
 
-Warning: Include only <jsonifier>. Direct inclusion of internal headers may cause unrelated code in the including translation unit to become uncompilable.
+It would be best to leave the `jsonifier_core<>`'s template parameter as default unless you require larger or smaller default buffer sizes (such as when running in memory constrained environments or needing a headstart on massive allocations). See [Backends and the Core](documentation/cpu_architecture_selection.md#backends-and-the-core).
 
-The `jsonifier_core<>` type is now templated on an initial scratch-buffer size in bytes (default 1MB) — e.g. `jsonifier::jsonifier_core<4 * 1024 * 1024> parser;` for workloads that consistently deal with larger documents.
+---
+
+## Godbolt
+
+Some users may want to browse code along with the compiled assembly. The following examples use the Jsonifier trunk available on Compiler Explorer:
+
+- Schema-aware parsing: [Ice Lake (AVX-512)](https://godbolt.org/z/nzMP4qsMq), [Haswell (AVX2)](https://godbolt.org/z/69T5dqf55), [NEON](https://godbolt.org/z/r6a7qc8zM)
+- Schema-aware serializing: [Ice Lake (AVX-512)](https://godbolt.org/z/ce1jdvfzs), [Haswell (AVX2)](https://godbolt.org/z/YoEoq6YW8), [NEON](https://godbolt.org/z/Te4vjP44f)
 
 ---
 
 ## Documentation
 
 ### Getting Started
-- [Installation](documentation/Installation.md) — Install via vcpkg, CMake FetchContent, or source
-- [Quick Start](documentation/QuickStart.md) — Five-minute onramp with a working example
+- [Installation](documentation/installation.md): Install via vcpkg, CMake FetchContent, or source
+- [Quick Start](documentation/quickstart.md): Five-minute onramp with a working example
 
 ### Core Usage
-- [Reflection](documentation/Reflection.md) — Registering structures with compile-time reflection
-- [Serializing & Parsing](documentation/Usage_Serializing_Parsing.md) — Complete serialization/parsing guide
-- [Validating](documentation/Validating.md) — JSON validation against RFC standards
+- [Reflection](documentation/reflection.md): Registering structures with compile-time reflection
+- [Serializing & Parsing](documentation/usage_serializing_parsing.md): Complete serialization/parsing guide
+- [Validating](documentation/validating.md): JSON validation against RFC standards
 
 ### Optimization
-- [Known Order Parsing](documentation/Known_Order.md) — Guaranteed-order optimization for hot paths
-- [Optimizing For Minified JSON](documentation/Optimizing_For_Minified_Json.md) — Boost performance for minified input
-- [Partial Reading](documentation/PartialReading.md) — Parse unordered or partial JSON structures
-- [CPU Architecture Selection](documentation/CPU_Architecture_Selection.md) — Manual CPU instruction set configuration, including SVE2 and cross-compilation overrides
+- [Known Order Parsing](documentation/known_order.md): Guaranteed-order optimization for hot paths
+- [Optimizing For Minified JSON](documentation/optimizing_for_minified_json.md): Boost performance for minified input
+- [Partial Reading](documentation/partial_reading.md): Parse unordered or partial JSON structures
+- [CPU Architecture Selection](documentation/cpu_architecture_selection.md): Configure-time backend selection, stage-1 step tuning, and manual CPU instruction set configuration, including SVE2 and cross-compilation overrides
 
 ### Output Formatting
-- [Prettifying](documentation/Prettifying.md) — Pretty-print JSON with customizable indentation
-- [Minifying](documentation/Minifying.md) — Minify JSON for compact output
+- [Prettifying](documentation/prettifying.md): Pretty-print JSON with customizable indentation
+- [Minifying](documentation/minifying.md): Minify JSON for compact output
 
 ### Advanced Topics
-- [UTF-8 Validation](documentation/UTF8_Validation.md) — Cross-SIMD-width validation architecture
-- [Error Handling](documentation/Errors.md) — Detailed error reporting and handling
-- [Excluding Keys at Runtime](documentation/Excluding_Keys.md) — Dynamic key exclusion during serialization
-- [Parsing Arbitrary Data](documentation/Parsing_Arbitrary_Data.md) — Working with unknown JSON structures
+- [UTF-8 Validation](documentation/utf8_validation.md): Cross-SIMD-width validation architecture
+- [Error Handling](documentation/errors.md): Detailed error reporting and handling
+- [Excluding Keys at Runtime](documentation/excluding_keys.md): Dynamic key exclusion during serialization
+- [Parsing Arbitrary Data](documentation/parsing_arbitrary_data.md): Working with unknown JSON structures
+- [Generic Parsing](documentation/generic_parsing.md): Schema-free, On Demand-style parsing and NDJSON or comma-delimited streams
+- [Unit Tests](documentation/unit_tests.md): CI matrix, running tests locally, and everything the suite covers
 
 ---
 
 ## Requirements
 
 - CMake 3.28 or later
-- C++20 compliant compiler (MSVC 2022+, GCC 11+, Clang 16+)
+- C++23 compliant compiler (MSVC 2022 v19.40+, GCC 14+, Clang 18+)
 - Supported CPU (x64, ARM64 with NEON or SVE2*)
 
-<sub>* SVE2 support is experimental — see the CPU Architecture Support section above.</sub>
+<sub>* SVE2 support is experimental; see the CPU Architecture Support section above.</sub>
 
 ---
 
 ## License
 
-This library is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
+This library is licensed under the MIT License. See the [LICENSE](License.md) file for details.
 
 ---
 
@@ -285,11 +314,11 @@ This library is licensed under the MIT License. See the [LICENSE](LICENSE) file 
 
 - SIMD parsing techniques inspired by [simdjson](https://github.com/simdjson/simdjson)
 - Reflection interface inspired by [Glaze](https://github.com/stephenberry/glaze)
-- Dragonbox algorithm for float conversion
+- [zmij](https://github.com/vitaut/zmij) for shortest round-trip float serialization
 - FastFloat for number parsing
 - Unit test harness: [rt-ut](https://github.com/nihilai-collective/rt-ut)
 - Raymond, because, Thanks.
-- Paul Mandarino. "Back yourself up, back your words up."
+- Paul M. "Back yourself up, back your words up." 
 
 ---
 
@@ -298,5 +327,3 @@ This library is licensed under the MIT License. See the [LICENSE](LICENSE) file 
 Contributions are welcome! Please feel free to submit pull requests or open issues on GitHub.
 
 ---
-
-**Star this repository if you find it useful!** ⭐
