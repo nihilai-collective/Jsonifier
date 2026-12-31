@@ -59,17 +59,6 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 	#endif
 	};
 
-	struct unescaped_collector {
-		JSONIFIER_INLINE static uint64_t impl(const simd_array_t in01) noexcept {
-			static constexpr uint8x16_t bitMask{ 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80 };
-			uint8x16_t sum0{ vpaddq_u8(vandq_u8(in01.template get<0>(), bitMask), vandq_u8(in01.template get<1>(), bitMask)) };
-			uint8x16_t sum1{ vpaddq_u8(vandq_u8(in01.template get<2>(), bitMask), vandq_u8(in01.template get<3>(), bitMask)) };
-			sum0 = vpaddq_u8(sum0, sum1);
-			sum0 = vpaddq_u8(sum0, sum0);
-			return vgetq_lane_u64(vreinterpretq_u64_u8(sum0), 0);
-		}
-	};
-
 	struct ws_collector {
 		JSONIFIER_INLINE static uint64_t impl(const simd_array_t in01, const jsonifier_simd_int_t whitespaceTableLocal) noexcept {
 			const uint8x16_t d00{ in01.template get<0>() };

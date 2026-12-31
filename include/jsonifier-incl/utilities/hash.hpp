@@ -10,48 +10,7 @@
 
 namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
-	struct xoshiro256 {
-		inline constexpr xoshiro256() noexcept {
-			static constexpr auto x{ 0x9E3779B185EBCA87ull >> 12ull };
-			static constexpr auto x01{ x ^ x << 25ull };
-			static constexpr auto x02{ x01 ^ x01 >> 27ull };
-			uint64_t s{ x02 * 0x2545F4914F6CDD1Dull };
-			for (uint64_t y{ 0 }; y < 4; ++y) {
-				state[y] = splitmix64(s);
-			}
-		}
-
-		inline constexpr uint64_t rotl(const uint64_t x, const uint64_t k) const noexcept {
-			return (x << k) | (x >> (64ull - k));
-		}
-
-		inline constexpr uint64_t splitmix64(uint64_t& seed64) const noexcept {
-			uint64_t result{ seed64 += 0x9E3779B97F4A7C15ull };
-			result = (result ^ (result >> 30ull)) * 0xBF58476D1CE4E5B9ull;
-			result = (result ^ (result >> 27ull)) * 0x94D049BB133111EBull;
-			return result ^ (result >> 31ull);
-		}
-
-		inline constexpr uint64_t operator()() noexcept {
-			const uint64_t result{ rotl(state[1ull] * 5ull, 7ull) * 9ull };
-			const uint64_t t{ state[1ull] << 17ull };
-
-			state[2ull] ^= state[0ull];
-			state[3ull] ^= state[1ull];
-			state[1ull] ^= state[2ull];
-			state[0ull] ^= state[3ull];
-
-			state[2ull] ^= t;
-
-			state[3ull] = rotl(state[3ull], 45ull);
-
-			return result;
-		}
-
-		uint64_t state[4]{};
-	};
-
-	// These PRNs were generated using the above algorithm.
+	// These PRNs were generated using xoshiro256**.
 	inline constexpr array<uint64_t, 135ULL> prns{ { 1033321092324544984ull, 2666561049963377653ull, 3901177690447069239ull, 4218182233242110882ull, 5911765535454950103ull,
 		6788651254494793497ull, 7100864855074445223ull, 8121427956336305945ull, 9038010914689427860ull, 14840306302415334885ull, 2861875790078914964ull, 3162274379479658823ull,
 		4716213344225307449ull, 540950270129450019ull, 6138393194460717092ull, 7344427311844191385ull, 8475133706542525636ull, 9707373313909664576ull, 13125261184447140558ull,

@@ -12,39 +12,8 @@
 #include <jsonifier-incl/simd/add_tape_values.hpp>
 #include <jsonifier-incl/simd/avx_stage1.hpp>
 #include <jsonifier-incl/simd/neon_stage1.hpp>
-#include <jsonifier-incl/core/fastio.hpp>
 
 namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
-
-	inline void printBitsAligned(uint64_t bits, const char* label, read_buffer_ptr str = nullptr, uint64_t len = 0) noexcept {
-		cout << label << ":" << endl;
-		if (str && len > 0) {
-			cout << "STR:  ";
-			for (uint64_t i{ 0 }; i < std::min<uint64_t>(len, 64); ++i) {
-				char c{ static_cast<char>(str[i]) };
-				if (c == '\n' || c == '\r' || c == '\t') {
-					c = ' ';
-				}
-				cout << c;
-			}
-			cout << endl;
-		}
-		cout << "BITS: ";
-		for (uint64_t i{ 0 }; i < 64; ++i) {
-			cout << ((bits >> i) & 1ULL);
-		}
-		cout << endl;
-		cout << "IDX:  ";
-		for (uint64_t i{ 0 }; i < 64; ++i) {
-			cout << (i % 10);
-		}
-		cout << endl;
-		cout << "TENS: ";
-		for (uint64_t i{ 0 }; i < 64; ++i) {
-			cout << ((i / 10) % 10);
-		}
-		cout << endl << endl;
-	}
 
 	template<typename integer_sequence> struct tail_block_steps;
 
@@ -206,10 +175,6 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	};
 
 	struct rope_block {
-		JSONIFIER_INLINE uint64_t nonQuoteOutsideString(uint64_t mask) const noexcept {
-			return mask & outsideString;
-		}
-
 		JSONIFIER_INLINE uint64_t notStringTail() const noexcept {
 			return outsideString ^ quotes;
 		}

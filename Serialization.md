@@ -1,7 +1,6 @@
 # Jsonifier Serialization: Design and Performance
 
-**Nihilai Collective Corp: Engineering Papers**  
-*Nihilai Collective Corp*  
+*[Nihilai Collective](https://nihilai-collective.net)*  
 *Jsonifier, December 2026*  
 
 ---

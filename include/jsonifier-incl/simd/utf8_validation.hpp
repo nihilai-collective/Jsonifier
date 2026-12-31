@@ -221,8 +221,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<typename simd_type_new> struct utf8_register_validator {
 		static constexpr uint64_t bytesProcessed{ sizeof(typename simd_type_new::type) };
-		using simd_type		  = typename simd_type_new::type;
-		using simd_type_alias = simd_type;
+		using simd_type = typename simd_type_new::type;
 
 		JSONIFIER_INLINE utf8_register_validator(utf8_validation_state& stateNew) noexcept : state{ stateNew } {
 			error = simd_type{};

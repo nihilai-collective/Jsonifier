@@ -614,10 +614,6 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		}
 	}
 
-	template<typename value_type> consteval hash_map_types classifyMapType() noexcept {
-		return mapConstructionData<value_type>.hash_map_type;
-	}
-
 	struct hash_map_type_tracker {
 		JSONIFIER_INLINE void addType(const string& typeName, hash_map_types hash_map_type) {
 			types[typeName] = hash_map_type;

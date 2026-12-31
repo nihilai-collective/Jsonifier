@@ -1,7 +1,6 @@
 # Schema-Free, On Demand: Generic JSON Parsing in Jsonifier
 
-**Nihilai Collective Corp: Engineering Papers**  
-*Nihilai Collective Corp*  
+*[Nihilai Collective](https://nihilai-collective.net)*  
 *Jsonifier, December 2026*  
 
 ---

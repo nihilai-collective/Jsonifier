@@ -28,7 +28,6 @@ Jsonifier uses SIMD structural indexing and compile-time perfect hash maps to re
 * **Faster reads:** geometric-mean parse throughput is 1.44x to 1.70x that of Glaze, 1.36x to 1.74x that of simdjson On Demand, and 1.31x to 1.53x that of simdjson's C++26 reflection reader on every GCC build.
 * **Faster writes:** geometric-mean serialization throughput is 2.27x to 3.39x that of Glaze and 4.30x to 4.86x that of simdjson's C++26 reflection writer.
 * **Generic (schemaless) parsing:** 4539 wins, 47 ties, and 78 losses in 4664 head-to-head tests against simdjson On Demand, running 1.27x to 1.54x faster across all 11 builds.
-* **Portable:** CI-verified on GCC, Clang, and MSVC, on both the detected SIMD backend (whatever the runner's CPU supports, such as AVX-512 on x86-64 or NEON on arm64 macOS) and the pure-scalar fallback.
 * **Strict:** fully [RFC8259](https://datatracker.ietf.org/doc/html/rfc8259) compliant.
 
 <!-- dashboard:start -->
@@ -113,89 +112,92 @@ It achieves this through the usage of [SIMD instructions](./include/jsonifier-in
 
 ---
 
-> **Android:** `JSONIFIER_PLATFORM_ANDROID` is detected and handled distinctly from `JSONIFIER_PLATFORM_LINUX` (separate `mmap`/`unistd.h` wiring, its own entry in the supported-platform check), for NDK cross-compilation. It is not part of the CI matrix above, so treat it as best-effort rather than continuously verified.
-
 ## CPU Architecture Support
 
-Jsonifier automatically detects and optimizes for your CPU architecture:
+Supported backends: AVX-512 (F + BW + VBMI2), AVX2, AVX, NEON, SVE2 (experimental) and a scalar fallback.
 
-- **x64 / AMD64**: 64-bit extension of x86 with enhanced memory addressing
-- **AVX**: 128-bit vector registers for SIMD operations
-- **AVX2**: 256-bit vector registers with additional integer operations
-- **AVX-512**: 512-bit vector registers for maximum parallelism (requires F + BW + VBMI2 support detected together)
-- **PCLMULQDQ**: carry-less multiplication support, detected and used where available
-- **ARM-NEON**: SIMD instructions for ARM processors
-- **ARM-SVE2**: scalable vector extensions for ARM processors ⚠️ **experimental**: the SVE2 backend is new and still under active development; a handful of parsing cases are not yet handled correctly. NEON remains the recommended path for production ARM builds until SVE2 correctness is fully verified. Feedback and bug reports on SVE2-specific behavior are very welcome.
+We chose to pick the CPU at configure time instead of at runtime, to allow for easier force-inlining of the various functions without having to rely on virtual tables or runtime branches.
 
-Exactly one SIMD backend is compiled into each build, chosen at configure time; nothing is selected at run time. A binary configured for AVX-512 requires AVX-512 on every machine that runs it, so configure for the lowest tier you need to support when distributing to mixed hardware. Pass `-DJSONIFIER_SIMD_TIER=AVX2` (or `AVX`, `NEON`, `NONE`, ...) at configure time to build a lower tier than the one detected. See [One tier per build](documentation/cpu_architecture_selection.md#one-tier-per-build).
+If you are shipping to other people's machines, you need to make sure to only compile for the highest backend that all of them support, or check out our [jsonifier/clickhouse](https://github.com/nihilai-collective/Jsonifier/tree/clickhouse) branch for compiling "multiple backends" into a single binary, to be chosen from at runtime.
 
-Manual configuration and cross-compilation are supported by defining `JSONIFIER_CPU_INSTRUCTIONS` (plus `JSONIFIER_SVE2_VECTOR_BITS` for SVE2 targets) at CMake configure time, which replaces the detected feature bits with the target's. See [Overriding the Detected Features](documentation/cpu_architecture_selection.md#overriding-the-detected-features).
+```bash
+cmake -B build -DJSONIFIER_SIMD_TIER=AVX2
+```
+
+SVE2 seems to parse incorrectly for a handful of the documents in our benchmark corpus, so use it with this in mind.
+
+If you want to run this on Android, build it with a proper cross-compiler, and make sure to build with the NEON backend if you want to ensure proper unit-tested kernels. Android itself is not part of our CI.
+
+See [One tier per build](documentation/cpu_architecture_selection.md#one-tier-per-build) and [Overriding the Detected Features](documentation/cpu_architecture_selection.md#overriding-the-detected-features).
 
 ---
 
 ## Features
 
 ### Compile-Time Reflection
-Structures are registered via template specialization using member pointers as non-type template parameters. No macros, no code generation, no runtime type registry; the entire schema is known to the compiler, which means key lookups collapse into compile-time hash-map dispatch and dead branches get eliminated before they exist. Custom JSON key names (kebab-case, digit-prefixed, reserved words) are handled at compile time via `makeJsonEntity<&member, "custom-name">()` with zero runtime overhead.
+Structs are registered via template specialization using member pointers as NTTPs (non-type template parameters). This allows us to know the entire schema at compile time, which means that key lookups are either resolved through our `knownOrder` optimization, or via compile-time hashmap lookups. You can also choose custom JSON key names using our `makeJsonEntity<&class::member, "custom-name">()` function.
 
-### SIMD-Accelerated Stage-1
-Structural indexing runs through a batched-drain, fused-scan architecture: character classification, quote-scope tracking, and UTF-8 validation happen in the same pass over the input, with cross-SIMD-width validation state carried between blocks via a dedicated register-scoped validator. The structural index itself is stored as a compact array of offsets into the source buffer rather than raw pointers, keeping the index footprint small and cache-friendly. Everything the compiler can know statically about the target architecture (cache-line size, vector width, alignment) is baked into the binary as constexpr.
+### Structural Indexing
+Structural indexing is run through what we call a [batched-drain, fused-scan](Batched-Drain.md) architecture, which is when you scan the input document to detect the indexes of structural characters. This collection of indices is stored as an array of offsets into the source buffer, as `uint32_t` values.
 
-### UTF-8 Validation, By Default
-Full UTF-8 validation runs as part of every parse, always, built on a Lemire/simdjson-derived table-lookup validator with both a bulk-buffer path and a streaming, register-scoped path that carries state across chunk boundaries. Validation is fused directly into string scanning rather than requiring a separate pass. Correctness is backed by the full Markus Kuhn UTF-8 stress-test corpus, alignment-sweep fuzzing, and page-boundary overrun checks.
+### UTF-8 Validation
+The bytes only need to be validated as valid UTF-8 inside of the strings because, by definition, every other value that gets parsed gets validated as valid UTF-8, whether you are validating that it is a valid number, null, bool, or structural. So Jsonifier's stage 1 does no UTF-8 validation. A string is validated when it is read, and there is no option to turn it off.
 
-### Purpose-Built Hash Maps
-Key lookups during parsing use compile-time-generated hash maps. Structs with 0, 1, 2, or 3 fields get dedicated maps; larger ones fall through a compile-time cascade (single distinguishing byte, first byte plus unique column, unique byte plus length, unique column per length, and finally a seeded SIMD full-key hash) until one produces a collision-free table. No bucket walks; the lookup is generated for the specific set of keys your struct declares.
+Jsonifier only checks the strings that you read. Run `validateUtf8` over the document if you need all of its bytes checked, or `validateJson` if you need the whole document validated. See [Batched Drain, Fused Scan](Batched-Drain.md) for more.
+
+### Compile-Time Hash Maps
+When parsing in a way that uses our compile-time hashmaps, structs each get a dedicated style of hashmap depending on the "profile" of keys, where small structs (0, 1, 2, or 3 members) get simple lookups, and larger ones fall through a cascade of increasingly "elaborate" maps that allow for more complex member structures to be mapped.
 
 ### Complete JSON Support
-Full RFC8259 compliance. All types (objects, arrays, strings, numbers, booleans, null), full Unicode with proper surrogate-pair handling, all escape sequences, and `jsonifier::raw_json_data` for preserving arbitrary sub-trees verbatim.
+This parser is 100% RFC8259 compliant. All types, including objects, arrays, strings, numbers, booleans, and nulls are supported, as is full Unicode with proper surrogate-pair handling, as well as all escape sequences.
 
 ### Flexible Parsing Modes
-- **Default parsing**: single pass over the raw buffer, compile-time hash-map key dispatch, keys accepted in any order
-- **Known-order parsing**: tries the declaration-order key first, then a self-tuning per-position memo, then the hash map; adds a fused literal-match fast path for minified input
-- **Partial reading**: parse unordered or partial JSON structures
-- **Arbitrary data**: work with unknown JSON via `raw_json_data`
-- **Generic (schema-free) parsing**: lazy, On Demand-style `jsonifier_core::iterate` with re-readable values, out-of-order field access, JSON Pointers and `iterateMany` for NDJSON and comma-delimited streams
+- **Default parsing**: Uses our single-pass `scalar-structural iteration` mode.
+- **Known-order parsing**: Attempts to parse the keys as though they are arriving in the `jsonifier::core` declared order, falling back to a hash lookup only if a key does not appear to match in this order.
+- **Partial reading**: Parses unordered or partial JSON structures, using our [two-stage](Two-Stages.md) architecture.
+- **Arbitrary data**: Work with unknown JSON via `raw_json_data`.
+- **Generic (schema-free) parsing**: Lazy, simdjson (On Demand)-style parsing, with optimized out-of-order field access, JSON Pointers and `iterateMany` for NDJSON and comma-delimited streams.
 
 Every parsing-family test in the suite is run across all eight combinations of `partialRead`, `knownOrder`, and `nullTerminated`.
 
 ### Choosing a Parsing Mode
-Full-document parses can take either the default fused single-pass path or the two-stage (stage-1 tape + stage-2) path, selected with `partialRead = true`. Which one is faster depends on whether your input is indented and which SIMD backend you are on. The [Two Stages, On Demand](Two-Stages.md) whitepaper measures both paths in one binary across 245 tests on five builds; its results suggest:
+Jsonifier typically defaults to the fused path, unless you specify `partialRead == true` in the `parse_options`, in which case it runs the two-stage path.
 
-| Input | x86 (AVX2 / AVX-512) | ARM (NEON) |
-|---|---|---|
-| POD-type values | Fused (default): won all 15 | Fused (default): won all 10 |
-| Minified documents | Fused (default) + `minified = true`: won 61 of 66 | Fused (default) + `minified = true`: won all 44 |
-| Prettified documents | Two-stage (`partialRead = true`): won 63 of 66 | Fused (default): won 34 of 44 |
+It seems to be that running the tape/two-stage method, when parsing in a schema-aware context, is more efficient for parsing some prettified, number-heavy documents, primarily on x86 architectures.
+
+We would say to enable `partialRead` whenever you are parsing documents that appear to run more rapidly with it than with our fused path, in the benchmarks presented in [Two Stages, On Demand](Two-Stages.md), or when tested on your own hardware.
 
 ```cpp
-// Minified input, any architecture
-parser.parseJson<jsonifier::parse_options{ .minified = true }>(data, json);
-
-// Prettified input on x86
-parser.parseJson<jsonifier::parse_options{ .partialRead = true }>(data, json);
-
-// Prettified input on NEON
 parser.parseJson(data, json);
+parser.parseJson<jsonifier::parse_options{ .minified = true }>(data, json);
+parser.parseJson<jsonifier::parse_options{ .partialRead = true }>(data, json);
 ```
 
-Notes from the data:
-- The five minified documents the tape won on x86 were all under MSVC (Marine IK and Marine IK Reverse among them), so MSVC users parsing number-heavy minified input may want to benchmark both paths.
-- On x86 the two-stage path wins prettified documents by up to roughly 45%; on NEON the fused path wins most of them, with GCC leaning a little more toward the tape than Clang.
-- If you control the producer, `minifyJson` once and parse with `minified = true`: minified input on the fused path is the fastest combination on every platform measured.
-- Add `knownOrder = true` when keys arrive in declaration order (see [Known Order Parsing](documentation/known_order.md)).
-- Jsonifier does not yet pick the path automatically from architecture, compiler or indentation, so this choice is yours to make.
-
 ### Safety & Reliability
-Comprehensive error reporting with source location tracking, backed by a compact, purpose-built status-code model: parsing, validation, minification, and prettification each propagate failure immediately on the first error rather than continuing to walk a broken buffer. Configurable maximum nesting depth (`parse_options::maxDepth`, default 1024) guards against malicious or runaway input.
-
-Continuous integration runs AddressSanitizer and UndefinedBehaviorSanitizer on every push across every supported platform and compiler. The conformance test suite covers the full RFC8259 pass/fail battery (both the classic `jsonchecker` corpus and the full JSONTestSuite Y/N corpus) through both the typed and generic parsers, plus dedicated UTF-8 correctness tests including the full Markus Kuhn stress-test set, chunk/block-boundary crossings, unaligned-pointer sweeps, and an mmap page-boundary fault check.
+This library has comprehensive error reporting, where the source location, error-type (parsing, validation, minification, prettification), as well as the string-bytes from the error index are reported via our `error` class. The first error is reported and the process is aborted at that point.
 
 ---
 
 ## Testing
 
-Every push runs the full unit-test suite on Ubuntu (Clang/GCC), macOS (Clang/GCC), and Windows (MSVC), with ASan and UBSan enabled where supported, once with the detected SIMD backend and once more as a pure-scalar build (`JSONIFIER_CPU_INSTRUCTIONS=0`). See [Unit Tests](documentation/unit_tests.md) for the CI setup, how to run the tests locally, and a breakdown of every test suite.
+We run CI across a multitude of test corpuses:
+- JSONTestSuite: 95 must-accept and 188 must-reject documents
+- jsonchecker: 27 pass and 77 fail documents
+- Markus Kuhn's UTF-8 stress test
+- fast_float number corpora: 295,293 values
+- 13 real-world documents, each minified and prettified
+- 27 round-trip documents
+
+Across our full platform matrix:
+- macOS + Clang
+- macOS + GCC
+- Ubuntu + Clang
+- Ubuntu + GCC
+- Windows + MSVC
+
+For both our full SIMD-enabled backends and also our fallback backend.
+
+See [Unit Tests](documentation/unit_tests.md).
 
 ---
 
@@ -246,11 +248,9 @@ int32_t main() {
 }
 ```
 
-Note the `makeJsonEntity<&value_type::schema_version, "schema-version">()`: Jsonifier maps the C++-legal `schema_version` member to the kebab-case `"schema-version"` key in JSON entirely at compile time, with zero runtime cost.
+You should only include the publicly exposed `<jsonifier>` header, given that including any of our internal headers would likely cause unrelated code to become uncompilable.
 
-Warning: Include only <jsonifier>. Direct inclusion of internal headers may cause unrelated code in the including translation unit to become uncompilable.
-
-The `jsonifier_core<>` type is templated on an initial scratch-buffer size in bytes (default 1MB), e.g. `jsonifier::jsonifier_core<4 * 1024 * 1024> parser;` for workloads that consistently deal with larger documents. It is compiled for the single SIMD tier configured at build time, so a binary configured for AVX-512 requires AVX-512 on every machine that runs it. See [Backends and the Core](documentation/cpu_architecture_selection.md#backends-and-the-core).
+It would be best to leave the `jsonifier_core<>`'s template parameter as default unless you require larger or smaller default buffer sizes (such as when running in memory constrained environments or needing a headstart on massive allocations). See [Backends and the Core](documentation/cpu_architecture_selection.md#backends-and-the-core).
 
 ---
 
@@ -327,5 +327,3 @@ This library is licensed under the MIT License. See the [LICENSE](License.md) fi
 Contributions are welcome! Please feel free to submit pull requests or open issues on GitHub.
 
 ---
-
-*The contents of the documentation in this project were mostly generated with Claude Opus 5.5, then reviewed by an engineer. The code in this project was "AI Assisted" according to [this definition](https://nihilai-collective.net/how-we-work#ai-assisted-vs-ai-generated)*

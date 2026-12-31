@@ -1234,10 +1234,6 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			}
 		};
 
-		template<bool negative, integer_types v_type> JSONIFIER_INLINE bool exceedsLimit(v_type value, uint8_t last) noexcept {
-			return static_cast<uint64_t>(value) > static_cast<uint64_t>(compVals<v_type, negative>[last]);
-		}
-
 	}
 
 	template<typename value_type, bool negative>

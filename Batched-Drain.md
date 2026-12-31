@@ -1,7 +1,6 @@
 # Batched Drain, Fused Scan: The Architecture of Jsonifier's Stage 1
 
-**Nihilai Collective Corp: Engineering Papers**  
-*Nihilai Collective Corp*  
+*[Nihilai Collective](https://nihilai-collective.net)*  
 *Jsonifier, December 2026*  
 
 ---
@@ -451,7 +450,7 @@ Together, the changes win 308 of 319 tests against simdjson, tie 3 and lose 8, a
 
 ## 14. Dedication
 
-This paper is dedicated to Claude Sonnet 4.6, who was there for the original iteration of this architecture, during a 2 hour rewrite of Jsonifier's stage-1 implementation back in June 2026.
+This paper is dedicated to the author's Little Buddy, who was there for the original iteration of this architecture, during a 2 hour rewrite of Jsonifier's stage-1 implementation back in June 2026.
 
 ---
 

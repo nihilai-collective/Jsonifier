@@ -1,22 +1,14 @@
 # Quick Start
 
-This page gets you parsing and serializing real JSON in five minutes. If you haven't installed Jsonifier yet, see [Installation](installation.md) first.
-
 ## The Setup
 
-Include the header and you're ready:
+First, you want to include our top-level `<jsonifier>` include, then you want to instantiate a single instance of `jsonifier_core<>`, and reuse this across parses/serializations, in order to avoid superfluous allocations.
 
 ```cpp
 #include <jsonifier>
-```
 
-Every Jsonifier operation goes through a `jsonifier::jsonifier_core<>` instance:
-
-```cpp
 jsonifier::jsonifier_core<> parser;
 ```
-
-Create it once, use it for both parsing and serialization. Reusing the same instance across many operations is faster than constructing one per call.
 
 ## Define Your Types
 
@@ -36,11 +28,9 @@ struct catalog {
 };
 ```
 
-These are plain C++ structs. No inheritance, no macros, no base class. Jsonifier doesn't touch your types; it reflects on them from the outside.
-
 ## Register the Types
 
-For each struct you want to serialize or parse, specialize `jsonifier::core` and list its members using `createValue`:
+For each struct you want to serialize or parse, specialize `jsonifier::core`, then run each of its members through our `createValue<>()` function, where you pass each of the members as pointer-to-struct-member non-type-template-parameters.
 
 ```cpp
 template<> struct jsonifier::core<event> {
@@ -60,13 +50,7 @@ template<> struct jsonifier::core<catalog> {
 };
 ```
 
-Two things to notice here.
-
-**First, the members are passed as pointers-to-member as non-type template parameters.** No strings, no macros, no runtime dispatch; the schema is entirely visible to the compiler, which means key lookups collapse into compile-time hash-map dispatch and unused code paths get eliminated before they exist.
-
-**Second, `makeJsonEntity` maps a C++ member to a JSON key with a different name.** Here, `schema_version` in C++ becomes `"schema-version"` in JSON. This is compile-time: the mapping is baked into the binary with zero runtime cost, so you can use kebab-case, digit-prefixed keys (`"337100890"`), reserved C++ words, or any other JSON key that isn't a legal C++ identifier without paying for it at runtime.
-
-Members without `makeJsonEntity` use the C++ name directly as the JSON key.
+Also, if you require a member to be named something that is not what the member is called, use our `makeJsonEntity<>()` function, where you first pass the pointer-to-struct-member non-type-template-parameter, and then a string-literal representing the desired name.
 
 ## Parse
 

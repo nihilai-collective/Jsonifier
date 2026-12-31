@@ -169,10 +169,6 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 		return vcgtq_u8(other, value);
 	}
 
-	template<uint64_t index, simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE uint64_t opExtractu64(const simd_int_t01 value) noexcept {
-		return vgetq_lane_u64(vreinterpretq_u64_u8(value), index);
-	}
-
 	template<simd_int_128_types simd_int_t01, simd_int_128_types simd_int_t02>
 	[[maybe_unused]] JSONIFIER_INLINE auto opShuffle(const simd_int_t01 value, const simd_int_t02 other) noexcept {
 		const auto bitMask{ vdupq_n_u8(0x0F) };

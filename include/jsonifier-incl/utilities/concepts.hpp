@@ -62,8 +62,6 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		{ value.flush() } -> std::same_as<std::remove_cvref_t<value_type>&>;
 	};
 
-	template<typename context_type> using context_iterator_t = typename context_type::iterator_type;
-
 	template<typename value_type>
 	concept simd_int_512_types = sizeof(value_type) == 64;
 	template<typename value_type>
@@ -328,15 +326,11 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	concept same_character_size_types = requires { sizeof(typename base_t<value_type01>::value_type) == sizeof(typename base_t<value_type02>::value_type); } &&
 		string_types<value_type01> && string_types<value_type02>;
 
-	template<typename value_type> inline constexpr bool hasSizeEqualToZero{ std::tuple_size_v<base_t<value_type>> == 0 };
-
 	template<typename value_type>
 	concept skip_or_always_null_types = skip_types<value_type> || always_null_types<value_type>;
 
 	template<typename value_type>
 	concept tuple_types = requires { std::tuple_size<base_t<value_type>>::value; } && !data_accessible_types<value_type>;
-
-	template<typename value_type> using decay_keep_volatile_t = std::remove_const_t<remove_reference_t<value_type>>;
 
 	template<typename value_type>
 	concept optional_types = requires(base_t<value_type> opt) {
@@ -395,12 +389,6 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<typename value_type>
 	concept eq_0_types = base_t<value_type>::length == 0;
-
-	template<typename value_type>
-	concept gt_0_lte_8_types = base_t<value_type>::length > 0 && base_t<value_type>::length <= 8;
-
-	template<typename value_type>
-	concept gt_8_types = base_t<value_type>::length > 8;
 
 	template<typename value_type>
 	concept eq_1_types = base_t<value_type>::length == 1;

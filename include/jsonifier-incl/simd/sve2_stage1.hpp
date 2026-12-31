@@ -28,8 +28,6 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 		return shiftAmounts[index % shiftAmounts.size()];
 	}
 
-	alignas(16) inline constexpr uint8_t sve2BitMaskPattern[16]{ 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80 };
-
 	struct prefix_xor_op {
 		using ones_type = uint64x1_t;
 
@@ -68,12 +66,6 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 		return vgetq_lane_u64(vreinterpretq_u64_u8(sum0), 0);
 	}
 
-	JSONIFIER_INLINE uint64_t sve2CollapseToBitmask(const jsonifier_simd_int_t match0, const jsonifier_simd_int_t match1, const jsonifier_simd_int_t match2,
-		const jsonifier_simd_int_t match3, const jsonifier_simd_int_t bitMask) noexcept {
-		const auto pg{ svptrue_b8() };
-		return sve2CollapseMasked(svand_u8_x(pg, match0, bitMask), svand_u8_x(pg, match1, bitMask), svand_u8_x(pg, match2, bitMask), svand_u8_x(pg, match3, bitMask));
-	}
-
 	JSONIFIER_INLINE jsonifier_simd_int_t sve2BitMask() noexcept {
 		return svreinterpret_u8_u64(svdup_n_u64(0x8040201008040201ULL));
 	}
@@ -97,15 +89,6 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 			return sve2CollapseMasked(svand_u8_z(svmatch_u8(pg, in01.template get<0>(), opChars), bitMask, bitMask),
 				svand_u8_z(svmatch_u8(pg, in01.template get<1>(), opChars), bitMask, bitMask), svand_u8_z(svmatch_u8(pg, in01.template get<2>(), opChars), bitMask, bitMask),
 				svand_u8_z(svmatch_u8(pg, in01.template get<3>(), opChars), bitMask, bitMask));
-		}
-	};
-
-	struct unescaped_collector {
-		JSONIFIER_INLINE static uint64_t impl(const simd_array_t in01) noexcept {
-			const auto pg{ svptrue_b8() };
-			const auto bitMask{ sve2BitMask() };
-			return sve2CollapseMasked(svand_u8_x(pg, in01.template get<0>(), bitMask), svand_u8_x(pg, in01.template get<1>(), bitMask),
-				svand_u8_x(pg, in01.template get<2>(), bitMask), svand_u8_x(pg, in01.template get<3>(), bitMask));
 		}
 	};
 
@@ -135,11 +118,6 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 			rope_block::escaped = escaped;
 			rope_block::quotes	= quotes;
 			return quotes ? finishNext(prefixXorArgs...) : finishNextNoQuotes();
-		}
-
-		JSONIFIER_INLINE static uint64_t toBitmask(const jsonifier_simd_int_t masked0, const jsonifier_simd_int_t masked1, const jsonifier_simd_int_t masked2,
-			const jsonifier_simd_int_t masked3) noexcept {
-			return sve2CollapseMasked(masked0, masked1, masked2, masked3);
 		}
 
 		template<uint64_t registerBytes, uint64_t registerCount> JSONIFIER_INLINE void nextScalar(const pod_simd_array_t<registerCount, registerBytes> in01,
