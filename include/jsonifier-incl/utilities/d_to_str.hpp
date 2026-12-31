@@ -307,15 +307,6 @@ namespace jsonifier::internal {
 		entry data[numEntries]{};
 	};
 
-	[[maybe_unused]] JSONIFIER_INLINE unrestrict_t<read_buffer_ptr> digits2(uint64_t value) noexcept {
-		alignas(64) static constexpr char data[] = "0001020304050607080910111213141516171819"
-												   "2021222324252627282930313233343536373839"
-												   "4041424344454647484950515253545556575859"
-												   "6061626364656667686970717273747576777879"
-												   "8081828384858687888990919293949596979899";
-		return std::bit_cast<read_buffer_ptr>(&data[value * 2ULL]);
-	}
-
 	[[maybe_unused]] JSONIFIER_INLINE int32_t countTrailingNonzeros(uint64_t x) noexcept {
 		if constexpr (isBigEndian) {
 			x = std::byteswap(x);

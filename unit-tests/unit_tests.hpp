@@ -463,7 +463,7 @@ namespace unit_tests {
 			std::string json{};
 			parser.serializeJson(obj, json);
 			BasicStruct parsed{};
-			static constexpr jsonifier::parse_options minifiedOpts{ .partialRead = partial, .knownOrder = knownOrder, .minified = true };
+			static constexpr jsonifier::parse_options minifiedOpts{ .nullTerminated = nullTerminated, .partialRead = partial, .knownOrder = knownOrder, .minified = true };
 			parser.parseJson<minifiedOpts>(parsed, json);
 			printErrors(parser);
 			return std::make_tuple(parsed.i, parsed.str);

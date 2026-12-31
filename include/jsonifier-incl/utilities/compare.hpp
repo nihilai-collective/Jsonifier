@@ -643,13 +643,6 @@ namespace jsonifier::internal {
 		}
 	};
 
-	template<auto string> struct string_literal_comparator {
-		JSONIFIER_INLINE static bool impl(read_buffer_ptr str, uint64_t stringLength) noexcept {
-			using sl_type = decltype(string);
-			return stringLength >= string.size() ? string_literal_comparator_impl<sl_type, string>::impl(str) != nullptr : false;
-		}
-	};
-
 }
 
 #include <jsonifier-incl/utilities/string_search.hpp>

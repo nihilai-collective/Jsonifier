@@ -1,7 +1,6 @@
 # Two Stages, On Demand: The Stage-1 + Stage-2 Architecture in Jsonifier
 
-**Nihilai Collective Corp: Engineering Papers**  
-*Nihilai Collective Corp*  
+*[Nihilai Collective](https://nihilai-collective.net)*  
 *Jsonifier, December 2026*  
 
 ---
@@ -692,7 +691,7 @@ We leave the choice of path to the caller, through `partialRead`, to allow them 
 
 ### 2.5 Stage 1 + reflection: two-stage Jsonifier against simdjson's reflection reader
 
-simdjson 5 adds a C++26 static-reflection reader (`document.get<T>()`), which, like our two-stage path, builds the structural index first and then lets the reflected type drive the parsing. We were more interested in comparing our two-stage path against our own fused path (§2.2) than against their reflection reader, but the sweep runs both, so here are the results. The reader needs P2996 reflection, so it only runs on GCC, and the harness registers it for corpus documents and their Small copies, not the POD-type tests. Non-converged results are kept and marked n/c.
+simdjson 5 adds a C++26 static-reflection reader (`document.get<T>()`), which, like our two-stage path, builds the structural index first and then lets the reflected type drive the parsing. We were more interested in comparing our two-stage path against our own fused path (§2.2) than against their reflection reader, but the sweep runs both, so here are the results. The reader needs P2996 reflection, so it only runs on GCC. The sweep also runs it on the POD-type tests, but our two-stage path is not registered on those, so they are not compared here. Non-converged results are kept and marked n/c.
 
 #### Freshly allocated objects
 

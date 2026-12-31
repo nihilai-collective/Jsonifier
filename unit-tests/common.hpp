@@ -169,7 +169,7 @@ struct pass_tests_runner {
 	template<uint64_t index> static void impl(jsonifier::jsonifier_core<>& parser) {
 		value_type_in data{};
 		rt_ut::unit_test<rt_ut::string_literal{ rt_ut::create_string_literal<pass_tests[index].size()>(pass_tests[index].data()) }, true>::assert_eq(pass_values[index], [&]() {
-			parser.parseJson<jsonifier::parse_options{ .partialRead = partial, .knownOrder = knownOrder }>(data, pass_tests[index]);
+			parser.parseJson<jsonifier::parse_options{ .nullTerminated = nullTerminated, .partialRead = partial, .knownOrder = knownOrder }>(data, pass_tests[index]);
 			if (auto& value = parser.getError(); value.hasError()) {
 				std::cout << "Jsonifier Error: " << value.reportError() << std::endl;
 			}
@@ -182,7 +182,7 @@ template<typename value_type_in, const auto& fail_tests, bool partial, bool know
 	template<uint64_t index> static void impl(jsonifier::jsonifier_core<>& parser) {
 		value_type_in data{};
 		rt_ut::unit_test<rt_ut::string_literal{ rt_ut::create_string_literal<fail_tests[index].size()>(fail_tests[index].data()) }, true>::assert_ne(true, [&]() {
-			return parser.parseJson<jsonifier::parse_options{ .partialRead = partial, .knownOrder = knownOrder }>(data, fail_tests[index]);
+			return parser.parseJson<jsonifier::parse_options{ .nullTerminated = nullTerminated, .partialRead = partial, .knownOrder = knownOrder }>(data, fail_tests[index]);
 		});
 	}
 };

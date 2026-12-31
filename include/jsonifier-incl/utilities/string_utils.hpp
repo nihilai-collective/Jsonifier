@@ -192,35 +192,6 @@ namespace jsonifier::internal {
 
 	inline constexpr const char* __restrict escapeMap{ escapeMapRaw.data() };
 
-	template<typename basic_iterator01, typename basic_iterator02>
-	JSONIFIER_INLINE basic_iterator02 unescapeImpl(basic_iterator01 string1Start, const basic_iterator01 string1End, basic_iterator02 string2) noexcept {
-		char escapeChar;
-		while (string1Start < string1End) {
-			escapeChar = *string1Start;
-			if (escapeChar == '\\') {
-				escapeChar = string1Start[1];
-				if (escapeChar == 'u') {
-					if (!handleUnicodeCodePoint(string1Start, string2, string1End)) {
-						return nullptr;
-					}
-					continue;
-				}
-				escapeChar = escapeMap[static_cast<uint64_t>(escapeChar)];
-				if (escapeChar == 0) {
-					return nullptr;
-				}
-				*string2 = escapeChar;
-				++string2;
-				string1Start += 2;
-				continue;
-			}
-			*string2 = escapeChar;
-			++string2;
-			++string1Start;
-		}
-		return string2;
-	}
-
 	template<typename executor_type, typename integer_sequence> struct string_parse_executor;
 
 	template<typename executor_type, uint64_t... indices> struct string_parse_executor<executor_type, integer_sequence<indices...>> {

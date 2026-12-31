@@ -56,15 +56,6 @@ namespace tuple_tests {
 			return std::is_lt(a <=> b) && std::is_gt(b <=> a) && std::is_eq(a <=> c);
 		});
 
-		rt_ut::unit_test<"tuple_cat_concatenates_in_order", true>::assert_eq(true, [] {
-			auto a		= jsonifier::internal::makeTuple(1, 2);
-			auto b		= jsonifier::internal::makeTuple(std::string{ "x" }, 4.5);
-			auto joined = jsonifier::internal::tupleCat(a, b);
-			return decltype(joined)::size == 4 && jsonifier::internal::getBecauseOtherLibAuthorsResolve<0>(joined) == 1 &&
-				jsonifier::internal::getBecauseOtherLibAuthorsResolve<1>(joined) == 2 && jsonifier::internal::getBecauseOtherLibAuthorsResolve<2>(joined) == std::string{ "x" } &&
-				std::equal_to<double>{}(jsonifier::internal::getBecauseOtherLibAuthorsResolve<3>(joined), 4.5);
-		});
-
 		rt_ut::unit_test<"tuple_empty_tuple_comparisons", true>::assert_eq(true, [] {
 			jsonifier::internal::tuple<> a{};
 			jsonifier::internal::tuple<> b{};

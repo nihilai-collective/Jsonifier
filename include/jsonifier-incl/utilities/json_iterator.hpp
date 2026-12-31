@@ -15,8 +15,6 @@
 
 namespace jsonifier::internal {
 
-	template<string_literal stringNew> JSONIFIER_INLINE bool compareStringAsInt(read_buffer_ptr src) noexcept;
-
 	template<typename basic_iterator01> [[maybe_unused]] JSONIFIER_INLINE void skipStringImpl(basic_iterator01& string1, uint64_t lengthNew) noexcept;
 
 	enum class sep_results : uint8_t {

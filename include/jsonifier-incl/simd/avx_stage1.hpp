@@ -82,20 +82,6 @@ namespace jsonifier::internal::simd {
 		}
 	};
 
-	struct unescaped_collector {
-		JSONIFIER_INLINE static uint64_t impl(const simd_array_t ltRhs) noexcept {
-			uint64_t result{ static_cast<uint64_t>(opBitMask(ltRhs.get<0>())) };
-			if constexpr (simdRegistersPerBlock > 1) {
-				result |= static_cast<uint64_t>(opBitMask(ltRhs.get<1>())) << getShiftAmount(1);
-				if constexpr (simdRegistersPerBlock > 2) {
-					result |= static_cast<uint64_t>(opBitMask(ltRhs.get<2>())) << getShiftAmount(2);
-					result |= static_cast<uint64_t>(opBitMask(ltRhs.get<3>())) << getShiftAmount(3);
-				}
-			}
-			return result;
-		}
-	};
-
 	struct bracket_masks {
 		uint64_t closes;
 		uint64_t opens;
