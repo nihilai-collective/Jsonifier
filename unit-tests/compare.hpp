@@ -10,11 +10,11 @@
 
 namespace compare_tests {
 
-	template<uint64_t length> inline static bool memcharFindsNeedleAtEveryPosition() {
+	template<uint64_t length> inline bool memcharFindsNeedleAtEveryPosition() {
 		for (uint64_t pos = 0; pos < length; ++pos) {
 			std::string buffer(length, 'x');
 			buffer[pos]		   = '"';
-			const auto* result = jsonifier::internal::char_comparison<'"', char>::memchar(buffer.data(), length);
+			const auto* result = jsonifier::internal::memchar<'"', char>::impl(buffer.data(), length);
 			if (result != buffer.data() + pos) {
 				std::cout << "MEMCHAR failed to find needle at position " << pos << " for length " << length << std::endl;
 				return false;
@@ -23,9 +23,9 @@ namespace compare_tests {
 		return true;
 	}
 
-	template<uint64_t length> inline static bool memcharReturnsNullWhenAbsent() {
+	template<uint64_t length> inline bool memcharReturnsNullWhenAbsent() {
 		std::string buffer(length, 'x');
-		const auto* result = jsonifier::internal::char_comparison<'"', char>::memchar(buffer.data(), length);
+		const auto* result = jsonifier::internal::memchar<'"', char>::impl(buffer.data(), length);
 		if (result != nullptr) {
 			std::cout << "MEMCHAR unexpectedly found a needle for length " << length << std::endl;
 			return false;
@@ -33,19 +33,43 @@ namespace compare_tests {
 		return true;
 	}
 
-	template<rt_ut::string_literal testName, uint64_t length> inline static void runMemcharLengthTest() {
+	template<rt_ut::string_literal testName, uint64_t length> inline void runMemcharLengthTest() {
 		rt_ut::unit_test<testName, true>::assert_eq(true, [] {
 			return memcharFindsNeedleAtEveryPosition<length>() && memcharReturnsNullWhenAbsent<length>();
 		});
 	}
 
-	template<uint64_t length> inline static bool compareMatchesIdenticalBuffers() {
+	template<uint64_t length> inline bool boundedMemcharMatchesNaiveSearch() {
+		for (uint64_t remaining = 0; remaining <= length + 70; ++remaining) {
+			for (uint64_t pos = 0; pos <= remaining; ++pos) {
+				std::string buffer(remaining, 'x');
+				if (pos < remaining) {
+					buffer[pos]	  = '"';
+					buffer.back() = '"';
+				}
+				const char* expected = pos < remaining && pos < length ? buffer.data() + pos : nullptr;
+				if (jsonifier::internal::bounded_memchar<'"', length, char>::impl(buffer.data(), remaining) != expected) {
+					std::cout << "BOUNDED MEMCHAR failed at position " << pos << " for length " << length << " with " << remaining << " bytes remaining" << std::endl;
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	template<rt_ut::string_literal testName, uint64_t length> inline void runBoundedMemcharTest() {
+		rt_ut::unit_test<testName, true>::assert_eq(true, [] {
+			return boundedMemcharMatchesNaiveSearch<length>();
+		});
+	}
+
+	template<uint64_t length> inline bool compareMatchesIdenticalBuffers() {
 		std::string a(length, 'z');
 		std::string b(length, 'z');
 		return jsonifier::internal::comparison::compare(a.data(), b.data(), length);
 	}
 
-	template<uint64_t length> inline static bool compareDetectsMismatchAtEveryPosition() {
+	template<uint64_t length> inline bool compareDetectsMismatchAtEveryPosition() {
 		for (uint64_t pos = 0; pos < length; ++pos) {
 			std::string a(length, 'z');
 			std::string b(length, 'z');
@@ -58,18 +82,18 @@ namespace compare_tests {
 		return true;
 	}
 
-	template<rt_ut::string_literal testName, uint64_t length> inline static void runCompareLengthTest() {
+	template<rt_ut::string_literal testName, uint64_t length> inline void runCompareLengthTest() {
 		rt_ut::unit_test<testName, true>::assert_eq(true, [] {
 			return compareMatchesIdenticalBuffers<length>() && compareDetectsMismatchAtEveryPosition<length>();
 		});
 	}
 
-	inline static void runTests() {
+	inline void runTests() {
 		std::cout << "compare.hpp Tests" << std::endl;
 
 		rt_ut::unit_test<"memchar_zero_length_returns_null", true>::assert_eq(true, [] {
 			std::string buffer(8, 'x');
-			return jsonifier::internal::char_comparison<'"', char>::memchar(buffer.data(), 0) == nullptr;
+			return jsonifier::internal::memchar<'"', char>::impl(buffer.data(), 0) == nullptr;
 		});
 
 		runMemcharLengthTest<"memchar_length_1", 1>();
@@ -92,16 +116,27 @@ namespace compare_tests {
 		runMemcharLengthTest<"memchar_length_100_multi_vector", 100>();
 		runMemcharLengthTest<"memchar_length_200_multi_vector", 200>();
 
+		runBoundedMemcharTest<"bounded_memchar_length_1", 1>();
+		runBoundedMemcharTest<"bounded_memchar_length_2", 2>();
+		runBoundedMemcharTest<"bounded_memchar_length_15", 15>();
+		runBoundedMemcharTest<"bounded_memchar_length_16", 16>();
+		runBoundedMemcharTest<"bounded_memchar_length_17", 17>();
+		runBoundedMemcharTest<"bounded_memchar_length_31", 31>();
+		runBoundedMemcharTest<"bounded_memchar_length_32", 32>();
+		runBoundedMemcharTest<"bounded_memchar_length_34", 34>();
+		runBoundedMemcharTest<"bounded_memchar_length_64", 64>();
+		runBoundedMemcharTest<"bounded_memchar_length_65", 65>();
+
 		rt_ut::unit_test<"memchar_different_needle_character_still_matches", true>::assert_eq(true, [] {
 			std::string buffer(40, 'x');
 			buffer[23]		   = '\n';
-			const auto* result = jsonifier::internal::char_comparison<'\n', char>::memchar(buffer.data(), buffer.size());
+			const auto* result = jsonifier::internal::memchar<'\n', char>::impl(buffer.data(), buffer.size());
 			return result == buffer.data() + 23;
 		});
 
 		rt_ut::unit_test<"memchar_needle_never_matches_when_absent_for_different_needle", true>::assert_eq(true, [] {
 			std::string buffer(40, 'x');
-			const auto* result = jsonifier::internal::char_comparison<'\n', char>::memchar(buffer.data(), buffer.size());
+			const auto* result = jsonifier::internal::memchar<'\n', char>::impl(buffer.data(), buffer.size());
 			return result == nullptr;
 		});
 
