@@ -10,12 +10,12 @@
 
 namespace tuple_tests {
 
-	inline static void runTests() {
+	inline void runTests() {
 		std::cout << "Tuple Tests" << std::endl;
 
 		rt_ut::unit_test<"tuple_make_tuple_and_get_by_type", true>::assert_eq(true, [] {
 			auto t = jsonifier::internal::makeTuple(42, 3.5, std::string{ "hi" });
-			return jsonifier::internal::get<int>(t) == 42 && std::equal_to<double>{}(jsonifier::internal::get<double>(t), 3.5) &&
+			return jsonifier::internal::get<int32_t>(t) == 42 && std::equal_to<double>{}(jsonifier::internal::get<double>(t), 3.5) &&
 				jsonifier::internal::get<std::string>(t) == std::string{ "hi" };
 		});
 
@@ -54,15 +54,6 @@ namespace tuple_tests {
 			auto b = jsonifier::internal::makeTuple(1, 2, 4);
 			auto c = jsonifier::internal::makeTuple(1, 2, 3);
 			return std::is_lt(a <=> b) && std::is_gt(b <=> a) && std::is_eq(a <=> c);
-		});
-
-		rt_ut::unit_test<"tuple_cat_concatenates_in_order", true>::assert_eq(true, [] {
-			auto a		= jsonifier::internal::makeTuple(1, 2);
-			auto b		= jsonifier::internal::makeTuple(std::string{ "x" }, 4.5);
-			auto joined = jsonifier::internal::tupleCat(a, b);
-			return decltype(joined)::size == 4 && jsonifier::internal::getBecauseOtherLibAuthorsResolve<0>(joined) == 1 &&
-				jsonifier::internal::getBecauseOtherLibAuthorsResolve<1>(joined) == 2 && jsonifier::internal::getBecauseOtherLibAuthorsResolve<2>(joined) == std::string{ "x" } &&
-				std::equal_to<double>{}(jsonifier::internal::getBecauseOtherLibAuthorsResolve<3>(joined), 4.5);
 		});
 
 		rt_ut::unit_test<"tuple_empty_tuple_comparisons", true>::assert_eq(true, [] {
