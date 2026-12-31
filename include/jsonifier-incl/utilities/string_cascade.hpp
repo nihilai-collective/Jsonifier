@@ -382,50 +382,6 @@ namespace jsonifier::internal {
 		}
 	};
 
-	template<typename loader> struct cascade_exact_tail {
-		JSONIFIER_INLINE static uint64_t vectorOffset(read_buffer_ptr src, read_buffer_ptr docEnd, utf8_validation_state& state, const uint64_t remaining, bool& valid) noexcept {
-			using lane = cascade_lanes<16>;
-			cascade_validator<16> validator{ state };
-			const simd_register_t<16> values{ loader::template vector<16>(src, docEnd) };
-			const simd_register_t<16> spaces{ lane::template splat<0x20>() };
-			validator.checkRegister(lane::keepThrough(values, remaining, lane::indices(), spaces));
-			valid = !validator.hardErrors();
-			const uint64_t stopMask{ lane::stops(values, lane::template splat<uint_c_v<'"'>>(), lane::template splat<uint_c_v<'\\'>>(), spaces) & lane::below(remaining) };
-			return stopMask != 0 ? static_cast<uint64_t>(std::countr_zero(stopMask)) : cascadeNoStop;
-		}
-
-		JSONIFIER_INLINE static uint64_t offset(read_buffer_ptr src, read_buffer_ptr docEnd, utf8_validation_state& state, const uint64_t remaining, bool& valid) noexcept {
-			const cascade_swar_window window{ cascade_swar_window::template impl<loader>(src, docEnd, remaining) };
-			if (window.highs == 0) {
-				valid = !state.prevIncomplete && !state.error;
-				return window.stop;
-			}
-			return vectorOffset(src, docEnd, state, remaining, valid);
-		}
-
-		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(read_buffer_ptr src, read_buffer_ptr contentEnd, read_buffer_ptr docEnd, write_buffer_ptr dst,
-			utf8_validation_state& state) noexcept {
-			while (true) {
-				const uint64_t remaining{ static_cast<uint64_t>(contentEnd - src) };
-				bool valid{};
-				const uint64_t stop{ offset(src, docEnd, state, remaining, valid) };
-				if (!valid) [[unlikely]] {
-					return nullptr;
-				}
-				cascade_tail_copy::impl(src, dst, stop != cascadeNoStop ? stop : remaining);
-				if (stop == cascadeNoStop) {
-					return dst + remaining;
-				}
-				src += stop;
-				dst += stop;
-				if (!cascade_unescaper::impl(src, contentEnd, dst)) [[unlikely]] {
-					return nullptr;
-				}
-				state.reset();
-			}
-		}
-	};
-
 	template<uint64_t width> struct cascade_open_lanes {
 		using lane		= cascade_lanes<width>;
 		using simd_type = simd_register_t<width>;

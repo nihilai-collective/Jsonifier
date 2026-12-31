@@ -147,12 +147,6 @@
 	#define JSONIFIER_AVX512 0
 #endif
 
-#if JSONIFIER_AVX512 && ((defined(__AVX512IFMA__) && defined(__AVX512VL__)) || (JSONIFIER_HAS_AVX512IFMA && JSONIFIER_HAS_AVX512VL))
-	#define JSONIFIER_AVX512_IFMA 1
-#else
-	#define JSONIFIER_AVX512_IFMA 0
-#endif
-
 #if defined(__ARM_FEATURE_SVE2) || JSONIFIER_HAS_SVE2
 	#define JSONIFIER_SVE2 1
 #else

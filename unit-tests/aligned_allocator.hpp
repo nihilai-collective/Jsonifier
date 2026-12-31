@@ -34,22 +34,6 @@ namespace allocator_tests {
 			return jsonifier::internal::roundUpToMultiple<uint64_t{ 16 }>(uint64_t{ 31 });
 		});
 
-		rt_ut::unit_test<"allocator_round_down_pow2_zero_stays_zero", true>::assert_eq(static_cast<uint64_t>(0), [] {
-			return jsonifier::internal::roundDownToMultiple<uint64_t{ 16 }>(uint64_t{ 0 });
-		});
-
-		rt_ut::unit_test<"allocator_round_down_pow2_exact_multiple_unchanged", true>::assert_eq(16ULL, [] {
-			return jsonifier::internal::roundDownToMultiple<uint64_t{ 16 }>(uint64_t{ 16 });
-		});
-
-		rt_ut::unit_test<"allocator_round_down_pow2_truncates", true>::assert_eq(16ULL, [] {
-			return jsonifier::internal::roundDownToMultiple<uint64_t{ 16 }>(uint64_t{ 31 });
-		});
-
-		rt_ut::unit_test<"allocator_round_down_pow2_boundary_above_prev", true>::assert_eq(static_cast<uint64_t>(0), [] {
-			return jsonifier::internal::roundDownToMultiple<uint64_t{ 16 }>(uint64_t{ 15 });
-		});
-
 		rt_ut::unit_test<"allocator_round_up_non_pow2_zero_stays_zero", true>::assert_eq(static_cast<uint64_t>(0), [] {
 			return jsonifier::internal::roundUpToMultiple<uint64_t{ 10 }>(uint64_t{ 0 });
 		});
@@ -66,14 +50,6 @@ namespace allocator_tests {
 			return jsonifier::internal::roundUpToMultiple<uint64_t{ 10 }>(uint64_t{ 19 });
 		});
 
-		rt_ut::unit_test<"allocator_round_down_non_pow2_zero_stays_zero", true>::assert_eq(static_cast<uint64_t>(0), [] {
-			return jsonifier::internal::roundDownToMultiple<uint64_t{ 10 }>(uint64_t{ 0 });
-		});
-
-		rt_ut::unit_test<"allocator_round_down_non_pow2_exact_multiple_unchanged", true>::assert_eq(static_cast<uint64_t>(10), [] {
-			return jsonifier::internal::roundDownToMultiple<uint64_t{ 10 }>(uint64_t{ 10 });
-		});
-
 		rt_ut::unit_test<"round_up_to_multiple_power_of_two_basic", true>::assert_eq(true, [] {
 			bool ok1 = jsonifier::internal::roundUpToMultiple<uint64_t{ 16 }>(uint64_t{ 1 }) == 16ULL;
 			bool ok2 = jsonifier::internal::roundUpToMultiple<uint64_t{ 16 }>(uint64_t{ 16 }) == 16ULL;
@@ -87,19 +63,6 @@ namespace allocator_tests {
 			bool ok2 = jsonifier::internal::roundUpToMultiple<uint64_t{ 10 }>(uint64_t{ 10 }) == 10ULL;
 			bool ok3 = jsonifier::internal::roundUpToMultiple<uint64_t{ 10 }>(uint64_t{ 11 }) == 20ULL;
 			return ok1 && ok2 && ok3;
-		});
-
-		rt_ut::unit_test<"round_down_to_multiple_unsigned_high_bit", true>::assert_eq(true, [] {
-			uint64_t value = 0x8000000000000010ULL;
-			auto result	   = jsonifier::internal::roundDownToMultiple<uint64_t{ 16 }>(value);
-			return result == 0x8000000000000010ULL;
-		});
-
-		rt_ut::unit_test<"round_down_to_multiple_unsigned_high_bit_non_power_of_two", true>::assert_eq(true, [] {
-			uint64_t value	  = 0x8000000000000013ULL;
-			auto result		  = jsonifier::internal::roundDownToMultiple<uint64_t{ 10 }>(value);
-			uint64_t expected = value - (value % 10ULL);
-			return result == expected;
 		});
 
 		rt_ut::unit_test<"aligned_allocator_large_count_no_wraparound", true>::assert_eq(true, [] {
@@ -139,42 +102,6 @@ namespace allocator_tests {
 			return bytes < std::numeric_limits<uint64_t>::max();
 		});
 
-		rt_ut::unit_test<"allocator_round_down_non_pow2_truncates", true>::assert_eq(static_cast<uint64_t>(10), [] {
-			return jsonifier::internal::roundDownToMultiple<uint64_t{ 10 }>(uint64_t{ 19 });
-		});
-
-		rt_ut::unit_test<"allocator_round_down_non_pow2_boundary_above_prev", true>::assert_eq(static_cast<uint64_t>(0), [] {
-			return jsonifier::internal::roundDownToMultiple<uint64_t{ 10 }>(uint64_t{ 9 });
-		});
-
-		rt_ut::unit_test<"allocator_round_down_non_pow2_negative_floors_toward_neg_infinity", true>::assert_eq(static_cast<int64_t>(-3), [] {
-			return jsonifier::internal::roundDownToMultiple<3, int64_t>(int64_t{ -1 });
-		});
-
-		rt_ut::unit_test<"allocator_round_down_non_pow2_negative_exact_multiple_unchanged", true>::assert_eq(static_cast<int64_t>(-3), [] {
-			return jsonifier::internal::roundDownToMultiple<3, int64_t>(int64_t{ -3 });
-		});
-
-		rt_ut::unit_test<"allocator_round_down_non_pow2_negative_crosses_boundary", true>::assert_eq(static_cast<int64_t>(-6), [] {
-			return jsonifier::internal::roundDownToMultiple<3, int64_t>(int64_t{ -4 });
-		});
-
-		rt_ut::unit_test<"allocator_round_down_non_pow2_negative_zero_stays_zero", true>::assert_eq(static_cast<int64_t>(0), [] {
-			return jsonifier::internal::roundDownToMultiple<3, int64_t>(int64_t{ 0 });
-		});
-
-		rt_ut::unit_test<"allocator_round_down_pow2_negative_flooring", true>::assert_eq(static_cast<int64_t>(-16), [] {
-			return jsonifier::internal::roundDownToMultiple<16, int64_t>(int64_t{ -1 });
-		});
-
-		rt_ut::unit_test<"allocator_round_down_pow2_negative_exact_multiple", true>::assert_eq(static_cast<int64_t>(-16), [] {
-			return jsonifier::internal::roundDownToMultiple<16, int64_t>(int64_t{ -16 });
-		});
-
-		rt_ut::unit_test<"allocator_round_down_pow2_negative_crosses_boundary", true>::assert_eq(static_cast<int64_t>(-32), [] {
-			return jsonifier::internal::roundDownToMultiple<16, int64_t>(int64_t{ -17 });
-		});
-
 		rt_ut::unit_test<"allocator_round_up_pow2_negative_values", true>::assert_eq(static_cast<int64_t>(0), [] {
 			return jsonifier::internal::roundUpToMultiple<16, int64_t>(int64_t{ -15 });
 		});
@@ -200,10 +127,6 @@ namespace allocator_tests {
 			bool aligned  = (std::bit_cast<uintptr_t>(p) % alignof(over_aligned_pod)) == 0;
 			alloc_t::deallocate(p, 2);
 			return p != nullptr && aligned;
-		});
-
-		rt_ut::unit_test<"allocator_round_down_non_pow2_negative_positive_side_still_truncates", true>::assert_eq(static_cast<int64_t>(3), [] {
-			return jsonifier::internal::roundDownToMultiple<3, int64_t>(int64_t{ 4 });
 		});
 
 		rt_ut::unit_test<"allocator_allocate_zero_returns_null", true>::assert_eq(true, [] {

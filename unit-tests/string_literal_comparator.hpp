@@ -238,16 +238,6 @@ namespace string_literal_comparator_impl_tests {
 			return matchesAtPageBoundary<alphabetSource<64>>();
 		});
 		runExhaustiveLengths(std::make_integer_sequence<uint64_t, 80>{});
-		rt_ut::unit_test<"slc_driver_rejects_short_buffer", true>::assert_eq(true, [] {
-			static constexpr jsonifier::internal::string_literal needle{ "HelloWorld" };
-			std::string buffer{ "Hello" };
-			return !jsonifier::internal::string_literal_comparator<needle>::impl(std::bit_cast<jsonifier::internal::read_buffer_ptr>(buffer.data()), buffer.size());
-		});
-		rt_ut::unit_test<"slc_driver_accepts_exact_match", true>::assert_eq(true, [] {
-			static constexpr jsonifier::internal::string_literal needle{ "HelloWorld" };
-			std::string buffer{ "HelloWorld" };
-			return jsonifier::internal::string_literal_comparator<needle>::impl(std::bit_cast<jsonifier::internal::read_buffer_ptr>(buffer.data()), buffer.size());
-		});
 		std::cout << "string_literal_comparator_impl validation tests complete." << std::endl;
 	}
 

@@ -99,31 +99,35 @@ namespace narrowing_tests {
 		static constexpr jsonifier::internal::array<std::string_view, 3> arrayFailInputs{ { "[2147483648]", "[-2147483649]", "[2.147483648e9]" } };
 	};
 
-	template<typename value_type, bool partial, bool knownOrder> inline void narrowTestsImpl() {
+	template<typename value_type, bool partial, bool knownOrder, bool nullTerminated> inline void narrowTestsImpl() {
 		using cases = narrow_cases<value_type>;
-		pass_test_runner<value_type, value_type, cases::passInputs, cases::passOutputs, partial, knownOrder, false, pass_tests_runner,
+		pass_test_runner<value_type, value_type, cases::passInputs, cases::passOutputs, partial, knownOrder, nullTerminated, pass_tests_runner,
 			jsonifier::internal::make_integer_sequence<cases::passInputs.size()>>::impl();
-		fail_test_runner<value_type, cases::failInputs, partial, knownOrder, false, fail_tests_runner,
+		fail_test_runner<value_type, cases::failInputs, partial, knownOrder, nullTerminated, fail_tests_runner,
 			jsonifier::internal::make_integer_sequence<cases::failInputs.size()>>::impl();
-		fail_test_runner<std::vector<value_type>, cases::arrayFailInputs, partial, knownOrder, false, fail_tests_runner,
+		fail_test_runner<std::vector<value_type>, cases::arrayFailInputs, partial, knownOrder, nullTerminated, fail_tests_runner,
 			jsonifier::internal::make_integer_sequence<cases::arrayFailInputs.size()>>::impl();
 	}
 
-	template<bool partial, bool knownOrder> inline void narrowTypesImpl() {
-		std::cout << "Integer Narrowing Tests, " << testTypePartial<partial> << testTypeKnownOrder<knownOrder> << ": " << std::endl;
-		narrowTestsImpl<uint8_t, partial, knownOrder>();
-		narrowTestsImpl<int8_t, partial, knownOrder>();
-		narrowTestsImpl<uint16_t, partial, knownOrder>();
-		narrowTestsImpl<int16_t, partial, knownOrder>();
-		narrowTestsImpl<uint32_t, partial, knownOrder>();
-		narrowTestsImpl<int32_t, partial, knownOrder>();
+	template<bool partial, bool knownOrder, bool nullTerminated> inline void narrowTypesImpl() {
+		std::cout << "Integer Narrowing Tests, " << testTypePartial<partial> << testTypeKnownOrder<knownOrder> << testTypeNullTerminated<nullTerminated> << ": " << std::endl;
+		narrowTestsImpl<uint8_t, partial, knownOrder, nullTerminated>();
+		narrowTestsImpl<int8_t, partial, knownOrder, nullTerminated>();
+		narrowTestsImpl<uint16_t, partial, knownOrder, nullTerminated>();
+		narrowTestsImpl<int16_t, partial, knownOrder, nullTerminated>();
+		narrowTestsImpl<uint32_t, partial, knownOrder, nullTerminated>();
+		narrowTestsImpl<int32_t, partial, knownOrder, nullTerminated>();
 	}
 
 	inline void runTests() {
-		narrowTypesImpl<false, false>();
-		narrowTypesImpl<false, true>();
-		narrowTypesImpl<true, false>();
-		narrowTypesImpl<true, true>();
+		narrowTypesImpl<false, false, false>();
+		narrowTypesImpl<false, true, false>();
+		narrowTypesImpl<true, false, false>();
+		narrowTypesImpl<true, true, false>();
+		narrowTypesImpl<false, false, true>();
+		narrowTypesImpl<false, true, true>();
+		narrowTypesImpl<true, false, true>();
+		narrowTypesImpl<true, true, true>();
 		std::cout << "Integer narrowing tests complete." << std::endl;
 	}
 }

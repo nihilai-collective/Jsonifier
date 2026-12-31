@@ -82,7 +82,7 @@ The full suite passes on **Ubuntu (Clang/GCC), macOS (Clang/GCC), and Windows (M
 
 ## How the Suite Is Organized
 
-`unit-tests/main.cpp` calls `tests::testFunction()` in `unit-tests/tests.hpp`, which runs 34 suites in order. Each suite lives in its own header and exposes a `runTests()` entry point.
+`unit-tests/main.cpp` calls `tests::testFunction()` in `unit-tests/tests.hpp`, which runs 36 suites in order. Each suite lives in its own header and exposes a `runTests()` entry point.
 
 ### The Eight-Configuration Matrix
 
@@ -94,7 +94,7 @@ Every parsing-family suite runs once for each combination of three parser option
 | `knownOrder` | Turns key-order prediction on or off |
 | `nullTerminated` | Treats the input buffer as null terminated or not |
 
-These suites use the matrix: parsing, bounds/truncation, conformance (`jsonchecker` and JSONTestSuite), round trip, float, signed integer, unsigned integer, and string.
+These suites use the matrix: parsing, bounds/truncation, conformance (`jsonchecker` and JSONTestSuite), round trip, float, signed integer, unsigned integer, integer narrowing, string, and the feature unit tests.
 
 ### Generic-Parser Legs
 
@@ -203,6 +203,8 @@ About 200 tests that check both `jsonifier::validateUtf8` and validation inside 
 ### Integer Parsing and Serialization (`integer.hpp`)
 - **Signed:** 28 pass cases (the int64 limits, plus decimal and exponent forms that truncate to an integer) and 14 fail cases (overflow, a lone `-`, `1.2.3`, an exponent with no digits, non-numeric values, huge exponents).
 - **Unsigned:** 18 pass cases up to `UINT64_MAX` and 13 fail cases.
+- **Narrowing:** 18 pass cases at the limits of the 8-, 16-, and 32-bit signed and unsigned types, and 20 out-of-range values that must be rejected, both on their own and inside an array.
+- The signed, unsigned, and narrowing cases run in all eight configurations.
 - **`i_to_str`:** `toChars` and `jsonifier::to_string` must match `std::to_string` at every digit-count boundary for every integer type.
 
 ### String Parsing (`string.hpp`)
