@@ -45,20 +45,24 @@ namespace jsonifier::internal::simd {
 		}
 	};
 
-	JSONIFIER_INLINE jsonifier_simd_int_t sve2OpChars() noexcept {
+	JSONIFIER_INLINE svuint8_t toSve(const jsonifier_simd_int_t value) noexcept {
+		return svset_neonq_u8(svundef_u8(), value);
+	}
+
+	JSONIFIER_INLINE svuint8_t sve2OpChars() noexcept {
 		alignas(16) static constexpr uint8_t opPattern[16]{ uint_c_v<','>, uint_c_v<':'>, uint_c_v<'['>, uint_c_v<']'>, uint_c_v<'{'>, uint_c_v<'}'>, uint_c_v<','>, uint_c_v<':'>,
 			uint_c_v<'['>, uint_c_v<']'>, uint_c_v<'{'>, uint_c_v<'}'>, uint_c_v<','>, uint_c_v<':'>, uint_c_v<'['>, uint_c_v<']'> };
 		return svld1_u8(svptrue_b8(), opPattern);
 	}
 
-	JSONIFIER_INLINE jsonifier_simd_int_t sve2WsChars() noexcept {
+	JSONIFIER_INLINE svuint8_t sve2WsChars() noexcept {
 		alignas(16) static constexpr uint8_t wsPattern[16]{ uint_c_v<' '>, uint_c_v<'\t'>, uint_c_v<'\n'>, uint_c_v<'\r'>, uint_c_v<' '>, uint_c_v<'\t'>, uint_c_v<'\n'>,
 			uint_c_v<'\r'>, uint_c_v<' '>, uint_c_v<'\t'>, uint_c_v<'\n'>, uint_c_v<'\r'>, uint_c_v<' '>, uint_c_v<'\t'>, uint_c_v<'\n'>, uint_c_v<'\r'> };
 		return svld1_u8(svptrue_b8(), wsPattern);
 	}
 
-	JSONIFIER_INLINE uint64_t sve2CollapseMasked(const jsonifier_simd_int_t masked0, const jsonifier_simd_int_t masked1, const jsonifier_simd_int_t masked2,
-		const jsonifier_simd_int_t masked3) noexcept {
+	JSONIFIER_INLINE uint64_t sve2CollapseMasked(const svuint8_t masked0, const svuint8_t masked1, const svuint8_t masked2,
+		const svuint8_t masked3) noexcept {
 		uint8x16_t sum0{ vpaddq_u8(svget_neonq_u8(masked0), svget_neonq_u8(masked1)) };
 		const uint8x16_t sum1{ vpaddq_u8(svget_neonq_u8(masked2), svget_neonq_u8(masked3)) };
 		sum0 = vpaddq_u8(sum0, sum1);
@@ -66,49 +70,49 @@ namespace jsonifier::internal::simd {
 		return vgetq_lane_u64(vreinterpretq_u64_u8(sum0), 0);
 	}
 
-	JSONIFIER_INLINE jsonifier_simd_int_t sve2BitMask() noexcept {
+	JSONIFIER_INLINE svuint8_t sve2BitMask() noexcept {
 		return svreinterpret_u8_u64(svdup_n_u64(0x8040201008040201ULL));
 	}
 
 	struct ws_collector {
 		JSONIFIER_INLINE static uint64_t impl(const simd_array_t in01, const jsonifier_simd_int_t) noexcept {
-			const auto pg{ svptrue_b8() };
-			const auto bitMask{ sve2BitMask() };
-			const auto wsChars{ sve2WsChars() };
-			return sve2CollapseMasked(svand_u8_z(svmatch_u8(pg, in01.template get<0>(), wsChars), bitMask, bitMask),
-				svand_u8_z(svmatch_u8(pg, in01.template get<1>(), wsChars), bitMask, bitMask), svand_u8_z(svmatch_u8(pg, in01.template get<2>(), wsChars), bitMask, bitMask),
-				svand_u8_z(svmatch_u8(pg, in01.template get<3>(), wsChars), bitMask, bitMask));
+			const auto pg = svptrue_b8();
+			const auto bitMask = sve2BitMask();
+			const auto wsChars = sve2WsChars();
+			return sve2CollapseMasked(svand_u8_z(svmatch_u8(pg, toSve(in01.template get<0>()), wsChars), bitMask, bitMask),
+				svand_u8_z(svmatch_u8(pg, toSve(in01.template get<1>()), wsChars), bitMask, bitMask), svand_u8_z(svmatch_u8(pg, toSve(in01.template get<2>()), wsChars), bitMask, bitMask),
+				svand_u8_z(svmatch_u8(pg, toSve(in01.template get<3>()), wsChars), bitMask, bitMask));
 		}
 	};
 
 	struct op_collector {
 		JSONIFIER_INLINE static uint64_t impl(const simd_array_t in01, const jsonifier_simd_int_t, const jsonifier_simd_int_t) noexcept {
-			const auto pg{ svptrue_b8() };
-			const auto bitMask{ sve2BitMask() };
-			const auto opChars{ sve2OpChars() };
-			return sve2CollapseMasked(svand_u8_z(svmatch_u8(pg, in01.template get<0>(), opChars), bitMask, bitMask),
-				svand_u8_z(svmatch_u8(pg, in01.template get<1>(), opChars), bitMask, bitMask), svand_u8_z(svmatch_u8(pg, in01.template get<2>(), opChars), bitMask, bitMask),
-				svand_u8_z(svmatch_u8(pg, in01.template get<3>(), opChars), bitMask, bitMask));
+			const auto pg = svptrue_b8();
+			const auto bitMask = sve2BitMask();
+			const auto opChars = sve2OpChars();
+			return sve2CollapseMasked(svand_u8_z(svmatch_u8(pg, toSve(in01.template get<0>()), opChars), bitMask, bitMask),
+				svand_u8_z(svmatch_u8(pg, toSve(in01.template get<1>()), opChars), bitMask, bitMask), svand_u8_z(svmatch_u8(pg, toSve(in01.template get<2>()), opChars), bitMask, bitMask),
+				svand_u8_z(svmatch_u8(pg, toSve(in01.template get<3>()), opChars), bitMask, bitMask));
 		}
 	};
 
 	template<typename rope_block> struct rope_detector : rope_block {
 		template<bool gateQuotes = true, typename... prefix_xor_args> JSONIFIER_INLINE void next(const simd_array_t in01, const jsonifier_simd_int_t bsRegister,
 			const jsonifier_simd_int_t quoteRegister, const prefix_xor_args... prefixXorArgs) noexcept {
-			const auto pg{ svptrue_b8() };
-			const auto bitMask{ sve2BitMask() };
-			const jsonifier_simd_int_t d0{ in01.template get<0>() };
-			const jsonifier_simd_int_t d1{ in01.template get<1>() };
-			const jsonifier_simd_int_t d2{ in01.template get<2>() };
-			const jsonifier_simd_int_t d3{ in01.template get<3>() };
-			const auto eqBs0{ svcmpeq_u8(pg, d0, bsRegister) };
-			const auto eqQ0{ svcmpeq_u8(pg, d0, quoteRegister) };
-			const auto eqBs1{ svcmpeq_u8(pg, d1, bsRegister) };
-			const auto eqQ1{ svcmpeq_u8(pg, d1, quoteRegister) };
-			const auto eqBs2{ svcmpeq_u8(pg, d2, bsRegister) };
-			const auto eqQ2{ svcmpeq_u8(pg, d2, quoteRegister) };
-			const auto eqBs3{ svcmpeq_u8(pg, d3, bsRegister) };
-			const auto eqQ3{ svcmpeq_u8(pg, d3, quoteRegister) };
+			const auto pg = svptrue_b8();
+			const auto bitMask = sve2BitMask();
+			const svuint8_t d0 = toSve(in01.template get<0>());
+			const svuint8_t d1 = toSve(in01.template get<1>());
+			const svuint8_t d2 = toSve(in01.template get<2>());
+			const svuint8_t d3 = toSve(in01.template get<3>());
+			const auto eqBs0 = svcmpeq_u8(pg, d0, toSve(bsRegister));
+			const auto eqQ0 = svcmpeq_u8(pg, d0, toSve(quoteRegister));
+			const auto eqBs1 = svcmpeq_u8(pg, d1, toSve(bsRegister));
+			const auto eqQ1 = svcmpeq_u8(pg, d1, toSve(quoteRegister));
+			const auto eqBs2 = svcmpeq_u8(pg, d2, toSve(bsRegister));
+			const auto eqQ2 = svcmpeq_u8(pg, d2, toSve(quoteRegister));
+			const auto eqBs3 = svcmpeq_u8(pg, d3, toSve(bsRegister));
+			const auto eqQ3 = svcmpeq_u8(pg, d3, toSve(quoteRegister));
 			const uint64_t backslashLocal{ sve2CollapseMasked(svand_u8_z(eqBs0, bitMask, bitMask), svand_u8_z(eqBs1, bitMask, bitMask), svand_u8_z(eqBs2, bitMask, bitMask),
 				svand_u8_z(eqBs3, bitMask, bitMask)) };
 			const uint64_t quotesLocal{ sve2CollapseMasked(svand_u8_z(eqQ0, bitMask, bitMask), svand_u8_z(eqQ1, bitMask, bitMask), svand_u8_z(eqQ2, bitMask, bitMask),

@@ -10,7 +10,6 @@
 #include <jsonifier-incl/utilities/utility.hpp>
 #include <jsonifier-incl/simd/avx.hpp>
 #include <jsonifier-incl/simd/neon.hpp>
-#include <jsonifier-incl/simd/sve2.hpp>
 #include <jsonifier-incl/simd/fallback.hpp>
 
 namespace jsonifier::internal {

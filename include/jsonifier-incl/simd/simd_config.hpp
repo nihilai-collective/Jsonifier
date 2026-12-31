@@ -54,7 +54,7 @@ namespace jsonifier::internal {
 
 	static_assert(JSONIFIER_SVE2_VECTOR_BITS == 128, "Jsonifier's SVE2 path is only implemented for a 128-bit vector length.");
 
-	using jsonifier_simd_int_128 = svuint8_t __attribute__((arm_sve_vector_bits(JSONIFIER_SVE2_VECTOR_BITS)));
+	using jsonifier_simd_int_128 = uint8x16_t;
 	using jsonifier_simd_int_256 = uint32_t;
 	using jsonifier_simd_int_512 = uint64_t;
 

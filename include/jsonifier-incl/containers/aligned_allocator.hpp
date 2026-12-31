@@ -34,6 +34,9 @@ namespace jsonifier::internal {
 		static constexpr uint64_t headerSize{ roundUpToMultiple<alignment>(sizeof(allocation_header)) };
 		static constexpr uint64_t hugePageSize{ 2 * 1024 * 1024ULL };
 		static constexpr uint64_t hugePageThreshold{ hugePageSize * 2 };
+#if !JSONIFIER_PLATFORM_WINDOWS
+		inline static void* const mapFailed{ std::bit_cast<void*>(~0ULL) };
+#endif
 
 		using allocator_traits = std::allocator_traits<aligned_allocator<value_type>>;
 
@@ -79,17 +82,17 @@ namespace jsonifier::internal {
 				}
 #elif JSONIFIER_PLATFORM_LINUX
 				void* p{ mmap(nullptr, hpBytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_HUGETLB, -1, 0) };
-				if (p != MAP_FAILED) {
+				if (p != mapFailed) {
 					return finalize(p, allocated_memory_types::huge_page, hpBytes);
 				}
 				p = mmap(nullptr, hpBytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-				if (p != MAP_FAILED) {
+				if (p != mapFailed) {
 					madvise(p, hpBytes, MADV_HUGEPAGE);
 					return finalize(p, allocated_memory_types::mmap, hpBytes);
 				}
 #elif JSONIFIER_PLATFORM_MAC || JSONIFIER_PLATFORM_ANDROID
 				void* p{ mmap(nullptr, hpBytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) };
-				if (p != MAP_FAILED) {
+				if (p != mapFailed) {
 					return finalize(p, allocated_memory_types::mmap, hpBytes);
 				}
 #endif

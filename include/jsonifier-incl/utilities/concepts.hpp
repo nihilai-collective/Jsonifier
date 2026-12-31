@@ -69,11 +69,6 @@ namespace jsonifier::internal {
 	template<typename value_type>
 	concept simd_int_128_types = sizeof(value_type) == 16;
 
-#if JSONIFIER_SVE2
-	template<typename value_type>
-	concept simd_int_sve2_types = std::same_as<remove_cvref_t<value_type>, jsonifier_simd_int_t>;
-#endif
-
 	template<typename value_type>
 	concept json_entity_types = requires {
 		typename value_type::class_type;

@@ -12,7 +12,7 @@
 
 namespace jsonifier::internal::simd {
 
-#if JSONIFIER_NEON
+#if JSONIFIER_NEON || JSONIFIER_SVE2
 
 	template<simd_int_128_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE void storeU(const simd_int_t01 value, void* __restrict storageLocation) noexcept {
 		vst1q_u8(static_cast<write_buffer_ptr>(storageLocation), value);
