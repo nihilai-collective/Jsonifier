@@ -57,9 +57,9 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		JSONIFIER_INLINE static uint64_t bits(const simd_type values) noexcept {
 			if constexpr (width == 64) {
-				return static_cast<uint64_t>(simd::opBitMask(values));
+				return simd::opBitMask(values);
 			} else {
-				return static_cast<uint64_t>(static_cast<uint32_t>(simd::opBitMask(values)));
+				return static_cast<uint32_t>(simd::opBitMask(values));
 			}
 		}
 
@@ -121,7 +121,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			if constexpr (std::endian::native == std::endian::big) {
 				value = std::byteswap(value);
 			}
-			pow2_memcpy::impl<sizeof(value)>(dst, &value);
+			pow2_memcpy::template impl<sizeof(value)>(dst, &value);
 		}
 
 		template<uint8_t target> JSONIFIER_INLINE static constexpr uint64_t hasByte(const uint64_t value) noexcept {
@@ -186,7 +186,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	struct cascade_tail_copy {
 		template<uint64_t bytes> JSONIFIER_INLINE static void move(read_buffer_ptr src, write_buffer_ptr dst) noexcept {
-			pow2_memcpy::impl<bytes>(dst, src);
+			pow2_memcpy::template impl<bytes>(dst, src);
 		}
 
 		JSONIFIER_INLINE static void impl(read_buffer_ptr src, write_buffer_ptr dst, const uint64_t count) noexcept {
@@ -355,12 +355,13 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<typename loader> struct cascade_exact_copy_tail {
 		JSONIFIER_INLINE static uint64_t offset(read_buffer_ptr src, read_buffer_ptr docEnd, const uint64_t remaining) noexcept {
-			const cascade_swar_window window{ cascade_swar_window::impl<loader>(src, docEnd, remaining) };
+			const cascade_swar_window window{ cascade_swar_window::template impl<loader>(src, docEnd, remaining) };
 			if (window.highs == 0) {
 				return window.stop;
 			}
 			using lane = cascade_lanes<16>;
-			const uint64_t stopMask{ lane::escapes(loader::template vector<16>(src, docEnd), lane::template splat<uint_c_v<'\\'>>(), lane::template splat<0x20>()) & lane::below(remaining) };
+			const uint64_t stopMask{ lane::escapes(loader::template vector<16>(src, docEnd), lane::template splat<uint_c_v<'\\'>>(), lane::template splat<0x20>()) &
+				lane::below(remaining) };
 			return stopMask != 0 ? static_cast<uint64_t>(std::countr_zero(stopMask)) : cascadeNoStop;
 		}
 
@@ -394,7 +395,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		}
 
 		JSONIFIER_INLINE static uint64_t offset(read_buffer_ptr src, read_buffer_ptr docEnd, utf8_validation_state& state, const uint64_t remaining, bool& valid) noexcept {
-			const cascade_swar_window window{ cascade_swar_window::impl<loader>(src, docEnd, remaining) };
+			const cascade_swar_window window{ cascade_swar_window::template impl<loader>(src, docEnd, remaining) };
 			if (window.highs == 0) {
 				valid = !state.prevIncomplete && !state.error;
 				return window.stop;
@@ -483,8 +484,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	};
 
 	struct cascade_open_step {
-		template<uint64_t index> JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> impl(read_buffer_ptr& src, read_buffer_ptr docEnd, write_buffer_ptr& dst, utf8_validation_state& state,
-			cascade_status& status) noexcept {
+		template<uint64_t index> JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> impl(read_buffer_ptr& src, read_buffer_ptr docEnd, write_buffer_ptr& dst,
+			utf8_validation_state& state, cascade_status& status) noexcept {
 			static constexpr uint64_t width{ cascade_width_v<index> };
 			const cascade_open_lanes<width> lanes{};
 			cascade_validator<width> validator{ state };
@@ -627,9 +628,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 #endif
 
 	struct string_cascade {
-		template<typename loader = cascade_bounded_loader>
-		JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> exactImpl(read_buffer_ptr src, read_buffer_ptr contentEnd, [[maybe_unused]] read_buffer_ptr docEnd,
-			write_buffer_ptr dst) noexcept {
+		template<typename loader = cascade_bounded_loader> JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> exactImpl(read_buffer_ptr src, read_buffer_ptr contentEnd,
+			[[maybe_unused]] read_buffer_ptr docEnd, write_buffer_ptr dst) noexcept {
 #if JSONIFIER_AVX512
 			utf8_validation_state state{};
 			if (!string_parse_executor<cascade_exact_step, cascade_widest_range>::impl(src, contentEnd, dst, state)) [[unlikely]] {
@@ -915,7 +915,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			return cascade_masked_tail::span(src, remaining, state);
 #else
 			using lane = cascade_lanes<16>;
-			if (!state.prevIncomplete && cascade_swar_window::impl<cascade_bounded_loader>(src, docEnd, remaining).highs == 0) {
+			if (!state.prevIncomplete && cascade_swar_window::template impl<cascade_bounded_loader>(src, docEnd, remaining).highs == 0) {
 				return true;
 			}
 			cascade_validator<16> validator{ state };
@@ -940,7 +940,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<typename string_type> struct cascade_inline_copy_context {
 		JSONIFIER_INLINE uint64_t operator()(remove_pointer_t<typename string_type::pointer>* __restrict ptrNew, uint64_t) const noexcept {
-			pow2_memcpy::impl<inlineCopyCapacity + 1>(ptrNew, src);
+			pow2_memcpy::template impl<inlineCopyCapacity + 1>(ptrNew, src);
 			return length;
 		}
 

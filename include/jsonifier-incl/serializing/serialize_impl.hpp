@@ -61,11 +61,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	};
 
 	template<typename... bases> struct size_getter_map : public bases... {
-#if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC
-		template<typename... arg_types> JSONIFIER_INLINE static constexpr void iterateValues([[maybe_unused]] arg_types&&... args) noexcept {
-#else
-		template<typename... arg_types> JSONIFIER_INLINE_LINUX_GCC static constexpr void iterateValues([[maybe_unused]] arg_types&&... args) noexcept {
-#endif
+		template<typename... arg_types> JSONIFIER_INLINE_LINUX_MAC_GCC static constexpr void iterateValues([[maybe_unused]] arg_types&&... args) noexcept {
 			((bases::processIndex(internal::forward<arg_types>(args)...)), ...);
 		}
 	};
@@ -184,7 +180,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 					requiredSize = 2 + newSize;
 					auto iter{ getBeginIterVec(value) };
 					for (uint64_t index{}; index != newSize; ++index) {
-						requiredSize += get_size<options>::impl(iter[static_cast<uint64_t>(index)], indent);
+						requiredSize += get_size<options>::impl(iter[index], indent);
 					}
 					return requiredSize;
 				}
@@ -199,7 +195,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 					} else {
 						auto iter{ getBeginIterVec(value) };
 						for (uint64_t index{}; index != newSize; ++index) {
-							requiredSize += get_size<options>::impl(iter[static_cast<uint64_t>(index)], indent);
+							requiredSize += get_size<options>::impl(iter[index], indent);
 						}
 					}
 
@@ -233,7 +229,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				} else {
 					auto iter{ getBeginIterVec(value) };
 					for (uint64_t index{}; index != newSize; ++index) {
-						requiredSize += get_size<options>::impl(iter[static_cast<uint64_t>(index)], indent);
+						requiredSize += get_size<options>::impl(iter[index], indent);
 					}
 				}
 				if constexpr (options.prettify) {
@@ -264,7 +260,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				} else {
 					auto iter{ +value };
 					for (uint64_t index{}; index != newSize; ++index) {
-						requiredSize += get_size<options>::impl(iter[static_cast<uint64_t>(index)], indent);
+						requiredSize += get_size<options>::impl(iter[index], indent);
 					}
 				}
 				if constexpr (options.prettify) {
@@ -439,7 +435,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			static constexpr uint64_t sizeToCopy{ sizeof(uint64_t) };
 			static constexpr uint64_t offset{ index * sizeof(uint64_t) };
 			if (static_cast<int64_t>(remainingLength) > 0) {
-				pow2_memcpy::impl<sizeToCopy>(bufferPtr + offset, ptr);
+				pow2_memcpy::template impl<sizeToCopy>(bufferPtr + offset, ptr);
 				remainingLength -= sizeToCopy;
 				return true;
 			} else {
@@ -528,7 +524,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		JSONIFIER_INLINE static void blit(write_buffer_ptr& bufferPtr) noexcept {
 			if constexpr (isScalar) {
-				pow2_memcpy::impl<lengthToCopy>(bufferPtr, &value);
+				pow2_memcpy::template impl<lengthToCopy>(bufferPtr, &value);
 			} else {
 				jsonifierMemcpy(bufferPtr, value.data(), lengthToCopy);
 			}
@@ -585,11 +581,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	};
 
 	template<typename... bases> struct serialize_map : public bases... {
-#if JSONIFIER_PLATFORM_MAC && JSONIFIER_COMPILER_GCC
-		template<typename value_type> JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> iterateValues([[maybe_unused]] value_type& __restrict value,
-#else
-		template<typename value_type> JSONIFIER_INLINE_LINUX_GCC static unrestrict_t<write_buffer_ptr> iterateValues([[maybe_unused]] value_type& __restrict value,
-#endif
+		template<typename value_type> JSONIFIER_INLINE_LINUX_MAC_GCC static unrestrict_t<write_buffer_ptr> iterateValues([[maybe_unused]] value_type& __restrict value,
 			write_buffer_ptr bufferPtr, [[maybe_unused]] uint64_t indent) noexcept {
 			((bufferPtr = bases::processIndex(value, bufferPtr, indent)), ...);
 			return bufferPtr;
@@ -631,7 +623,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				*bufferPtr = '}';
 				++bufferPtr;
 			} else {
-				pow2_memcpy::impl<emptyObject.lengthToCopy>(bufferPtr, &emptyObject.value);
+				pow2_memcpy::template impl<emptyObject.lengthToCopy>(bufferPtr, &emptyObject.value);
 				bufferPtr += emptyObject.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -659,7 +651,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				++bufferPtr;
 			}
 			if constexpr (options.prettify) {
-				pow2_memcpy::impl<colonSpace.lengthToCopy>(bufferPtr, &colonSpace.value);
+				pow2_memcpy::template impl<colonSpace.lengthToCopy>(bufferPtr, &colonSpace.value);
 				bufferPtr += colonSpace.lengthToAdvance;
 			} else {
 				*bufferPtr = ':';
@@ -699,7 +691,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				*bufferPtr = '}';
 				++bufferPtr;
 			} else {
-				pow2_memcpy::impl<emptyObject.lengthToCopy>(bufferPtr, &emptyObject.value);
+				pow2_memcpy::template impl<emptyObject.lengthToCopy>(bufferPtr, &emptyObject.value);
 				bufferPtr += emptyObject.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -960,7 +952,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				*bufferPtr = ']';
 				++bufferPtr;
 			} else {
-				pow2_memcpy::impl<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
+				pow2_memcpy::template impl<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
 				bufferPtr += emptyArray.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -1006,7 +998,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				*bufferPtr = ']';
 				++bufferPtr;
 			} else {
-				pow2_memcpy::impl<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
+				pow2_memcpy::template impl<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
 				bufferPtr += emptyArray.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -1044,7 +1036,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				*bufferPtr = ']';
 				++bufferPtr;
 			} else {
-				pow2_memcpy::impl<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
+				pow2_memcpy::template impl<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
 				bufferPtr += emptyArray.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -1095,7 +1087,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				*bufferPtr = ']';
 				++bufferPtr;
 			} else {
-				pow2_memcpy::impl<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
+				pow2_memcpy::template impl<emptyArray.lengthToCopy>(bufferPtr, &emptyArray.value);
 				bufferPtr += emptyArray.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -1115,7 +1107,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				*bufferPtr = '"';
 				++bufferPtr;
 			} else {
-				pow2_memcpy::impl<emptyString.lengthToCopy>(bufferPtr, &emptyString.value);
+				pow2_memcpy::template impl<emptyString.lengthToCopy>(bufferPtr, &emptyString.value);
 				bufferPtr += emptyString.lengthToAdvance;
 			}
 			return bufferPtr;
@@ -1130,22 +1122,22 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			++bufferPtr;
 			if constexpr (sizeof(char_type) == 1) {
 				const char_escape_entry& entry{ charEscapeEntries[static_cast<uint8_t>(value)] };
-				pow2_memcpy::impl<8>(bufferPtr, entry.values);
+				pow2_memcpy::template impl<8>(bufferPtr, entry.values);
 				bufferPtr += entry.size;
 			} else {
 				const uint32_t codePoint{ static_cast<uint32_t>(static_cast<std::make_unsigned_t<char_type>>(value)) };
 				if (codePoint < 0x80) {
 					const char_escape_entry& entry{ charEscapeEntries[codePoint] };
-					pow2_memcpy::impl<8>(bufferPtr, entry.values);
+					pow2_memcpy::template impl<8>(bufferPtr, entry.values);
 					bufferPtr += entry.size;
 				} else if (codePoint < 0x800) {
 					bufferPtr[0] = static_cast<uint8_t>(0xC0 | (codePoint >> 6));
 					bufferPtr[1] = static_cast<uint8_t>(0x80 | (codePoint & 0x3F));
 					bufferPtr += 2;
 				} else if ((codePoint >= 0xD800 && codePoint <= 0xDFFF) || codePoint > 0x10FFFF) {
-					bufferPtr[0] = static_cast<uint8_t>(0xEF);
-					bufferPtr[1] = static_cast<uint8_t>(0xBF);
-					bufferPtr[2] = static_cast<uint8_t>(0xBD);
+					bufferPtr[0] = 0xEF;
+					bufferPtr[1] = 0xBF;
+					bufferPtr[2] = 0xBD;
 					bufferPtr += 3;
 				} else if (codePoint < 0x10000) {
 					bufferPtr[0] = static_cast<uint8_t>(0xE0 | (codePoint >> 12));
@@ -1210,14 +1202,14 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 #if JSONIFIER_COMPILER_GCC
 			static constexpr uint64_t trueState{ falseVInt - trueVInt };
 			if (static_cast<bool>(value)) {
-				pow2_memcpy::impl<8>(bufferPtr, &trueState);
+				pow2_memcpy::template impl<8>(bufferPtr, &trueState);
 				return bufferPtr + 4;
 			}
-			pow2_memcpy::impl<8>(bufferPtr, &falseVInt);
+			pow2_memcpy::template impl<8>(bufferPtr, &falseVInt);
 			return bufferPtr + 5;
 #else
 			const uint64_t state{ falseVInt - (value * trueVInt) };
-			pow2_memcpy::impl<8>(bufferPtr, &state);
+			pow2_memcpy::template impl<8>(bufferPtr, &state);
 			return bufferPtr + (5 - value);
 #endif
 		}
@@ -1230,7 +1222,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				return serialize<options>::impl(*value, bufferPtr, indent);
 			} else {
 				static constexpr char_blitter<"null"> nullV{};
-				pow2_memcpy::impl<nullV.lengthToCopy>(bufferPtr, &nullV.value);
+				pow2_memcpy::template impl<nullV.lengthToCopy>(bufferPtr, &nullV.value);
 				return bufferPtr + nullV.lengthToAdvance;
 			}
 		}
@@ -1273,7 +1265,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				}
 				default: {
 					static constexpr char_blitter<"null"> nullV{};
-					pow2_memcpy::impl<nullV.lengthToCopy>(bufferPtr, &nullV.value);
+					pow2_memcpy::template impl<nullV.lengthToCopy>(bufferPtr, &nullV.value);
 					return bufferPtr + nullV.lengthToAdvance;
 				}
 			}
@@ -1283,7 +1275,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	template<skip_or_always_null_types value_type, serialize_options options> struct serialize_impl<value_type, options> {
 		template<typename value_type_new> JSONIFIER_INLINE static unrestrict_t<write_buffer_ptr> impl(value_type_new&&, write_buffer_ptr bufferPtr, uint64_t) noexcept {
 			static constexpr char_blitter<"null"> nullV{};
-			pow2_memcpy::impl<nullV.lengthToCopy>(bufferPtr, &nullV.value);
+			pow2_memcpy::template impl<nullV.lengthToCopy>(bufferPtr, &nullV.value);
 			return bufferPtr + nullV.lengthToAdvance;
 		}
 	};

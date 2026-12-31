@@ -33,12 +33,12 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		}
 
 	  protected:
-		inline json_printer() noexcept					   = default;
-		json_printer& operator=(json_printer&& other)	   = delete;
-		json_printer(json_printer&& other)				   = delete;
-		json_printer& operator=(const json_printer& other) = delete;
-		json_printer(const json_printer& other)			   = delete;
-		inline ~json_printer() noexcept					   = default;
+		inline json_printer() noexcept				 = default;
+		json_printer& operator=(json_printer&&)		 = delete;
+		json_printer(json_printer&&)				 = delete;
+		json_printer& operator=(const json_printer&) = delete;
+		json_printer(const json_printer&)			 = delete;
+		inline ~json_printer() noexcept				 = default;
 	};
 
 	template<basic_stream_types basic_stream_type> inline void printIndent(basic_stream_type& os, uint64_t depth) noexcept {

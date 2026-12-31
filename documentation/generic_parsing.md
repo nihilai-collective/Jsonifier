@@ -65,20 +65,24 @@ auto err = doc["venue"]["location"]["lat"].get(lat);
 | `parse_statuses` | Meaning |
 |--------------|---------|
 | `success` | No error |
-| `empty` | No JSON in the input |
-| `tape_error` | Stage 1 found a structural error |
-| `unclosed_container` | An object or array was never closed |
-| `trailing_content` | Data after the root value |
+| `no_input` | No JSON in the input |
+| `unfinished_input` | Data after a root string, number, boolean or `null`, or a trailing comma at the end of a comma-separated stream |
+| `unexpected_end_of_input` | The input ended inside an object or array |
+| `unexpected_token` | A missing or misplaced comma, colon, key or bracket |
+| `missing_object_end` | A field lookup reached the end of the input before the object closed |
+| `missing_array_end` / `missing_comma` | `getArray` into a `std::vector` of numbers found an unclosed array or a missing comma |
 | `incorrect_type` | The value is not the requested type |
 | `no_such_field` | Object has no such key |
 | `index_out_of_bounds` | Array index past the end |
-| `number_error` | Malformed or out-of-range number |
-| `string_error` | Malformed string or invalid UTF-8 |
-| `t_atom_error` / `f_atom_error` / `n_atom_error` | Malformed `true` / `false` / `null` |
+| `invalid_number_value` | Malformed or out-of-range number |
+| `invalid_string_characters` | Malformed string or invalid UTF-8 |
+| `invalid_bool_value` | Malformed `true` or `false` |
 | `invalid_json_pointer` | Malformed JSON Pointer |
-| `capacity` | Input larger than the parser can index |
+| `capacity` | A document in a stream is larger than `batchSize` |
 
-`document::atEnd()` reports whether the whole document was consumed without error.
+A malformed `null` has no status of its own: `isNull()` returns `false`.
+
+`document::atEnd()` reports whether the whole document was consumed without error. Data after a root object or array is only caught there: reading `[1] 2` succeeds, but `atEnd()` returns `false`.
 
 ## `value`
 
@@ -96,6 +100,8 @@ auto err = doc["venue"]["location"]["lat"].get(lat);
 | `operator[](index)` | Array element |
 | `atPointer(pointer)` | RFC 6901 JSON Pointer lookup, e.g. `"/tags/0"` |
 | `error()` | The error carried by this handle |
+
+Integer reads truncate toward zero, like a `static_cast` from `double`: `2.5` reads as `2`, `-0.5` as `0` and `1e5` as `100000`. A value that does not fit the integer type fails with `invalid_number_value`. Use `rawJson` if you need to know whether the source text was an integer.
 
 ## `object`
 

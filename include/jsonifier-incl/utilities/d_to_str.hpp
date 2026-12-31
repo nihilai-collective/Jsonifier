@@ -53,7 +53,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		JSONIFIER_INLINE static sig_type toBits(float_type value) noexcept {
 			sig_type bits;
-			pow2_memcpy::impl<sizeof(value)>(&bits, &value);
+			pow2_memcpy::template impl<sizeof(value)>(&bits, &value);
 			return bits;
 		}
 
@@ -212,7 +212,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				if (hasLastDigit) {
 					out[length++] = leadingDigitPos;
 					out[length++] = pointPos;
-					for (int32_t i{ static_cast<int32_t>(leadingDigitPos) - 1 }; i >= 0; --i) {
+					for (int32_t i{ leadingDigitPos - 1 }; i >= 0; --i) {
 						out[length++] = static_cast<uint8_t>(i);
 					}
 					out[length++] = lastDigitPos;
@@ -223,12 +223,12 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 					}
 					out[0] = leadingDigitPos;
 					out[1] = pointPos;
-					for (int32_t i{ 2 }; i < static_cast<int32_t>(length); ++i) {
-						out[i] = static_cast<uint8_t>(static_cast<int32_t>(leadingDigitPos) + 1 - i);
+					for (int32_t i{ 2 }; i < length; ++i) {
+						out[i] = static_cast<uint8_t>(leadingDigitPos + 1 - i);
 					}
 				}
 				for (uint8_t i{ 0 }; i < 4U; ++i) {
-					out[length++] = static_cast<uint8_t>(static_cast<int32_t>(expPos) + static_cast<int32_t>(i));
+					out[length++] = static_cast<uint8_t>(expPos + i);
 				}
 				out[15] = length;
 			}
@@ -271,7 +271,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 				e.startPos = decExp < 0 ? static_cast<uint8_t>(1 - decExp) : static_cast<uint8_t>(0);
 				e.pointPos = decExp >= 0 ? static_cast<uint8_t>(1 + decExp) : static_cast<uint8_t>(1);
-				e.shiftPos = static_cast<uint8_t>(static_cast<int32_t>(e.pointPos) + (decExp >= 0 ? 1 : 0));
+				e.shiftPos = static_cast<uint8_t>(e.pointPos + (decExp >= 0 ? 1 : 0));
 
 #if JSONIFIER_ANY_AVX || ((JSONIFIER_NEON || JSONIFIER_SVE2) && !JSONIFIER_COMPILER_GCC)
 				constexpr int32_t bcdSize{ 16 };
@@ -443,7 +443,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		jsonifier_simd_int_128 src{ vreinterpretq_u8_u64(vsetq_lane_u64(tail, vreinterpretq_u64_u8(ascii), 1)) };
 		jsonifier_simd_int_128 shuffle{ vld1q_u8(entry.shuffle) };
 		jsonifier_simd_int_128 out{ vqtbl1q_u8(src, shuffle) };
-		vst1q_u8(std::bit_cast<write_buffer_ptr>(buffer), out);
+		vst1q_u8(buffer, out);
 #endif
 		return buffer + entry.length;
 	}
@@ -454,14 +454,14 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	JSONIFIER_INLINE void writeDigits(write_buffer_ptr buffer, dec_digits<64>::digits_type digits, bool dropLeadingZero) noexcept {
 		if constexpr (!JSONIFIER_ANY_SIMD) {
-			pow2_memcpy::impl<sizeof(digits)>(buffer, &digits);
-			pow2_memmove::impl<sizeof(digits)>(buffer, buffer + (dropLeadingZero ? 1 : 0));
+			pow2_memcpy::template impl<sizeof(digits)>(buffer, &digits);
+			pow2_memmove::template impl<sizeof(digits)>(buffer, buffer + (dropLeadingZero ? 1 : 0));
 			return;
 		}
 #if JSONIFIER_NEON || JSONIFIER_SVE2
 		jsonifier_simd_int_128 shuffle{ vld1q_u8(staticData.shiftShuffle + (dropLeadingZero ? 1 : 0)) };
 		jsonifier_simd_int_128 shifted{ vqtbl1q_u8(digits, shuffle) };
-		vst1q_u8(std::bit_cast<write_buffer_ptr>(buffer), shifted);
+		vst1q_u8(buffer, shifted);
 #elif JSONIFIER_ANY_AVX
 		jsonifier_simd_int_128 shuffle{ simd::gatherValuesU<jsonifier_simd_int_128>(staticData.shiftShuffle + (dropLeadingZero ? 1 : 0)) };
 		simd::storeU(simd::opShuffle(digits, shuffle), buffer);
@@ -469,8 +469,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	}
 
 	JSONIFIER_INLINE void writeDigits(write_buffer_ptr buffer, uint64_t digits, bool dropLeadingZero) noexcept {
-		pow2_memcpy::impl<sizeof(digits)>(buffer, &digits);
-		pow2_memmove::impl<sizeof(digits)>(buffer, buffer + (dropLeadingZero ? 1 : 0));
+		pow2_memcpy::template impl<sizeof(digits)>(buffer, &digits);
+		pow2_memmove::template impl<sizeof(digits)>(buffer, buffer + (dropLeadingZero ? 1 : 0));
 	}
 
 	struct to_decimal_result {
@@ -490,7 +490,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		int64_t integral{ static_cast<int64_t>(p.hi >> extraShift) };
 		uint64_t fractional{ (p.hi << (64 - extraShift)) | (p.lo >> extraShift) };
 
-		uint64_t halfUlp{ pow10.hi >> (extraShift + 1 - static_cast<int32_t>(shift)) };
+		uint64_t halfUlp{ pow10.hi >> (extraShift + 1 - shift) };
 		bool roundUp{ halfUlp > ~uint64_t(0ULL) - fractional };
 		bool roundDown{ (halfUlp >> 1) > fractional };
 		integral += (roundUp ? 1LL : 0LL);
@@ -520,18 +520,18 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		JSONIFIER_ASM(("" : "+r"(decExp)));
 		uint8_t shift{ (JSONIFIER_ARCH_ARM64 && JSONIFIER_COMPILER_GCC) ? static_cast<uint8_t>(computeExpShift(static_cast<int32_t>(binExp), decExp + 1) + extraShift)
 																		: staticData.expShifts.data[static_cast<uint64_t>(binExp + float_traits<double>::expOffset)] };
-		uint64_t even{ 1ULL - static_cast<uint64_t>(binSig & 1U) };
+		uint64_t even{ 1ULL - (binSig & 1U) };
 
 		if constexpr (numBits == 32) {
 			static constexpr int32_t extraShift32{ 34 };
-			shift = static_cast<uint8_t>(static_cast<int32_t>(shift) + (extraShift32 - exp_shift_table::extraShift));
+			shift = static_cast<uint8_t>(shift + (extraShift32 - exp_shift_table::extraShift));
 			uint64_t pow10Hi{ staticData.pow10Significands[-decExp - 1].hi };
 			uint64_t p{ umul128Hi64(pow10Hi + 1ULL, static_cast<uint64_t>(binSig) << shift) };
 
 			int64_t integral{ static_cast<int64_t>(p >> extraShift32) };
 			uint64_t fractional{ p & ((1ULL << extraShift32) - 1ULL) };
 
-			uint64_t halfUlp{ (pow10Hi >> (65 - static_cast<int32_t>(shift))) + even };
+			uint64_t halfUlp{ (pow10Hi >> (65 - shift)) + even };
 			bool roundUp{ ((fractional + halfUlp) >> extraShift32) != 0ULL };
 			bool roundDown{ halfUlp > fractional };
 			integral += (roundUp ? 1LL : 0LL);
@@ -548,7 +548,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			int64_t integral{ static_cast<int64_t>(p.hi >> extraShift) };
 			uint64_t fractional{ (p.hi << (64 - extraShift)) | (p.lo >> extraShift) };
 
-			uint64_t halfUlp{ (pow10.hi >> (extraShift + 1 - static_cast<int32_t>(shift))) + even };
+			uint64_t halfUlp{ (pow10.hi >> (extraShift + 1 - shift)) + even };
 			bool roundUp{ fractional + halfUlp < fractional };
 			bool roundDown{ halfUlp > fractional };
 			integral += (roundUp ? 1LL : 0LL);
@@ -616,7 +616,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 					const uint32_t magnitude{ static_cast<uint32_t>((binSig | traits::implicitBit) >> (static_cast<uint64_t>(traits::numSigBits) - unbiasedExp)) };
 					if (magnitude < 100'000'000U) {
 						buffer = digit_writer::writeBelow1e8(buffer, magnitude);
-						pow2_memcpy::impl<2>(buffer, ".0");
+						pow2_memcpy::template impl<2>(buffer, ".0");
 						return buffer + 2;
 					}
 				}
@@ -643,7 +643,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			digit_writer::writeFour(buffer + 4, fraction - fractionHigh * 10'000U);
 			*buffer = '.';
 			uint64_t ascii;
-			pow2_memcpy::impl<8>(&ascii, buffer);
+			pow2_memcpy::template impl<8>(&ascii, buffer);
 			const uint64_t nonZeroDigits{ ascii ^ 0x3030303030303030ULL };
 			if constexpr (isBigEndian) {
 				return buffer + 8 - (static_cast<uint64_t>(std::countr_zero(nonZeroDigits)) >> 3);
@@ -663,11 +663,11 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			bool isNormal{ static_cast<uint32_t>(binExp - 1LL) < static_cast<uint32_t>(traits::expMask - 1) };
 			if (!isNormal) [[unlikely]] {
 				if (binExp != 0) {
-					pow2_memcpy::impl<4>(buffer, binSig == 0ULL ? "inf" : "nan");
+					pow2_memcpy::template impl<4>(buffer, binSig == 0ULL ? "inf" : "nan");
 					return buffer + 3;
 				}
 				if (binSig == 0ULL) {
-					pow2_memcpy::impl<4>(buffer, "0.0");
+					pow2_memcpy::template impl<4>(buffer, "0.0");
 					return buffer + 3;
 				}
 				return writeSubnormal(buffer, d, binSig);
@@ -692,7 +692,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			auto dig{ toDigits<traits::numBits>(static_cast<uint64_t>(decSig)) };
 			static constexpr int32_t bcdSize{ traits::numBits == 64 ? 16 : 8 };
 			if (decExp >= traits::minFixedDecExp && decExp <= traits::maxFixedDecExp) {
-				pow2_memcpy::impl<8>(start, &zeros);
+				pow2_memcpy::template impl<8>(start, &zeros);
 				uint8_t lastDigitChar{ static_cast<uint8_t>(static_cast<int32_t>('0') + (-static_cast<int32_t>(hasLastDigit) & decLastDigit)) };
 				int32_t numDigits{ hasLastDigit ? bcdSize : dig.numDigits - 1 };
 
@@ -712,7 +712,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 					buffer[bcdSize] = static_cast<uint8_t>(_mm_extract_epi8(dig.digits, 15));
 	#else
 					const jsonifier_simd_int_128 digitBytes{ dig.digits };
-					vst1q_u8(std::bit_cast<write_buffer_ptr>(buffer), vqtbl1q_u8(digitBytes, vld1q_u8(layout.shuffle[extraIndex])));
+					vst1q_u8(buffer, vqtbl1q_u8(digitBytes, vld1q_u8(layout.shuffle[extraIndex])));
 					buffer[bcdSize] = vgetq_lane_u8(digitBytes, 15);
 	#endif
 					start[layout.pointPos]					= '.';
@@ -724,11 +724,11 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 					const uint8_t skip{ static_cast<uint8_t>(hasExtraDigit ? 0 : 1) };
 					const uint8x16x2_t table{ { dig.digits, vdupq_n_u8(lastDigitChar) } };
 					const jsonifier_simd_int_128 iota{ vld1q_u8(d->shiftShuffle) };
-					vst1q_u8(std::bit_cast<write_buffer_ptr>(buffer), vqtbl2q_u8(table, vaddq_u8(iota, vdupq_n_u8(skip))));
+					vst1q_u8(buffer, vqtbl2q_u8(table, vaddq_u8(iota, vdupq_n_u8(skip))));
 					buffer[bcdSize - skip] = lastDigitChar;
 					const uint32_t pointPos{ layout.pointPos };
 					if (decExp >= 0) {
-						vst1q_u8(std::bit_cast<write_buffer_ptr>(start + pointPos + 1), vqtbl2q_u8(table, vaddq_u8(iota, vdupq_n_u8(static_cast<uint8_t>(skip + pointPos)))));
+						vst1q_u8(start + pointPos + 1, vqtbl2q_u8(table, vaddq_u8(iota, vdupq_n_u8(static_cast<uint8_t>(skip + pointPos)))));
 					}
 					start[pointPos] = '.';
 					return buffer + layout.endPos[static_cast<uint64_t>(numDigits + (hasExtraDigit ? 1 : 0) - 1)];
@@ -737,7 +737,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 					writeDigits(buffer, dig.digits, !hasExtraDigit);
 					buffer[bcdSize + (hasExtraDigit ? 1 : 0) - 1] = lastDigitChar;
 					uint32_t pointPos{ layout.pointPos };
-					pow2_memmove::impl<static_cast<uint64_t>(bcdSize)>(start + layout.shiftPos, start + pointPos);
+					pow2_memmove::template impl<static_cast<uint64_t>(bcdSize)>(start + layout.shiftPos, start + pointPos);
 					start[pointPos] = '.';
 					return buffer + layout.endPos[static_cast<uint64_t>(numDigits + (hasExtraDigit ? 1 : 0) - 1)];
 #if JSONIFIER_ANY_AVX || JSONIFIER_NEON || JSONIFIER_SVE2
@@ -749,7 +749,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				return writeExpFloatSimd(buffer, dig, decLastDigit, hasLastDigit, hasExtraDigit, expData);
 			} else {
 				buffer += (hasExtraDigit ? 1 : 0);
-				pow2_memcpy::impl<bcdSize>(buffer, &dig.digits);
+				pow2_memcpy::template impl<bcdSize>(buffer, &dig.digits);
 				buffer[bcdSize] = static_cast<uint8_t>(static_cast<int32_t>('0') + decLastDigit);
 				buffer += select(hasLastDigit ? 1ULL : 0ULL, bcdSize + 1, dig.numDigits);
 				start[0] = start[1];
@@ -761,7 +761,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				if constexpr (isBigEndian) {
 					expData = std::byteswap(expData);
 				}
-				pow2_memcpy::impl<(traits::max_exponent10 >= 100 ? 8ULL : 4ULL)>(buffer, &expData);
+				pow2_memcpy::template impl<(traits::max_exponent10 >= 100 ? 8ULL : 4ULL)>(buffer, &expData);
 				return buffer + len;
 			}
 		}

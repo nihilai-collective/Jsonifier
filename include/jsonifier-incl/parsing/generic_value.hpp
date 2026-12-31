@@ -262,8 +262,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 			static constexpr uint64_t laneShift{ 1 };
 
 			JSONIFIER_INLINE static uint8x16_t stopsOf(const uint8x16_t values) noexcept {
-				return vorrq_u8(vorrq_u8(vceqq_u8(values, vdupq_n_u8('\\')), vceqq_u8(values, vdupq_n_u8('"'))),
-					vcltq_s8(vreinterpretq_s8_u8(values), vdupq_n_s8(0x20)));
+				return vorrq_u8(vorrq_u8(vceqq_u8(values, vdupq_n_u8('\\')), vceqq_u8(values, vdupq_n_u8('"'))), vcltq_s8(vreinterpretq_s8_u8(values), vdupq_n_s8(0x20)));
 			}
 
 			JSONIFIER_INLINE static uint64_t impl(internal::read_buffer_ptr stringStart) noexcept {
@@ -343,7 +342,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 		};
 #endif
 
-		JSONIFIER_INLINE static bool validUtf8Within(internal::read_buffer_ptr source, internal::read_buffer_ptr close, [[maybe_unused]] internal::read_buffer_ptr docEnd) noexcept {
+		JSONIFIER_INLINE static bool validUtf8Within(internal::read_buffer_ptr source, internal::read_buffer_ptr close,
+			[[maybe_unused]] internal::read_buffer_ptr docEnd) noexcept {
 #if JSONIFIER_AVX2 && !JSONIFIER_AVX512
 			return internal::cascade_exact_validation<internal::cascade_bounded_loader>::impl(source, close, docEnd);
 #elif JSONIFIER_PLATFORM_MAC && JSONIFIER_NEON
@@ -353,7 +353,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 #endif
 		}
 
-		template<uint64_t width, internal::buffer_like_types string_type> JSONIFIER_INLINE static void copyRegister(string_type& out, internal::read_buffer_ptr stringStart, uint64_t length) {
+		template<uint64_t width, internal::buffer_like_types string_type>
+		JSONIFIER_INLINE static void copyRegister(string_type& out, internal::read_buffer_ptr stringStart, uint64_t length) {
 			if constexpr (internal::resize_and_overwriteable_types<string_type>) {
 				out.resize_and_overwrite(width, internal::register_string_copy_context<width>{ stringStart, length });
 			} else {
@@ -504,7 +505,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 		JSONIFIER_INLINE static uint64_t streamFrom(internal::read_buffer_ptr docEnd, internal::read_buffer_ptr& close, internal::read_buffer_ptr stringStart, char* slot,
 			uint64_t plainLength, [[maybe_unused]] const internal::jsonifier_simd_int_t firstBlock, [[maybe_unused]] uint64_t firstStops) noexcept {
 #if JSONIFIER_AVX2 && !JSONIFIER_AVX512
-			const uint64_t nonAscii{ static_cast<uint64_t>(static_cast<uint32_t>(_mm256_movemask_epi8(firstBlock))) };
+			const uint64_t nonAscii{ static_cast<uint32_t>(_mm256_movemask_epi8(firstBlock)) };
 			if (const uint64_t stops = firstStops & ~nonAscii; stops != 0) [[likely]] {
 				return streaming_copy_context{ stringStart, docEnd, close, 0, string_stop_masks{ nonAscii, stops } }(slot, 0);
 			}
@@ -512,8 +513,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 			return streaming_copy_context{ stringStart, docEnd, close, plainLength }(slot, 0);
 		}
 
-		template<internal::register_copyable_types string_type>
-		JSONIFIER_INLINE static internal::unrestrict_t<internal::read_buffer_ptr> copyStreaming(string_type& out, internal::read_buffer_ptr stringStart, internal::read_buffer_ptr docEnd, uint64_t room) {
+		template<internal::register_copyable_types string_type> JSONIFIER_INLINE static internal::unrestrict_t<internal::read_buffer_ptr> copyStreaming(string_type& out,
+			internal::read_buffer_ptr stringStart, internal::read_buffer_ptr docEnd, uint64_t room) {
 			internal::read_buffer_ptr close{};
 			if constexpr (internal::resize_and_overwriteable_types<string_type>) {
 				out.resize_and_overwrite(room, streaming_copy_context{ stringStart, docEnd, close });
@@ -531,12 +532,12 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 			} else if constexpr (internal::register_copyable_types<string_type>) {
 				using probe = string_probe<hasColon>;
 				internal::read_buffer_ptr stringStart{ doc->root + *stringIter + 1 };
-				if (static_cast<uint64_t>(doc->end - stringStart) >= probe::width && static_cast<uint64_t>(out.capacity()) >= probe::minCapacity) [[likely]] {
+				if (static_cast<uint64_t>(doc->end - stringStart) >= probe::width && out.capacity() >= probe::minCapacity) [[likely]] {
 					if (const uint64_t stops = probe::impl(stringStart); stops != 0) [[likely]] {
 						const uint64_t length{ internal::simd::countrZeroUnsafe(stops) >> probe::laneShift };
 						if (stringStart[length] == internal::uint_c_v<'"'> && (hasColon || closesDocument(stringIter, stringStart + length))) [[likely]] {
 							if constexpr (probe::minCapacity < probe::width) {
-								if (static_cast<uint64_t>(out.capacity()) < probe::width) {
+								if (out.capacity() < probe::width) {
 									if (length > probe::minCapacity) {
 										return copyUnescapedOutline<hasColon>(doc, stringIter, out);
 									}
@@ -564,8 +565,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 		JSONIFIER_INLINE parse_statuses copyUnescapedFrom(internal::read_structural_index_ptr stringIter, string_type& out) const {
 			internal::read_buffer_ptr stringStart{ doc->root + *stringIter + 1 };
 			if constexpr (internal::register_copyable_types<string_type> && !internal::resize_and_overwriteable_types<string_type>) {
-				const uint64_t room{ static_cast<uint64_t>(*(stringIter + 1) - *stringIter) + streaming_block::width };
-				if (static_cast<uint64_t>(out.capacity()) >= room) [[likely]] {
+				const uint64_t room{ *(stringIter + 1) - *stringIter + streaming_block::width };
+				if (out.capacity() >= room) [[likely]] {
 					if (internal::read_buffer_ptr close = copyStreaming(out, stringStart, doc->end, room); close != nullptr) [[likely]] {
 						return hasColon || closesDocument(stringIter, close) ? parse_statuses::success : parse_statuses::unfinished_input;
 					}
@@ -627,7 +628,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 			return string_view{ slot, streamedLength };
 		}
 
-		template<bool hasColon> JSONIFIER_NOINLINE static string_view unescapeRetry(document_state* doc, internal::read_structural_index_ptr stringIter, parse_statuses& status) noexcept {
+		template<bool hasColon>
+		JSONIFIER_NOINLINE static string_view unescapeRetry(document_state* doc, internal::read_structural_index_ptr stringIter, parse_statuses& status) noexcept {
 			string_view result{};
 			status = generic_value{ doc, stringIter, 0 }.template unescapeAnywhere<hasColon>(stringIter, result);
 			return result;
@@ -681,7 +683,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 			}
 		}
 
-		template<bool hasColon, internal::string_types value_type> JSONIFIER_INLINE parse_statuses unescape(internal::read_structural_index_ptr stringIter, value_type& result) const noexcept {
+		template<bool hasColon, internal::string_types value_type>
+		JSONIFIER_INLINE parse_statuses unescape(internal::read_structural_index_ptr stringIter, value_type& result) const noexcept {
 			internal::read_buffer_ptr stringStart{ doc->root + *stringIter + 1 };
 			if (doc->end - stringStart > static_cast<int64_t>(internal::simdBytesPerRegister)) [[likely]] {
 				const uint64_t firstStops{ firstStopsOf(internal::simd::gatherValuesU<internal::jsonifier_simd_int_t>(stringStart)) };
@@ -726,7 +729,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 #endif
 
 #if JSONIFIER_AVX || JSONIFIER_AVX2 || JSONIFIER_AVX512
-#if JSONIFIER_COMPILER_GCC && JSONIFIER_AVX2 && !JSONIFIER_AVX512
+	#if JSONIFIER_COMPILER_GCC && JSONIFIER_AVX2 && !JSONIFIER_AVX512
 		struct alignas(internal::simdBytesPerRegister) stop_registers {
 			__m256i backslashes;
 			__m256i quotes;
@@ -740,30 +743,31 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 		JSONIFIER_INLINE static uint64_t stopsAndHighOf(const __m256i values) noexcept {
 			const stop_registers* registers{ &stopRegisters };
 			__asm__("" : "+r"(registers));
-			return static_cast<uint32_t>(_mm256_movemask_epi8(_mm256_or_si256(
-				_mm256_or_si256(_mm256_cmpeq_epi8(values, registers->backslashes), _mm256_cmpeq_epi8(values, registers->quotes)), _mm256_cmpgt_epi8(registers->controlCeiling, values))));
+			return static_cast<uint32_t>(
+				_mm256_movemask_epi8(_mm256_or_si256(_mm256_or_si256(_mm256_cmpeq_epi8(values, registers->backslashes), _mm256_cmpeq_epi8(values, registers->quotes)),
+					_mm256_cmpgt_epi8(registers->controlCeiling, values))));
 		}
-#else
+	#else
 		JSONIFIER_INLINE static uint64_t stopsAndHighOf(const internal::jsonifier_simd_int_t values) noexcept {
 			const internal::jsonifier_simd_int_t backslashes{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<'\\'>) };
 			const internal::jsonifier_simd_int_t quotes{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<'"'>) };
 			const internal::jsonifier_simd_int_t controlCeiling{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<0x20>) };
-	#if JSONIFIER_AVX512
-			return static_cast<uint64_t>(_mm512_cmpeq_epi8_mask(values, backslashes) | _mm512_cmpeq_epi8_mask(values, quotes) | _mm512_cmplt_epi8_mask(values, controlCeiling));
-	#else
+		#if JSONIFIER_AVX512
+			return _mm512_cmpeq_epi8_mask(values, backslashes) | _mm512_cmpeq_epi8_mask(values, quotes) | _mm512_cmplt_epi8_mask(values, controlCeiling);
+		#else
 			using mask_type = std::make_unsigned_t<decltype(internal::simd::opBitMask(internal::jsonifier_simd_int_t{}))>;
-			return static_cast<uint64_t>(static_cast<mask_type>(
+			return static_cast<mask_type>(
 				internal::simd::opBitMask(internal::simd::opOr(internal::simd::opOr(internal::simd::opCmpEqRaw(values, backslashes), internal::simd::opCmpEqRaw(values, quotes)),
-					internal::simd::opCmpLtSignedRaw(values, controlCeiling)))));
-	#endif
+					internal::simd::opCmpLtSignedRaw(values, controlCeiling))));
+		#endif
 		}
-#endif
+	#endif
 #endif
 
 		JSONIFIER_INLINE static string_stop_masks stringStopMasksOf(const internal::jsonifier_simd_int_t values) noexcept {
 #if JSONIFIER_AVX || JSONIFIER_AVX2 || JSONIFIER_AVX512
 			using mask_type = std::make_unsigned_t<decltype(internal::simd::opBitMask(internal::jsonifier_simd_int_t{}))>;
-			const uint64_t nonAscii{ static_cast<uint64_t>(static_cast<mask_type>(internal::simd::opBitMask(values))) };
+			const uint64_t nonAscii{ static_cast<mask_type>(internal::simd::opBitMask(values)) };
 			return { nonAscii, stopsAndHighOf(values) & ~nonAscii };
 #else
 			const internal::jsonifier_simd_int_t backslashes{ internal::simd::setValues<internal::jsonifier_simd_int_t>(internal::uint_c_v<'\\'>) };
@@ -776,8 +780,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 			return { internal::simd::opBitMaskRaw(internal::simd::opCmpLtRaw(asciiCeiling, values)), internal::simd::opBitMaskRaw(stops) };
 	#else
 			using mask_type = std::make_unsigned_t<decltype(internal::simd::opBitMask(internal::jsonifier_simd_int_t{}))>;
-			return { static_cast<uint64_t>(static_cast<mask_type>(internal::simd::opBitMask(internal::simd::opCmpLtRaw(asciiCeiling, values)))),
-				static_cast<uint64_t>(static_cast<mask_type>(internal::simd::opBitMask(stops))) };
+			return { static_cast<mask_type>(internal::simd::opBitMask(internal::simd::opCmpLtRaw(asciiCeiling, values))),
+				static_cast<mask_type>(internal::simd::opBitMask(stops)) };
 	#endif
 #endif
 		}
@@ -798,7 +802,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 		}
 
 		JSONIFIER_INLINE static parse_statuses finishNumber(internal::read_buffer_ptr parsedEnd, internal::read_buffer_ptr valueEnd) noexcept {
-			if (parsedEnd && (parsedEnd == valueEnd || internal::validPostPrimitiveTable[static_cast<uint64_t>(*parsedEnd)])) [[likely]] {
+			if (parsedEnd && (parsedEnd == valueEnd || internal::validPostPrimitiveTable[*parsedEnd])) [[likely]] {
 				return parse_statuses::success;
 			}
 			return parse_statuses::invalid_number_value;
@@ -819,7 +823,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 					return false;
 				}
 			}
-			return valueStart + atomSize == doc->end || internal::validPostPrimitiveTable[static_cast<uint64_t>(valueStart[atomSize])];
+			return valueStart + atomSize == doc->end || internal::validPostPrimitiveTable[valueStart[atomSize]];
 		}
 
 		JSONIFIER_INLINE static uint64_t firstStopsOf(const internal::jsonifier_simd_int_t values) noexcept {
@@ -928,7 +932,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 			}
 #if JSONIFIER_AVX512 && JSONIFIER_HAS_BMI2
 			if (current < doc->end) {
-				if (const string_stop_masks masks = selectStops<allowNonAscii>(stringTailStopMasks(current, static_cast<uint64_t>(doc->end - current))); masks.stops != 0) [[likely]] {
+				if (const string_stop_masks masks = selectStops<allowNonAscii>(stringTailStopMasks(current, static_cast<uint64_t>(doc->end - current))); masks.stops != 0)
+					[[likely]] {
 					return resolveMaskedStop(stringStart, current, masks, sawNonAscii);
 				}
 			}
@@ -960,7 +965,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 			}
 			uint8_t accumulated{ static_cast<uint8_t>(sawNonAscii ? 0x80 : 0x00) };
 			for (; current < doc->end; ++current) {
-				const uint8_t currentChar{ static_cast<uint8_t>(*current) };
+				const uint8_t currentChar{ *current };
 				if ((allowNonAscii ? internal::utf8StringStopTable : internal::asciiStringStopTable)[currentChar]) {
 					return resolveStringStop(stringStart, current, (accumulated & 0x80) != 0);
 				}
@@ -1031,7 +1036,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 #if JSONIFIER_AVX512
 			internal::read_buffer_ptr current{ stringStart };
 			while (current < doc->end && *current != internal::uint_c_v<'"'>) {
-				if (static_cast<uint8_t>(*current) < 0x20u) {
+				if (*current < 0x20u) {
 					return parse_statuses::invalid_string_characters;
 				}
 				current += *current == internal::uint_c_v<'\\'> ? 2 : 1;

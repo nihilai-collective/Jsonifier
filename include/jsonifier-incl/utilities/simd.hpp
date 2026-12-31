@@ -88,6 +88,18 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			}
 		}
 
+		template<uint64_t paddedBytes> JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> inputOrCopy(write_buffer_ptr dst, read_buffer_ptr src, uint64_t remaining) noexcept {
+			if (readStaysInPage<paddedBytes>(src, remaining)) [[likely]] {
+				return src;
+			}
+			buildByCopy<paddedBytes>(dst, src, remaining);
+			return dst;
+		}
+
+		JSONIFIER_INLINE static uint64_t inputLanes(uint64_t remaining) noexcept {
+			return (1ULL << remaining) - 1;
+		}
+
 		template<uint64_t paddedBytes> JSONIFIER_INLINE static bool readStaysInPage(read_buffer_ptr src, uint64_t remaining) noexcept {
 			if constexpr (JSONIFIER_ASAN_ENABLED) {
 				return false;
@@ -174,36 +186,17 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	struct string_block_reader {
 		template<uint64_t paddedBytes> JSONIFIER_INLINE unrestrict_t<read_buffer_ptr> getRemainder() noexcept {
-			tail_block_builder::template impl<paddedBytes>(+block, inString + index, length - index);
-			return +block;
+			return tail_block_builder::template inputOrCopy<paddedBytes>(+block, inString + index, length - index);
 		}
 
 		JSONIFIER_INLINE void reset(read_buffer_ptr stringViewNew, uint64_t lengthNew) noexcept {
-			inString = std::bit_cast<read_buffer_ptr>(stringViewNew);
+			inString = stringViewNew;
 			length	 = lengthNew;
 			index	 = 0;
 		}
 
 		JSONIFIER_INLINE uint64_t getRemainderBytes() const noexcept {
 			return length - index;
-		}
-
-		alignas(simdBytesPerRegister) uint8_t block[simdBytesPerBlock]{};
-		read_buffer_ptr inString{};
-		uint64_t length{};
-		uint64_t index{};
-	};
-
-	struct string_block_reader_locals {
-		template<uint64_t paddedBytes> JSONIFIER_INLINE unrestrict_t<read_buffer_ptr> getRemainder() noexcept {
-			tail_block_builder::template impl<paddedBytes>(+block, inString + index, length - index);
-			return +block;
-		}
-
-		JSONIFIER_INLINE void reset(read_buffer_ptr stringViewNew, uint64_t lengthNew) noexcept {
-			inString = std::bit_cast<read_buffer_ptr>(stringViewNew);
-			length	 = lengthNew;
-			index	 = 0;
 		}
 
 		alignas(simdBytesPerRegister) uint8_t block[simdBytesPerBlock]{};
@@ -251,10 +244,6 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			const uint64_t closes{ simd::pod_cmp_eq_op<registerBytes, registerCount>::impl(folded, simd::setValues<simd_type, '}'>()) };
 			return delta(opens, closes, structurals);
 		}
-
-		JSONIFIER_INLINE static uint64_t validBits(const uint64_t remaining) noexcept {
-			return remaining >= 64 ? ~0ULL : (1ULL << remaining) - 1;
-		}
 	};
 
 	template<bool enabled> struct general_register_op {
@@ -272,7 +261,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		using simd_type = simd_register_t<registerBytes>;
 
 		JSONIFIER_INLINE static uint64_t impl(simd::rope_detector<rope_block>& __restrict rope, read_buffer_ptr blockPtr, write_structural_index_ptr tapePtr,
-			uint64_t blockBaseIndex, uint64_t remaining) noexcept {
+			uint64_t blockBaseIndex, uint64_t inputLanes) noexcept {
 			pod_simd_array_t<registerCount, registerBytes> inVals;
 			inVals.template set<0>(simd::gatherValuesU<simd_type>(blockPtr));
 			if constexpr (registerCount > 1) {
@@ -288,8 +277,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			const uint64_t follows = rope.followsScalarEnd(op | whitespace | rope.quotes);
 			array<uint64_t, 1> bitsArr;
 			array<uint64_t, 1> cntsArr;
-			bitsArr[0] = (op | (follows & ~whitespace)) & rope.notStringTail();
-			rope.bracketBalance += bracket_balance::narrow<registerBytes, registerCount>(inVals, bitsArr[0] & bracket_balance::validBits(remaining));
+			bitsArr[0] = (op | (follows & ~whitespace)) & rope.notStringTail() & inputLanes;
+			rope.bracketBalance += bracket_balance::narrow<registerBytes, registerCount>(inVals, bitsArr[0]);
 			cntsArr[0] = simd::tape_writer_op::correctedPopcount(bitsArr[0]);
 			add_tape_values<make_integer_sequence<1>>::impl(bitsArr, cntsArr, tapePtr, blockBaseIndex);
 			return cntsArr[0];
@@ -301,24 +290,24 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			[[maybe_unused]] write_structural_index_ptr tapePtr, [[maybe_unused]] uint64_t blockBaseIndex, [[maybe_unused]] uint64_t remaining,
 			[[maybe_unused]] uint64_t& count) noexcept {
 			{
-#if JSONIFIER_ANY_AVX
+#if JSONIFIER_ANY_AVX && !JSONIFIER_AVX512
 				if (remaining <= 16) {
-					count = narrow_tail_block<minified, 16, 1>::impl(rope, blockPtr, tapePtr, blockBaseIndex, remaining);
+					count = narrow_tail_block<minified, 16, 1>::impl(rope, blockPtr, tapePtr, blockBaseIndex, tail_block_builder::inputLanes(remaining));
 					return true;
 				}
 				if constexpr (simdBytesPerRegister >= 32) {
 					if (remaining <= 32) {
-						count = narrow_tail_block<minified, 32, 1>::impl(rope, blockPtr, tapePtr, blockBaseIndex, remaining);
+						count = narrow_tail_block<minified, 32, 1>::impl(rope, blockPtr, tapePtr, blockBaseIndex, tail_block_builder::inputLanes(remaining));
 						return true;
 					}
 				}
 #elif JSONIFIER_NEON
 				if (remaining <= 16) {
-					count = narrow_tail_block<minified, 16, 1>::impl(rope, blockPtr, tapePtr, blockBaseIndex, remaining);
+					count = narrow_tail_block<minified, 16, 1>::impl(rope, blockPtr, tapePtr, blockBaseIndex, tail_block_builder::inputLanes(remaining));
 					return true;
 				}
 				if (remaining <= 32) {
-					count = narrow_tail_block<minified, 16, 2>::impl(rope, blockPtr, tapePtr, blockBaseIndex, remaining);
+					count = narrow_tail_block<minified, 16, 2>::impl(rope, blockPtr, tapePtr, blockBaseIndex, tail_block_builder::inputLanes(remaining));
 					return true;
 				}
 #endif
@@ -353,8 +342,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			*this = internal::move(other);
 		}
 
-		simd_string_reader_members& operator=(const simd_string_reader_members& other) = delete;
-		simd_string_reader_members(const simd_string_reader_members& other)			   = delete;
+		simd_string_reader_members& operator=(const simd_string_reader_members&) = delete;
+		simd_string_reader_members(const simd_string_reader_members&)			 = delete;
 
 		template<bool minified, bool gateQuotes = true> JSONIFIER_INLINE void reset(read_buffer_ptr rootIter, uint64_t stringLength) noexcept {
 			const uint64_t neededCapacity{ stringLength + 64 };
@@ -422,9 +411,9 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		}
 
 	  protected:
-		template<uint64_t blockCount, bool gateQuotes, typename... jsonifier_simd_int_types> JSONIFIER_INLINE void processBlocks(read_buffer_ptr blockPtr,
-			uint64_t stepBaseIndex, const jsonifier_simd_int_t bsRegister, const jsonifier_simd_int_t quoteRegister, const jsonifier_simd_int_t opTable,
-			const jsonifier_simd_int_t spaceMask, const jsonifier_simd_int_types... args) noexcept {
+		template<uint64_t blockCount, bool gateQuotes, typename... jsonifier_simd_int_types> JSONIFIER_INLINE void processBlocks(read_buffer_ptr blockPtr, uint64_t stepBaseIndex,
+			const jsonifier_simd_int_t bsRegister, const jsonifier_simd_int_t quoteRegister, const jsonifier_simd_int_t opTable, const jsonifier_simd_int_t spaceMask,
+			const jsonifier_simd_int_types... args) noexcept {
 			array<uint64_t, blockCount> bitsArr;
 			array<uint64_t, blockCount> cntsArr;
 			processBlocksImpl<0, gateQuotes>(bitsArr, cntsArr, blockPtr, ~0ULL, bsRegister, quoteRegister, opTable, spaceMask, args...);
@@ -470,10 +459,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				if (narrow_tail_dispatch<minified>::impl(*this, tailPtr, tape + tapeCount, string_block_reader::index, remaining, narrowCount)) {
 					tapeCount += narrowCount;
 				} else {
-					processTailBlock<gateQuotes>(tailPtr, string_block_reader::index, remaining, bsRegister, quoteRegister, opTable, spaceMask, args...);
-				}
-				while (tapeCount > 0 && tape[tapeCount - 1] >= string_block_reader::length) {
-					--tapeCount;
+					processTailBlock<gateQuotes>(tailPtr, string_block_reader::index, tail_block_builder::inputLanes(remaining), bsRegister, quoteRegister, opTable, spaceMask,
+						args...);
 				}
 			}
 		}
@@ -490,9 +477,10 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			}
 		}
 
-		template<uint64_t currentBlock, bool gateQuotes, uint64_t laneCount, typename... jsonifier_simd_int_types> JSONIFIER_INLINE void processBlocksImpl(array<uint64_t, laneCount>& bitsArr,
-			array<uint64_t, laneCount>& cntsArr, read_buffer_ptr blockPtr, const uint64_t validMask, const jsonifier_simd_int_t bsRegister, const jsonifier_simd_int_t quoteRegister,
-			const jsonifier_simd_int_t opTable, const jsonifier_simd_int_t spaceMask, const jsonifier_simd_int_types... args) noexcept {
+		template<uint64_t currentBlock, bool gateQuotes, uint64_t laneCount, typename... jsonifier_simd_int_types> JSONIFIER_INLINE void processBlocksImpl(
+			array<uint64_t, laneCount>& bitsArr, array<uint64_t, laneCount>& cntsArr, read_buffer_ptr blockPtr, const uint64_t validMask,
+			const jsonifier_simd_int_t bsRegister, const jsonifier_simd_int_t quoteRegister, const jsonifier_simd_int_t opTable, const jsonifier_simd_int_t spaceMask,
+			const jsonifier_simd_int_types... args) noexcept {
 			simd_array_t inVals;
 			inVals.template set<0>(simd::gatherValuesU<jsonifier_simd_int_t>(blockPtr + currentBlock * 64));
 			if constexpr (simdRegistersPerBlock > 1) {
@@ -509,12 +497,14 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			cntsArr[currentBlock] = simd::tape_writer_op::correctedPopcount(structurals);
 		}
 
-		template<bool gateQuotes, typename... jsonifier_simd_int_types> JSONIFIER_INLINE void processTailBlock(read_buffer_ptr blockPtr, uint64_t blockBaseIndex, uint64_t remaining,
-			const jsonifier_simd_int_t bsRegister, const jsonifier_simd_int_t quoteRegister, const jsonifier_simd_int_t opTable, const jsonifier_simd_int_t spaceMask,
-			const jsonifier_simd_int_types... args) noexcept {
+		template<bool gateQuotes, typename... jsonifier_simd_int_types> JSONIFIER_INLINE void processTailBlock(read_buffer_ptr blockPtr, uint64_t blockBaseIndex,
+			uint64_t inputLanes, const jsonifier_simd_int_t bsRegister, const jsonifier_simd_int_t quoteRegister, const jsonifier_simd_int_t opTable,
+			const jsonifier_simd_int_t spaceMask, const jsonifier_simd_int_types... args) noexcept {
 			array<uint64_t, 1> bitsArr;
 			array<uint64_t, 1> cntsArr;
-			processBlocksImpl<0, gateQuotes>(bitsArr, cntsArr, blockPtr, bracket_balance::validBits(remaining), bsRegister, quoteRegister, opTable, spaceMask, args...);
+			processBlocksImpl<0, gateQuotes>(bitsArr, cntsArr, blockPtr, inputLanes, bsRegister, quoteRegister, opTable, spaceMask, args...);
+			bitsArr[0] &= inputLanes;
+			cntsArr[0] = simd::tape_writer_op::correctedPopcount(bitsArr[0]);
 			add_tape_values<make_integer_sequence<1>>::template impl<gateQuotes>(bitsArr, cntsArr, tape + tapeCount, blockBaseIndex);
 			tapeCount += cntsArr[0];
 		}
@@ -544,7 +534,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	};
 
 	template<uint64_t initialBufferSize>
-	struct simd_string_reader_locals : string_block_reader_locals, add_tape_values<make_integer_sequence<simdBlocksPerStep>>, aligned_allocator<uint32_t> {
+	struct simd_string_reader_locals : string_block_reader, add_tape_values<make_integer_sequence<simdBlocksPerStep>>, aligned_allocator<uint32_t> {
 		friend add_tape_values<make_integer_sequence<simdBlocksPerStep>>;
 		using allocator = aligned_allocator<uint32_t>;
 		using rope_type = simd::rope_detector<rope_block>;
@@ -558,7 +548,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			if (&other != this) {
 				swap(tapeCount, other.tapeCount);
 				swap(capacity, other.capacity);
-				swap(string_block_reader_locals::length, other.string_block_reader_locals::length);
+				swap(string_block_reader::length, other.string_block_reader::length);
 				swap(tape, other.tape);
 			}
 			return *this;
@@ -568,8 +558,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			*this = internal::move(other);
 		}
 
-		simd_string_reader_locals& operator=(const simd_string_reader_locals& other) = delete;
-		simd_string_reader_locals(const simd_string_reader_locals& other)			 = delete;
+		simd_string_reader_locals& operator=(const simd_string_reader_locals&) = delete;
+		simd_string_reader_locals(const simd_string_reader_locals& other)	   = delete;
 
 #if JSONIFIER_COMPILER_CLANG && JSONIFIER_NEON
 		template<uint64_t offset> JSONIFIER_INLINE static void collectCountsQuad(const array<uint64_t, simdBlocksPerStep>& __restrict bitsArr,
@@ -596,9 +586,10 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		static_assert(simdBlocksPerStep == 4 || simdBlocksPerStep == 8);
 #endif
 
-		template<uint64_t currentBlock, bool gateQuotes, uint64_t laneCount, typename... jsonifier_simd_int_types> JSONIFIER_INLINE static void processBlocksImpl(rope_type& __restrict rope,
-			array<uint64_t, laneCount>& __restrict bitsArr, array<uint64_t, laneCount>& __restrict cntsArr, read_buffer_ptr blockPtr, const uint64_t validMask, const jsonifier_simd_int_t bsRegister,
-			const jsonifier_simd_int_t quoteRegister, const jsonifier_simd_int_t opTable, const jsonifier_simd_int_t spaceMask, const jsonifier_simd_int_types... args) noexcept {
+		template<uint64_t currentBlock, bool gateQuotes, uint64_t laneCount, typename... jsonifier_simd_int_types>
+		JSONIFIER_INLINE static void processBlocksImpl(rope_type& __restrict rope, array<uint64_t, laneCount>& __restrict bitsArr, array<uint64_t, laneCount>& __restrict cntsArr,
+			read_buffer_ptr blockPtr, const uint64_t validMask, const jsonifier_simd_int_t bsRegister, const jsonifier_simd_int_t quoteRegister,
+			const jsonifier_simd_int_t opTable, const jsonifier_simd_int_t spaceMask, const jsonifier_simd_int_types... args) noexcept {
 			simd_array_t inVals;
 			inVals.template set<0>(simd::gatherValuesU<jsonifier_simd_int_t>(blockPtr + currentBlock * 64));
 			if constexpr (simdRegistersPerBlock > 1) {
@@ -625,32 +616,30 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			const jsonifier_simd_int_t quoteRegister, const jsonifier_simd_int_t opTable, const jsonifier_simd_int_t spaceMask, const jsonifier_simd_int_types... args) noexcept {
 			rope_type rope{};
 			write_structural_index_ptr tapeLocal{ tape };
-			read_buffer_ptr srcPtr{ string_block_reader_locals::inString };
-			const uint64_t lengthLocal{ string_block_reader_locals::length };
+			read_buffer_ptr srcPtr{ string_block_reader::inString };
+			const uint64_t lengthLocal{ string_block_reader::length };
 			uint64_t tapeCountLocal{ 0 };
 			uint64_t indexLocal{ 0 };
 
 			drainCascade<simdBlocksPerStep, gateQuotes>(rope, srcPtr, tapeLocal, tapeCountLocal, indexLocal, lengthLocal, bsRegister, quoteRegister, opTable, spaceMask, args...);
-			string_block_reader_locals::index = indexLocal;
+			string_block_reader::index = indexLocal;
 
 			if (const uint64_t remaining = lengthLocal - indexLocal; remaining != 0) {
-				read_buffer_ptr tailPtr{ string_block_reader_locals::template getRemainder<simdBytesPerBlock>() };
+				read_buffer_ptr tailPtr{ string_block_reader::template getRemainder<simdBytesPerBlock>() };
 				uint64_t narrowCount{};
 				if (narrow_tail_dispatch<minified>::impl(rope, tailPtr, tapeLocal + tapeCountLocal, indexLocal, remaining, narrowCount)) {
 					tapeCountLocal += narrowCount;
 				} else {
-					tapeCountLocal += processTailBlock<gateQuotes>(rope, tailPtr, tapeLocal + tapeCountLocal, indexLocal, remaining, bsRegister, quoteRegister, opTable, spaceMask, args...);
-				}
-				while (tapeCountLocal > 0 && tapeLocal[tapeCountLocal - 1] >= lengthLocal) {
-					--tapeCountLocal;
+					tapeCountLocal += processTailBlock<gateQuotes>(rope, tailPtr, tapeLocal + tapeCountLocal, indexLocal, tail_block_builder::inputLanes(remaining), bsRegister,
+						quoteRegister, opTable, spaceMask, args...);
 				}
 			}
 			tapeCount	   = tapeCountLocal;
 			bracketBalance = rope.bracketBalance;
 		}
 
-		template<uint64_t blockCount, bool gateQuotes, typename... jsonifier_simd_int_types> JSONIFIER_INLINE static void drainCascade(rope_type& __restrict rope, read_buffer_ptr srcPtr,
-			write_structural_index_ptr tapePtr, uint64_t& tapeCountLocal, uint64_t& indexLocal, uint64_t lengthLocal, const jsonifier_simd_int_t bsRegister,
+		template<uint64_t blockCount, bool gateQuotes, typename... jsonifier_simd_int_types> JSONIFIER_INLINE static void drainCascade(rope_type& __restrict rope,
+			read_buffer_ptr srcPtr, write_structural_index_ptr tapePtr, uint64_t& tapeCountLocal, uint64_t& indexLocal, uint64_t lengthLocal, const jsonifier_simd_int_t bsRegister,
 			const jsonifier_simd_int_t quoteRegister, const jsonifier_simd_int_t opTable, const jsonifier_simd_int_t spaceMask, const jsonifier_simd_int_types... args) noexcept {
 			while (lengthLocal - indexLocal >= blockCount * 64) {
 				tapeCountLocal +=
@@ -663,11 +652,13 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		}
 
 		template<bool gateQuotes, typename... jsonifier_simd_int_types> JSONIFIER_INLINE static uint64_t processTailBlock(rope_type& __restrict rope, read_buffer_ptr blockPtr,
-			write_structural_index_ptr tapePtr, uint64_t blockBaseIndex, uint64_t remaining, const jsonifier_simd_int_t bsRegister, const jsonifier_simd_int_t quoteRegister,
+			write_structural_index_ptr tapePtr, uint64_t blockBaseIndex, uint64_t inputLanes, const jsonifier_simd_int_t bsRegister, const jsonifier_simd_int_t quoteRegister,
 			const jsonifier_simd_int_t opTable, const jsonifier_simd_int_t spaceMask, const jsonifier_simd_int_types... args) noexcept {
 			array<uint64_t, 1> bitsArr;
 			array<uint64_t, 1> cntsArr;
-			processBlocksImpl<0, gateQuotes>(rope, bitsArr, cntsArr, blockPtr, bracket_balance::validBits(remaining), bsRegister, quoteRegister, opTable, spaceMask, args...);
+			processBlocksImpl<0, gateQuotes>(rope, bitsArr, cntsArr, blockPtr, inputLanes, bsRegister, quoteRegister, opTable, spaceMask, args...);
+			bitsArr[0] &= inputLanes;
+			cntsArr[0] = simd::tape_writer_op::correctedPopcount(bitsArr[0]);
 			add_tape_values<make_integer_sequence<1>>::template impl<gateQuotes>(bitsArr, cntsArr, tapePtr, blockBaseIndex);
 			return cntsArr[0];
 		}
@@ -725,7 +716,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				capacity = neededCapacity;
 			}
 
-			string_block_reader_locals::reset(rootIter, stringLength);
+			string_block_reader::reset(rootIter, stringLength);
 
 			const jsonifier_simd_int_t bsRegister{ simd::setValues<jsonifier_simd_int_t, '\\'>() };
 			const jsonifier_simd_int_t quoteRegister{ simd::setValues<jsonifier_simd_int_t, '"'>() };
@@ -765,7 +756,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			if (valueStart == lone_value_scanner<minified, acceptStrings>::noLoneValue) {
 				return false;
 			}
-			string_block_reader_locals::reset(rootIter, stringLength);
+			string_block_reader::reset(rootIter, stringLength);
 			tape[0]	  = static_cast<uint32_t>(valueStart);
 			tapeCount	   = 1;
 			bracketBalance = 0;
@@ -773,7 +764,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		}
 
 		JSONIFIER_INLINE unrestrict_t<write_structural_index_ptr> begin() noexcept {
-			tape[tapeCount] = static_cast<uint32_t>(string_block_reader_locals::length);
+			tape[tapeCount] = static_cast<uint32_t>(string_block_reader::length);
 			return tape;
 		}
 

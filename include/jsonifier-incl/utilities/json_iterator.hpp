@@ -120,14 +120,16 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			return simdBytesPerBlock;
 		}
 
-		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> impl(unrestrict_t<read_buffer_ptr> iter, read_buffer_ptr end) noexcept {
+		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> impl(unrestrict_t<read_buffer_ptr> iter, read_buffer_ptr end, uint64_t depth = 0) noexcept {
+			if (depth == 0 && end - iter >= 2 && (iter[1] | 0x20) == uint_c_v<'}'>) {
+				return iter + 2;
+			}
 			const jsonifier_simd_int_t bsRegister{ simd::setValues<jsonifier_simd_int_t, '\\'>() };
 			const jsonifier_simd_int_t quoteRegister{ simd::setValues<jsonifier_simd_int_t, '"'>() };
 			const jsonifier_simd_int_t spaceMask{ simd::setValues<jsonifier_simd_int_t, 0x20>() };
 			const jsonifier_simd_int_t openRegister{ simd::setValues<jsonifier_simd_int_t, '{'>() };
 			const jsonifier_simd_int_t closeRegister{ simd::setValues<jsonifier_simd_int_t, '}'>() };
 			simd::rope_detector<rope_block> rope{};
-			uint64_t depth{};
 			while (static_cast<uint64_t>(end - iter) >= simdBytesPerBlock) {
 				if (const uint64_t offset = closerOffset(rope, loadBlock(iter), depth, bsRegister, quoteRegister, spaceMask, openRegister, closeRegister);
 					offset < simdBytesPerBlock) {
@@ -267,7 +269,21 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			return checkChar<charToCheck>(iter, context) ? (static_cast<void>(++iter), true) : false;
 		}
 
-		template<typename context_type> JSONIFIER_INLINE static bool skipRemainingObject(read_buffer_ptr& iter, uint64_t depth, context_type& context) noexcept {
+		template<typename context_type> JSONIFIER_INLINE static bool skipRemainingObject(read_buffer_ptr& iter, [[maybe_unused]] uint64_t depth, context_type& context) noexcept {
+#if JSONIFIER_ANY_AVX || (JSONIFIER_NEON && !JSONIFIER_SVE2)
+			if (!checkChar<'"'>(iter, context)) [[unlikely]] {
+				return reject<parse_statuses::missing_key_start>(iter, context);
+			}
+			const unrestrict_t<read_buffer_ptr> after{ container_skipper::impl(iter, context.endIter, 1) };
+			if (!after) [[unlikely]] {
+				return reject<parse_statuses::unexpected_string_end>(context.endIter, context);
+			}
+			if (after[-1] != uint_c_v<'}'>) [[unlikely]] {
+				return reject<parse_statuses::missing_comma>(after - 1, context);
+			}
+			iter = after;
+			return true;
+#else
 			while (true) {
 				if constexpr (parseOpts.nullTerminated) {
 					if (*iter != uint_c_v<'"'>) [[unlikely]] {
@@ -294,6 +310,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 					return false;
 				}
 			}
+#endif
 		}
 
 		template<typename context_type> JSONIFIER_INLINE static bool objectStart(read_buffer_ptr& iter, uint64_t depth, context_type& context) noexcept {
@@ -520,9 +537,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		enum class ws_sizes : uint8_t { eq_0, eq_1, eq_2, gt_2, eq_4, gt_4, eq_8 };
 
-		static constexpr uint16_t commaNewline{ std::endian::native == std::endian::little
-				? static_cast<uint16_t>(static_cast<uint16_t>(',') | (static_cast<uint16_t>('\n') << 8))
-				: static_cast<uint16_t>((static_cast<uint16_t>(',') << 8) | static_cast<uint16_t>('\n')) };
+		static constexpr uint16_t commaNewline{ std::endian::native == std::endian::little ? static_cast<uint16_t>(',' | ('\n' << 8)) : static_cast<uint16_t>((',' << 8) | '\n') };
 		static constexpr uint32_t tagShift{ 62u };
 		static constexpr uintptr_t tagMask{ uintptr_t{ 0x3 } << tagShift };
 		static constexpr uintptr_t addrMask{ ~tagMask };
@@ -577,7 +592,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				const jsonifier_simd_int_128 iterValues{ gatherValuesU<jsonifier_simd_int_128>(iterLocal) };
 #if JSONIFIER_NEON || JSONIFIER_SVE2
 				const uint64_t wanted{ ((uint64_t{ 1 } << (count << 1)) << (count << 1)) - 1u };
-				const uint64_t misses{ ~static_cast<uint64_t>(opCmpEq(charValue, iterValues)) & wanted };
+				const uint64_t misses{ ~opCmpEq(charValue, iterValues) & wanted };
 				if (misses != 0) {
 					return setTag(iterLocal + (simd::countrZeroUnsafe(misses) >> 2), indent_result_types::fail);
 				}
@@ -590,13 +605,13 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 #endif
 				return setTag(iterLocal + count, indent_result_types::success);
 			}
-			const uint64_t fill{ static_cast<uint64_t>(static_cast<uint8_t>(wsChar)) * 0x0101010101010101ull };
+			const uint64_t fill{ wsChar * 0x0101010101010101ull };
 			uint64_t remaining{ count };
 			while (remaining > 16) {
 				const jsonifier_simd_int_128 charValue{ setValues<jsonifier_simd_int_128>(wsChar) };
 				const jsonifier_simd_int_128 iterValues{ gatherValuesU<jsonifier_simd_int_128>(iterLocal) };
 #if JSONIFIER_NEON || JSONIFIER_SVE2
-				const uint64_t mask{ static_cast<uint64_t>(opCmpEq(charValue, iterValues)) };
+				const uint64_t mask{ opCmpEq(charValue, iterValues) };
 				if (mask != std::numeric_limits<uint64_t>::max()) {
 					return setTag(iterLocal + (simd::countrZeroUnsafe(~mask) >> 2), indent_result_types::fail);
 				}
@@ -620,7 +635,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			}
 			switch (static_cast<uint64_t>(wsSizes[remaining])) {
 				case static_cast<uint64_t>(ws_sizes::eq_1): {
-					const bool equals{ static_cast<uint8_t>(*iterLocal) == static_cast<uint8_t>(fill) };
+					const bool equals{ *iterLocal == static_cast<uint8_t>(fill) };
 					if (!equals) {
 						return setTag(iterLocal, indent_result_types::fail);
 					}
@@ -639,8 +654,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				case static_cast<uint64_t>(ws_sizes::gt_2): {
 					const uint64_t difference{ remaining - 2 };
 					uint32_t chunk;
-					pow2_memcpy::impl<2>(std::bit_cast<write_buffer_ptr>(&chunk), iterLocal);
-					pow2_memcpy::impl<2>(std::bit_cast<write_buffer_ptr>(&chunk) + 2, iterLocal + difference);
+					pow2_memcpy::template impl<2>(std::bit_cast<write_buffer_ptr>(&chunk), iterLocal);
+					pow2_memcpy::template impl<2>(std::bit_cast<write_buffer_ptr>(&chunk) + 2, iterLocal + difference);
 					const uint32_t diff{ chunk ^ static_cast<uint32_t>(fill) };
 					if (diff) {
 						return setTag(iterLocal + (simd::countrZeroUnsafe(diff) >> 3), indent_result_types::fail);
@@ -660,8 +675,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				case static_cast<uint64_t>(ws_sizes::gt_4): {
 					const uint64_t difference{ remaining - 4 };
 					uint64_t chunk;
-					pow2_memcpy::impl<4>(std::bit_cast<write_buffer_ptr>(&chunk), iterLocal);
-					pow2_memcpy::impl<4>(std::bit_cast<write_buffer_ptr>(&chunk) + 4, iterLocal + difference);
+					pow2_memcpy::template impl<4>(std::bit_cast<write_buffer_ptr>(&chunk), iterLocal);
+					pow2_memcpy::template impl<4>(std::bit_cast<write_buffer_ptr>(&chunk) + 4, iterLocal + difference);
 					const uint64_t diff{ chunk ^ fill };
 					if (diff) {
 						return setTag(iterLocal + (simd::countrZeroUnsafe(diff) >> 3), indent_result_types::fail);
@@ -691,13 +706,13 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				const jsonifier_simd_int_128 charValue{ setValues<jsonifier_simd_int_128>(context.wsChar) };
 				const jsonifier_simd_int_128 iterValues{ gatherValuesU<jsonifier_simd_int_128>(iter) };
 #if JSONIFIER_NEON || JSONIFIER_SVE2
-				const uint64_t wsMask{ static_cast<uint64_t>(opCmpEq(charValue, iterValues)) };
+				const uint64_t wsMask{ opCmpEq(charValue, iterValues) };
 				const uint64_t wanted{ ((uint64_t{ 1 } << (predicted << 2)) - 1u) << 4u };
 #else
-				const uint32_t wsMask{ static_cast<uint32_t>(static_cast<uint16_t>(opCmpEq(charValue, iterValues))) };
+				const uint32_t wsMask{ static_cast<uint16_t>(opCmpEq(charValue, iterValues)) };
 				const uint32_t wanted{ ((uint32_t{ 1 } << predicted) - 1u) << 1u };
 #endif
-				if (*iter == uint_c_v<'\n'> && (wsMask & wanted) == wanted && !whitespaceTable[static_cast<uint64_t>(iter[predicted + 1])]) [[likely]] {
+				if (*iter == uint_c_v<'\n'> && (wsMask & wanted) == wanted && !whitespaceTable[iter[predicted + 1]]) [[likely]] {
 					iter += predicted + 1;
 					return true;
 				}
@@ -716,7 +731,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 					uintptr_t res{ std::bit_cast<uintptr_t>(spanIsIndent(probe, predicted, context.wsChar, context.endIter)) };
 					indent_result_types indent_result_type{ getTag(res) };
 					auto iterNew{ stripTag(res) };
-					if (indent_result_type == indent_result_types::success && !whitespaceTable[static_cast<uint64_t>(*iterNew)]) [[likely]] {
+					if (indent_result_type == indent_result_types::success && !whitespaceTable[*iterNew]) [[likely]] {
 						iter = iterNew;
 						return;
 					}
@@ -747,13 +762,13 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				const jsonifier_simd_int_128 charValue{ setValues<jsonifier_simd_int_128>(context.wsChar) };
 				const jsonifier_simd_int_128 iterValues{ gatherValuesU<jsonifier_simd_int_128>(iter) };
 #if JSONIFIER_NEON || JSONIFIER_SVE2
-				const uint64_t wsMask{ static_cast<uint64_t>(opCmpEq(charValue, iterValues)) };
+				const uint64_t wsMask{ opCmpEq(charValue, iterValues) };
 				const uint64_t wanted{ ((uint64_t{ 1 } << (predicted << 2)) - 1u) << 8u };
 #else
-				const uint32_t wsMask{ static_cast<uint32_t>(static_cast<uint16_t>(opCmpEq(charValue, iterValues))) };
+				const uint32_t wsMask{ static_cast<uint16_t>(opCmpEq(charValue, iterValues)) };
 				const uint32_t wanted{ ((uint32_t{ 1 } << predicted) - 1u) << 2u };
 #endif
-				if (lead == commaNewline && (wsMask & wanted) == wanted && !whitespaceTable[static_cast<uint64_t>(iter[predicted + 2])]) [[likely]] {
+				if (lead == commaNewline && (wsMask & wanted) == wanted && !whitespaceTable[iter[predicted + 2]]) [[likely]] {
 					iter += predicted + 2;
 					return true;
 				}
@@ -846,7 +861,24 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			return checkChar<charToCheck>(iter, context) ? (static_cast<void>(++iter), true) : false;
 		}
 
-		template<typename context_type> JSONIFIER_INLINE static bool skipRemainingObject(read_buffer_ptr& iter, uint64_t depth, context_type& context) noexcept {
+		template<typename context_type> JSONIFIER_INLINE static bool skipRemainingObject(read_buffer_ptr& iter, [[maybe_unused]] uint64_t depth, context_type& context) noexcept {
+#if JSONIFIER_ANY_AVX || (JSONIFIER_NEON && !JSONIFIER_SVE2)
+			if (atWhitespace(iter, context)) [[unlikely]] {
+				skipWhitespaceScalar(iter, context);
+			}
+			if (!checkChar<'"'>(iter, context)) [[unlikely]] {
+				return reject<parse_statuses::missing_key_start>(iter, context);
+			}
+			const unrestrict_t<read_buffer_ptr> after{ container_skipper::impl(iter, context.endIter, 1) };
+			if (!after) [[unlikely]] {
+				return reject<parse_statuses::unexpected_string_end>(context.endIter, context);
+			}
+			if (after[-1] != uint_c_v<'}'>) [[unlikely]] {
+				return reject<parse_statuses::missing_comma>(after - 1, context);
+			}
+			iter = after;
+			return true;
+#else
 			while (true) {
 				if (atWhitespace(iter, context)) [[unlikely]] {
 					skipWhitespaceScalar(iter, context);
@@ -881,6 +913,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 					}
 				}
 			}
+#endif
 		}
 
 		template<parse_statuses parse_status, typename context_type> JSONIFIER_INLINE static bool reject(read_buffer_ptr iter, context_type& context) noexcept {
@@ -934,9 +967,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		}
 
 		template<typename context_type> JSONIFIER_INLINE static bool collectObjectColon(read_buffer_ptr& iter, context_type& context) noexcept {
-			static constexpr uint16_t colonSpace{ std::endian::native == std::endian::little
-					? static_cast<uint16_t>(static_cast<uint16_t>(':') | (static_cast<uint16_t>(' ') << 8))
-					: static_cast<uint16_t>((static_cast<uint16_t>(':') << 8) | static_cast<uint16_t>(' ')) };
+			static constexpr uint16_t colonSpace{ std::endian::native == std::endian::little ? static_cast<uint16_t>(':' | (' ' << 8)) : static_cast<uint16_t>((':' << 8) | ' ') };
 			if (context.endIter - iter >= 2) [[likely]] {
 				uint16_t chunk{ val_loader<uint16_t>::impl(iter) };
 				if (chunk == colonSpace) [[likely]] {
@@ -949,11 +980,11 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> skipNewline(read_buffer_ptr iterLocal, [[maybe_unused]] auto& context) noexcept {
 			if constexpr (parseOpts.nullTerminated) {
-				while (newlineTable[static_cast<uint64_t>(*iterLocal)]) {
+				while (newlineTable[*iterLocal]) {
 					++iterLocal;
 				}
 			} else {
-				while (iterLocal < context.endIter && newlineTable[static_cast<uint64_t>(*iterLocal)]) {
+				while (iterLocal < context.endIter && newlineTable[*iterLocal]) {
 					++iterLocal;
 				}
 			}
@@ -966,18 +997,18 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		template<typename context_type> JSONIFIER_INLINE static void collectIndentSize(read_buffer_ptr iter, context_type& context) noexcept {
 			read_buffer_ptr probe{ iter };
-			while (probe < context.endIter && whitespaceTable[static_cast<uint64_t>(*probe)]) {
+			while (probe < context.endIter && whitespaceTable[*probe]) {
 				++probe;
 			}
 			if (probe >= context.endIter || ( *probe != uint_c_v<'{'> && *probe != uint_c_v<'['> )) {
 				return;
 			}
 			++probe;
-			if (probe >= context.endIter || !newlineTable[static_cast<uint64_t>(*probe)]) {
+			if (probe >= context.endIter || !newlineTable[*probe]) {
 				return;
 			}
 			probe = skipNewline(probe, context);
-			if (probe >= context.endIter || !whitespaceTable[static_cast<uint64_t>(*probe)]) {
+			if (probe >= context.endIter || !whitespaceTable[*probe]) {
 				return;
 			}
 			context.wsChar = *probe;
@@ -1178,11 +1209,11 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		JSONIFIER_INLINE static void skipWhitespaceScalar(read_buffer_ptr& iter, [[maybe_unused]] auto& context) noexcept {
 			if constexpr (parseOpts.nullTerminated) {
-				while (whitespaceTable[static_cast<uint64_t>(*iter)]) {
+				while (whitespaceTable[*iter]) {
 					++iter;
 				}
 			} else {
-				while (iter < context.endIter && whitespaceTable[static_cast<uint64_t>(*iter)]) {
+				while (iter < context.endIter && whitespaceTable[*iter]) {
 					++iter;
 				}
 			}
@@ -1190,17 +1221,17 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		JSONIFIER_INLINE static bool atWhitespace(read_buffer_ptr iter, [[maybe_unused]] auto& context) noexcept {
 			if constexpr (parseOpts.nullTerminated) {
-				return whitespaceTable[static_cast<uint64_t>(*iter)];
+				return whitespaceTable[*iter];
 			} else {
-				return iter < context.endIter && whitespaceTable[static_cast<uint64_t>(*iter)];
+				return iter < context.endIter && whitespaceTable[*iter];
 			}
 		}
 
 		JSONIFIER_INLINE static bool atNewline(read_buffer_ptr iter, [[maybe_unused]] auto& context) noexcept {
 			if constexpr (parseOpts.nullTerminated) {
-				return newlineTable[static_cast<uint64_t>(*iter)];
+				return newlineTable[*iter];
 			} else {
-				return iter < context.endIter && newlineTable[static_cast<uint64_t>(*iter)];
+				return iter < context.endIter && newlineTable[*iter];
 			}
 		}
 
@@ -1236,7 +1267,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		using template_iterator_type = unrestrict_t<write_structural_index_ptr>;
 
 		template<typename context_type> JSONIFIER_INLINE static bool checkPostPrimitive(read_buffer_ptr iterNew, write_structural_index_ptr iter, context_type& context) noexcept {
-			if (iterNew < context.stringEnd && !validPostPrimitiveTable[static_cast<uint64_t>(*iterNew)]) [[unlikely]] {
+			if (iterNew < context.stringEnd && !validPostPrimitiveTable[*iterNew]) [[unlikely]] {
 				return reject<parse_statuses::missing_comma>(iter, context);
 			}
 			return true;
@@ -1301,7 +1332,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		}
 
 		template<typename context_type> JSONIFIER_INLINE static int64_t nestingDelta(write_structural_index_ptr iter, context_type& context) noexcept {
-			return nestingDeltaTable[static_cast<uint64_t>(context.stringRoot[*iter])];
+			return nestingDeltaTable[context.stringRoot[*iter]];
 		}
 
 		template<typename context_type> JSONIFIER_INLINE static bool skipToDepthZero(write_structural_index_ptr& iter, int64_t depth, context_type& context) noexcept {
@@ -1345,7 +1376,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		}
 
 		template<typename context_type> JSONIFIER_INLINE static bool skipKeyAndColon(write_structural_index_ptr& iter, context_type& context) noexcept {
-			if ((context.endIter - iter >= 2) && ((context.stringRoot[iter[0]] == uint_c_v<'"'>) & (context.stringRoot[iter[1]] == uint_c_v<':'>))) [[likely]] {
+			if ((context.endIter - iter >= 2) && (( context.stringRoot[iter[0]] == uint_c_v<'"'> )&( context.stringRoot[iter[1]] == uint_c_v<':'> ))) [[likely]] {
 				iter += 2;
 				return true;
 			}

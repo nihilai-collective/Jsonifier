@@ -54,7 +54,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		template<parse_options options> inline uint64_t indexGenericWindow(read_buffer_ptr rootIter, uint64_t length) noexcept {
 			document_state& state{ derivedRef.genericStorage().stateFor() };
-			derivedRef.section.template reset<options.minified, false>(rootIter, length);
+			derivedRef.section.template reset<options.minified, true>(rootIter, length);
 			state.tape			 = derivedRef.section.begin();
 			state.tapeEnd		 = derivedRef.section.end();
 			state.bracketBalance = derivedRef.section.getBracketBalance();
@@ -62,12 +62,12 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		}
 
 	  protected:
-		inline generic_iterator() noexcept						   = default;
-		generic_iterator& operator=(generic_iterator&& other)	   = delete;
-		generic_iterator(generic_iterator&& other)				   = delete;
-		generic_iterator& operator=(const generic_iterator& other) = delete;
-		generic_iterator(const generic_iterator& other)			   = delete;
-		inline ~generic_iterator() noexcept						   = default;
+		inline generic_iterator() noexcept					 = default;
+		generic_iterator& operator=(generic_iterator&&)		 = delete;
+		generic_iterator(generic_iterator&&)				 = delete;
+		generic_iterator& operator=(const generic_iterator&) = delete;
+		generic_iterator(const generic_iterator&)			 = delete;
+		inline ~generic_iterator() noexcept					 = default;
 
 		derived_type& __restrict derivedRef{ *static_cast<derived_type*>(this) };
 	};

@@ -213,6 +213,18 @@ namespace i_to_str_tests {
 		}
 	}
 
+	template<typename value_type, const auto& values> inline void checkPodToCharsMatchesStdToString() {
+		for (auto value: values) {
+			char buffer[32]{};
+			auto* bytes = std::bit_cast<jsonifier::internal::write_buffer_ptr>(+buffer);
+			auto* end	= jsonifier::internal::pod_to_chars<value_type>::impl(bytes, value);
+			std::string result{ buffer, static_cast<uint64_t>(end - bytes) };
+			rt_ut::unit_test<"pod_i_to_str_digit_boundary_matches_std_to_string", true>::assert_eq(std::to_string(value), [&]() {
+				return result;
+			});
+		}
+	}
+
 	template<typename value_type, const auto& values> inline void checkToStringMatchesStdToString() {
 		for (auto value: values) {
 			auto result = jsonifier::toString(value);
@@ -233,6 +245,8 @@ namespace i_to_str_tests {
 		checkToCharsMatchesStdToString<int16_t, int16Boundaries>();
 		checkToCharsMatchesStdToString<int32_t, int32Boundaries>();
 		checkToCharsMatchesStdToString<int64_t, int64Boundaries>();
+		checkPodToCharsMatchesStdToString<uint64_t, uint64Boundaries>();
+		checkPodToCharsMatchesStdToString<int64_t, int64Boundaries>();
 		std::cout << "i_to_str Digit-Boundary tests complete." << std::endl;
 
 		std::cout << "jsonifier::toString Narrow-Type Tests: " << std::endl;

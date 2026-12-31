@@ -72,7 +72,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 #else
 		static constexpr uint32_t indexThreshold{ 8 };
 #endif
-		static constexpr bool scansFieldsInline{ JSONIFIER_COMPILER_GCC && (JSONIFIER_AVX512 || !minified) };
+		static constexpr bool scansFieldsInline{ !minified || (JSONIFIER_COMPILER_GCC && JSONIFIER_AVX512) };
 		static constexpr uint16_t commaQuote{ 0x222C };
 		static constexpr uint32_t wrapThreshold{ 2 };
 		static constexpr uint32_t trailCapacity{ internal::field_trail::capacity };
@@ -156,14 +156,15 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 					found = escapeAwareRetryOutline(doc, open, depth, key, scanStart);
 				}
 				return found;
+			} else {
+				internal::read_structural_index_ptr position{ expectedPosition<true>(key) };
+				parse_statuses status{ parse_statuses::success };
+				if (position == nullptr) [[unlikely]] {
+					status	 = laterField(doc, open, depth, key);
+					position = doc->cursor;
+				}
+				return value{ doc, position, depth, status };
 			}
-			internal::read_structural_index_ptr position{ expectedPosition<true>(key) };
-			parse_statuses status{ parse_statuses::success };
-			if (position == nullptr) [[unlikely]] {
-				status	 = laterField(doc, open, depth, key);
-				position = doc->cursor;
-			}
-			return value{ doc, position, depth, status };
 		}
 
 		JSONIFIER_INLINE parse_statuses error() const noexcept {
@@ -210,7 +211,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 			internal::read_structural_index_ptr const tapeEnd{ state->tapeEnd };
 			internal::unrestrict_t<internal::read_structural_index_ptr> separator{ state->cursor };
 			if (separator == open + 1) {
-				if (tapeEnd - separator <= 3 || !state->template charAt<internal::uint_c_v<'"'>>(separator) || !state->template charAt<internal::uint_c_v<':'>>(separator + 1) || state->template keyMatches<minified>(separator, key)) [[unlikely]] {
+				if (tapeEnd - separator <= 3 || !state->template charAt<internal::uint_c_v<'"'>>(separator) || !state->template charAt<internal::uint_c_v<':'>>(separator + 1) ||
+					state->template keyMatches<minified>(separator, key)) [[unlikely]] {
 					return false;
 				}
 				separator = state->skipValue(separator + 2);
@@ -244,7 +246,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 			internal::read_buffer_ptr const separator{ state->root + *candidate };
 			if constexpr (minified && std::endian::native == std::endian::little) {
 				if (internal::val_loader<uint16_t>::impl(separator) == commaQuote) [[likely]] {
-					if (static_cast<uint64_t>(candidate[2] - *candidate) == key.size() + 3 && separator[key.size() + 3] == internal::uint_c_v<':'> &&
+					if (candidate[2] - *candidate == key.size() + 3 && separator[key.size() + 3] == internal::uint_c_v<':'> &&
 						document_state::sameKeyBytes(separator + 2, key.data(), key.size())) [[likely]] {
 						state->cursor = candidate + 3;
 						return candidate + 3;
@@ -351,7 +353,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 				}
 				bool matched{};
 				if constexpr (escapeAware) {
-					matched = static_cast<uint64_t>(*(cursor + 1) - *cursor) > key.size() + 2 && state->keyHasEscape(cursor) && state->unescapedKeyMatches(cursor, key);
+					matched = *(cursor + 1) - *cursor > key.size() + 2 && state->keyHasEscape(cursor) && state->unescapedKeyMatches(cursor, key);
 				} else {
 					matched = state->template keyMatches<minified>(cursor, key);
 				}

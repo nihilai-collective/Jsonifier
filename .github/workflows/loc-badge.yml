@@ -20,9 +20,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Count lines in include
+      - name: Count code lines in include
         run: |
-          lines=$(git ls-files include | xargs cat | wc -l)
+          lines=$(git ls-files include | xargs perl -0777 -ne 's{(\bR"([^(]*)\(.*?\)\2"|"(?:\\.|[^"\\])*"|\b\d[\w.\x27]*|\x27(?:\\.|[^\x27\\])+\x27)|//[^\n]*|/\*.*?\*/}{$1 // ($& =~ /\n/ ? "\n" : " ")}gse; $n += () = /^.*\S/mg; END { print $n }')
           pretty=$(awk -v n="$lines" 'BEGIN { if (n >= 1000) printf "%.1fk", n / 1000; else print n }')
           mkdir -p out
           printf '{ "schemaVersion": 1, "label": "Lines of Code", "message": "%s", "color": "blue" }\n' "$pretty" > out/loc.json

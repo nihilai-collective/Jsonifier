@@ -328,6 +328,14 @@
 	#endif
 #endif
 
+#if !defined(JSONIFIER_INLINE_LINUX_MAC_GCC)
+	#if JSONIFIER_OPTIMIZED && (JSONIFIER_PLATFORM_LINUX || JSONIFIER_PLATFORM_MAC) && JSONIFIER_COMPILER_GCC
+		#define JSONIFIER_INLINE_LINUX_MAC_GCC inline __attribute__((always_inline))
+	#else
+		#define JSONIFIER_INLINE_LINUX_MAC_GCC inline
+	#endif
+#endif
+
 #if !defined(JSONIFIER_INLINE_EXCEPT_GCC)
 	#if JSONIFIER_OPTIMIZED && !JSONIFIER_COMPILER_GCC
 		#if JSONIFIER_COMPILER_MSVC
@@ -508,6 +516,30 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	};
 
 }
+
+#if defined(reinterpret_cast)
+	#error "reinterpret_cast has already been defined at the preprocessor level."
+#endif
+
+#if defined(const_cast)
+	#error "const_cast has already been defined at the preprocessor level."
+#endif
+
+#if defined(dynamic_cast)
+	#error "dynamic_cast has already been defined at the preprocessor level."
+#endif
+
+#if defined(memcpy)
+	#error "memcpy has already been defined at the preprocessor level."
+#endif
+
+#if defined(memmove)
+	#error "memmove has already been defined at the preprocessor level."
+#endif
+
+#if defined(memset)
+	#error "memset has already been defined at the preprocessor level."
+#endif
 
 #define reinterpret_cast jsonifier::internal::banned_reinterpret_cast
 #define const_cast jsonifier::internal::banned_const_cast

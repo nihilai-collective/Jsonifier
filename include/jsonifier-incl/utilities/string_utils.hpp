@@ -110,8 +110,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	// Sampled from Dr. Lemire's library, simdjson: https://github.com/simdjson/simdjson
 	JSONIFIER_INLINE uint32_t hexToU32NoCheck(read_buffer_ptr string1) noexcept {
-		return digitToVal32<>[630ull + static_cast<uint8_t>(string1[0])] | digitToVal32<>[420ull + static_cast<uint8_t>(string1[1])] |
-			digitToVal32<>[210ull + static_cast<uint8_t>(string1[2])] | digitToVal32<>[0ull + static_cast<uint8_t>(string1[3])];
+		return digitToVal32<>[630ull + string1[0]] | digitToVal32<>[420ull + string1[1]] | digitToVal32<>[210ull + string1[2]] | digitToVal32<>[0ull + string1[3]];
 	}
 
 	// Sampled from Dr. Lemire's library, simdjson: https://github.com/simdjson/simdjson
@@ -289,19 +288,19 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 						string1Start += bytesProcessed;
 					} else {
 						if constexpr (laneCount > 0) {
-							const integer_type laneEscapes{ static_cast<integer_type>(static_cast<integer_type>(escapeMask) & laneMask) };
+							const integer_type laneEscapes{ static_cast<integer_type>(escapeMask & laneMask) };
 							string2 = escapeLane<bitsPerByte>(string1Start, string1Start + 16, string2, laneEscapes);
 						}
 						if constexpr (laneCount > 1) {
-							const integer_type laneEscapes{ static_cast<integer_type>(static_cast<integer_type>(escapeMask >> (laneBitCount * 1)) & laneMask) };
+							const integer_type laneEscapes{ static_cast<integer_type>((escapeMask >> (laneBitCount * 1)) & laneMask) };
 							string2 = escapeLane<bitsPerByte>(string1Start, string1Start + 16, string2, laneEscapes);
 						}
 						if constexpr (laneCount > 2) {
-							const integer_type laneEscapes{ static_cast<integer_type>(static_cast<integer_type>(escapeMask >> (laneBitCount * 2)) & laneMask) };
+							const integer_type laneEscapes{ static_cast<integer_type>((escapeMask >> (laneBitCount * 2)) & laneMask) };
 							string2 = escapeLane<bitsPerByte>(string1Start, string1Start + 16, string2, laneEscapes);
 						}
 						if constexpr (laneCount > 3) {
-							const integer_type laneEscapes{ static_cast<integer_type>(static_cast<integer_type>(escapeMask >> (laneBitCount * 3)) & laneMask) };
+							const integer_type laneEscapes{ static_cast<integer_type>((escapeMask >> (laneBitCount * 3)) & laneMask) };
 							string2 = escapeLane<bitsPerByte>(string1Start, string1Start + 16, string2, laneEscapes);
 						}
 					}
@@ -346,10 +345,10 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				string2 += runLength;
 				string1Start += runLength;
 				const auto& entry{ escapeTable[static_cast<uint8_t>(*string1Start)] };
-				pow2_memcpy::impl<8>(string2, entry.data());
+				pow2_memcpy::template impl<8>(string2, entry.data());
 				string2 += static_cast<uint8_t>(entry[7]);
 				++string1Start;
-				escapeMask = static_cast<integer_type>(static_cast<integer_type>(escapeMask >> (bitsPerByte * runLength)) >> bitsPerByte);
+				escapeMask = static_cast<integer_type>((escapeMask >> (bitsPerByte * runLength)) >> bitsPerByte);
 			}
 			const uint64_t trailing{ static_cast<uint64_t>(laneEnd - string1Start) };
 			copyUpTo16(string2, string1Start, trailing);
@@ -370,7 +369,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				const uint8_t nextChar{ static_cast<uint8_t>(*string1Start) };
 				const auto& entry{ escapeTable[nextChar] };
 				if (const uint8_t escapeSize = static_cast<uint8_t>(entry[7]); escapeSize) {
-					pow2_memcpy::impl<8>(string2, entry.data());
+					pow2_memcpy::template impl<8>(string2, entry.data());
 					string2 += escapeSize;
 				} else {
 					*string2 = nextChar;
@@ -384,18 +383,18 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		JSONIFIER_INLINE static basic_iterator02 swarFinish(basic_iterator01& string1Start, const basic_iterator01 string1End, basic_iterator02 string2) noexcept {
 			while (string1End - string1Start >= 8) {
 				const uint64_t word{ val_loader<uint64_t>::impl(string1Start) };
-				pow2_memcpy::impl<8>(string2, string1Start);
+				pow2_memcpy::template impl<8>(string2, string1Start);
 				const uint64_t flags{ flagMask(word) };
 				if (!flags) {
 					string1Start += 8;
 					string2 += 8;
 					continue;
 				}
-				const uint64_t offset{ static_cast<uint64_t>(simd::countrZeroUnsafe(flags)) >> 3 };
+				const uint64_t offset{ simd::countrZeroUnsafe(flags) >> 3 };
 				string1Start += offset;
 				string2 += offset;
 				const auto& entry{ escapeTable[static_cast<uint8_t>(*string1Start)] };
-				pow2_memcpy::impl<8>(string2, entry.data());
+				pow2_memcpy::template impl<8>(string2, entry.data());
 				string2 += static_cast<uint8_t>(entry[7]);
 				++string1Start;
 			}
@@ -409,7 +408,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				word >>= shift;
 				const uint64_t flags{ flagMask(word) & (~uint64_t{ 0 } >> shift) };
 				if (!flags) {
-					pow2_memcpy::impl<8>(string2, &word);
+					pow2_memcpy::template impl<8>(string2, &word);
 					string1Start = string1End;
 					return string2 + remaining;
 				}
@@ -453,7 +452,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			if (static_cast<integer_type>(escapeBits<integer_type>(simdValue, simdValues01, simdValues02, simdValues03) & lengthMask) != 0) [[unlikely]] {
 				return false;
 			}
-			pow2_memcpy::impl<16>(words, &simdValue);
+			pow2_memcpy::template impl<16>(words, &simdValue);
 			return true;
 		}
 
@@ -483,20 +482,20 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			if (length >= 4) {
 				const uint32_t lo{ val_loader<uint32_t>::impl(string1Start) };
 				const uint32_t hi{ val_loader<uint32_t>::impl(string1Start + length - 4) };
-				uint64_t word{ static_cast<uint64_t>(lo) | (static_cast<uint64_t>(hi) << 32) };
+				uint64_t word{ lo | (static_cast<uint64_t>(hi) << 32) };
 				if (!flagMask(word)) {
-					pow2_memcpy::impl<4>(string2, string1Start);
-					pow2_memcpy::impl<4>(string2 + length - 4, string1Start + length - 4);
+					pow2_memcpy::template impl<4>(string2, string1Start);
+					pow2_memcpy::template impl<4>(string2 + length - 4, string1Start + length - 4);
 					string1Start += length;
 					return string2 + length;
 				}
 			} else if (length >= 2) {
 				const uint16_t lo{ val_loader<uint16_t>::impl(string1Start) };
 				const uint16_t hi{ val_loader<uint16_t>::impl(string1Start + length - 2) };
-				uint64_t word{ static_cast<uint64_t>(lo) | (static_cast<uint64_t>(hi) << 16) | 0x8080808000000000ULL };
+				uint64_t word{ lo | (static_cast<uint64_t>(hi) << 16) | 0x8080808000000000ULL };
 				if (!flagMask(word)) {
-					pow2_memcpy::impl<2>(string2, string1Start);
-					pow2_memcpy::impl<2>(string2 + length - 2, string1Start + length - 2);
+					pow2_memcpy::template impl<2>(string2, string1Start);
+					pow2_memcpy::template impl<2>(string2 + length - 2, string1Start + length - 2);
 					string1Start += length;
 					return string2 + length;
 				}
@@ -522,7 +521,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			const unaligned_uint64* sourceNew{ static_cast<const unaligned_uint64*>(source) };
 			const uint64_t values[2]{ sourceNew[0], sourceNew[1] };
 			simd_type result;
-			pow2_memcpy::impl<16>(&result, values);
+			pow2_memcpy::template impl<16>(&result, values);
 			return result;
 		}
 #else
@@ -608,11 +607,11 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		JSONIFIER_INLINE static void copyUpTo16(basic_iterator02 destination, basic_iterator01 source, uint64_t length) noexcept {
 			using value_type = remove_cvref_t<decltype(*destination)>;
 			if (length >= 8) {
-				pow2_memcpy::impl<8>(destination, source);
-				pow2_memcpy::impl<8>(destination + length - 8, source + length - 8);
+				pow2_memcpy::template impl<8>(destination, source);
+				pow2_memcpy::template impl<8>(destination + length - 8, source + length - 8);
 			} else if (length >= 4) {
-				pow2_memcpy::impl<4>(destination, source);
-				pow2_memcpy::impl<4>(destination + length - 4, source + length - 4);
+				pow2_memcpy::template impl<4>(destination, source);
+				pow2_memcpy::template impl<4>(destination + length - 4, source + length - 4);
 			} else if (length > 0) {
 				destination[0]			 = static_cast<value_type>(source[0]);
 				destination[length >> 1] = static_cast<value_type>(source[length >> 1]);

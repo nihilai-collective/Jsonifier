@@ -162,6 +162,20 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			return written + store(fourth, fourthWhitespace, out + written);
 		}
 
+		JSONIFIER_INLINE uint64_t implDual(read_buffer_ptr blockPtr, write_buffer_ptr out) noexcept {
+			const simd_array_t first{ loadBlock(blockPtr) };
+			const simd_array_t second{ loadBlock(blockPtr + simdBytesPerBlock) };
+			const uint64_t firstWhitespace{ whitespaceOf(first) };
+			const uint64_t secondWhitespace{ whitespaceOf(second) };
+			if (!(firstWhitespace | secondWhitespace)) {
+				storeBlock(first, out);
+				storeBlock(second, out + simdBytesPerBlock);
+				return 2 * simdBytesPerBlock;
+			}
+			uint64_t written{ store(first, firstWhitespace, out) };
+			return written + store(second, secondWhitespace, out + written);
+		}
+
 		const minify_registers registers{};
 	};
 
@@ -174,7 +188,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			const uint64_t length{ in.size() };
 			read_buffer_ptr endIter{ rootIter + length };
 			uint64_t firstIndex{};
-			while (firstIndex < length && whitespaceTable[static_cast<uint64_t>(rootIter[firstIndex])]) {
+			while (firstIndex < length && whitespaceTable[rootIter[firstIndex]]) {
 				++firstIndex;
 			}
 			if (firstIndex == length) [[unlikely]] {
@@ -182,12 +196,11 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				return false;
 			}
 			const uint64_t requiredSize{ length + simdBytesPerBlock };
-			const minify_writer writer{ rootIter, endIter, *this };
 			if constexpr (resize_and_overwriteable_types<remove_cvref_t<output_buffer_type>>) {
-				buffer.resize_and_overwrite(requiredSize, writer);
+				buffer.resize_and_overwrite(requiredSize, minify_writer{ rootIter, endIter, *this });
 			} else {
 				buffer.resize(requiredSize);
-				buffer.resize(writer(buffer.data(), requiredSize));
+				buffer.resize(minify_writer{}(buffer.data(), requiredSize));
 			}
 			return !derivedRef.lastError.hasError();
 		}
@@ -203,22 +216,27 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			minifier& owner;
 		};
 
-		inline minifier() noexcept				   = default;
-		minifier& operator=(minifier&& other)	   = delete;
-		minifier(minifier&& other)				   = delete;
-		minifier& operator=(const minifier& other) = delete;
-		minifier(const minifier& other)			   = delete;
+		inline minifier() noexcept			 = default;
+		minifier& operator=(minifier&&)		 = delete;
+		minifier(minifier&&)				 = delete;
+		minifier& operator=(const minifier&) = delete;
+		minifier(const minifier&)			 = delete;
 
 		JSONIFIER_INLINE uint64_t impl(write_buffer_ptr out, read_buffer_ptr rootIter, read_buffer_ptr endIter) noexcept {
 			write_buffer_ptr dst{ out };
 			read_buffer_ptr iter{ rootIter };
 			block_minifier blockMinifier{};
 			read_buffer_ptr lastQuad{ endIter - 4 * simdBytesPerBlock };
+			read_buffer_ptr lastDual{ endIter - 2 * simdBytesPerBlock };
 			while (iter <= lastQuad) {
 				dst += blockMinifier.implQuad(iter, dst);
 				iter += 4 * simdBytesPerBlock;
 			}
-			while (static_cast<uint64_t>(endIter - iter) >= simdBytesPerBlock) {
+			if (iter <= lastDual) {
+				dst += blockMinifier.implDual(iter, dst);
+				iter += 2 * simdBytesPerBlock;
+			}
+			if (static_cast<uint64_t>(endIter - iter) >= simdBytesPerBlock) {
 				dst += blockMinifier.impl(iter, dst);
 				iter += simdBytesPerBlock;
 			}

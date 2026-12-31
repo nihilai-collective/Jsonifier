@@ -285,7 +285,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			p += 8;
 		}
 		if ((pend - p) >= 4) {
-			uint32_t const val4{ static_cast<uint32_t>(val_loader<uint32_t>::impl(p)) };
+			uint32_t const val4{ val_loader<uint32_t>::impl(p) };
 			if (isMadeOfFourDigitsFast(val4)) {
 				i = i * 10000 + parseFourDigitsUnrolled(val4);
 				p += 4;
@@ -295,7 +295,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	JSONIFIER_INLINE void parseDigitTail(uint8_t const* __restrict& p, uint8_t const* const pend, uint64_t& i) noexcept {
 		if ((pend - p) >= 4 && isDigit(*p)) {
-			const uint64_t val4{ static_cast<uint32_t>(val_loader<uint32_t>::impl(p)) };
+			const uint64_t val4{ val_loader<uint32_t>::impl(p) };
 			const uint64_t nonDigits{ (((val4 + 0x46464646) | (val4 - 0x30303030)) & 0x80808080) | 0x8000000000ull };
 			const uint64_t digitCount{ static_cast<uint64_t>(std::countr_zero(nonDigits)) >> 3 };
 			const uint64_t padBits{ (4 - digitCount) * 8 };
@@ -481,7 +481,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		uint128 firstproduct{ fullMultiplication(w, powers::powerOfFive128[index]) };
 		static_assert((bitPrecision >= 0) && (bitPrecision <= 64), " precision should  be in (0,64]");
-		static constexpr uint64_t precisionMask{ (bitPrecision < 64) ? (static_cast<uint64_t>(0xFFFFFFFFFFFFFFFF) >> bitPrecision) : static_cast<uint64_t>(0xFFFFFFFFFFFFFFFF) };
+		static constexpr uint64_t precisionMask{ (bitPrecision < 64) ? (0xFFFFFFFFFFFFFFFF >> bitPrecision) : 0xFFFFFFFFFFFFFFFF };
 		if ((firstproduct.hi & precisionMask) == precisionMask) {
 			uint128 secondproduct{ fullMultiplication(w, powers::powerOfFive128[index + 1]) };
 			firstproduct.lo += secondproduct.hi;
@@ -605,10 +605,10 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			tryExtend(s);
 		}
 
-		stackvec& operator=(stackvec&& other) = delete;
-		stackvec(stackvec&&)				  = delete;
-		stackvec& operator=(const stackvec&)  = delete;
-		stackvec(const stackvec&)			  = delete;
+		stackvec& operator=(stackvec&&)		 = delete;
+		stackvec(stackvec&&)				 = delete;
+		stackvec& operator=(const stackvec&) = delete;
+		stackvec(const stackvec&)			 = delete;
 
 		JSONIFIER_INLINE constexpr void resizeUnchecked(uint64_t newLen, limb value) noexcept {
 			if (newLen > length) {
@@ -880,10 +880,10 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			vec.normalize();
 		}
 
-		bigint& operator=(bigint&& other) = delete;
-		bigint(bigint&&)				  = delete;
-		bigint& operator=(const bigint&)  = delete;
-		bigint(const bigint&)			  = delete;
+		bigint& operator=(bigint&&)		 = delete;
+		bigint(bigint&&)				 = delete;
+		bigint& operator=(const bigint&) = delete;
+		bigint(const bigint&)			 = delete;
 
 		JSONIFIER_INLINE constexpr bool pow5(uint32_t exp) noexcept {
 			static constexpr uint64_t largeLength{ sizeof(largePowerOf5) / sizeof(limb) };
@@ -1080,7 +1080,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		static constexpr auto cmpZeros{ intCmpZeros<char_types> };
 		uint64_t val;
 		while (last - first >= cmpLength) {
-			pow2_memcpy::impl<sizeof(uint64_t)>(&val, first);
+			pow2_memcpy::template impl<sizeof(uint64_t)>(&val, first);
 			if (val != cmpZeros) {
 				return true;
 			}
@@ -1100,7 +1100,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		static constexpr auto cmpZeros{ intCmpZeros<char_types> };
 		uint64_t val;
 		while (last - first >= cmpLength) {
-			pow2_memcpy::impl<sizeof(uint64_t)>(&val, first);
+			pow2_memcpy::template impl<sizeof(uint64_t)>(&val, first);
 			if (val != cmpZeros) {
 				break;
 			}
@@ -1568,7 +1568,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			}
 		}
 		read_buffer_ptr const endOfIntegerPart{ iter };
-		int64_t digitCount{ static_cast<int64_t>(endOfIntegerPart - startDigits) };
+		int64_t digitCount{ endOfIntegerPart - startDigits };
 		answer.integer = span<uint8_t>{ startDigits, endOfIntegerPart };
 		if (digitCount == 0 || (startDigits[0] == uint_c_v<'0'> && digitCount > 1)) [[unlikely]] {
 			return answer;

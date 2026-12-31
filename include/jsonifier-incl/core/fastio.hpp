@@ -123,7 +123,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				uint64_t remaining{ len - total };
 				DWORD chunk{ static_cast<DWORD>(remaining < max_chunk ? remaining : max_chunk) };
 				DWORD written{ 0 };
-				if (!WriteFile(handle, static_cast<const void*>(data + total), chunk, &written, nullptr) || written == 0) {
+				if (!WriteFile(handle, data + total, chunk, &written, nullptr) || written == 0) {
 					break;
 				}
 				total += written;
@@ -134,7 +134,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			int32_t fd{ stream_types[static_cast<uint64_t>(stream_target)] };
 			uint64_t total{ 0 };
 			while (total < len) {
-				ssize_t result{ ::write(fd, static_cast<const void*>(data + total), len - total) };
+				ssize_t result{ ::write(fd, data + total, len - total) };
 				if (result < 0) {
 					if (errno == EINTR) {
 						continue;

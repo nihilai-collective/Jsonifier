@@ -318,7 +318,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 					return value;
 				} else {
 					value_type value;
-					pow2_memcpy::impl<typeSize>(&value, chars);
+					pow2_memcpy::template impl<typeSize>(&value, chars);
 					if constexpr (std::endian::native == std::endian::big) {
 						value = std::byteswap(value);
 					}
@@ -385,13 +385,13 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	};
 
 	template<uint64_t size> JSONIFIER_INLINE void storeChunk(std::byte* dst, const mem_chunk<size>& chunk) noexcept {
-		pow2_memcpy::impl<size>(dst, &chunk);
+		pow2_memcpy::template impl<size>(dst, &chunk);
 	}
 
 	struct copy_load {
 		template<uint64_t size> JSONIFIER_INLINE static mem_chunk<size> impl(const std::byte* src) noexcept {
 			mem_chunk<size> chunk;
-			pow2_memcpy::impl<size>(&chunk, src);
+			pow2_memcpy::template impl<size>(&chunk, src);
 			return chunk;
 		}
 	};
@@ -399,7 +399,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	struct fill_load {
 		template<std::byte value, uint64_t size> JSONIFIER_INLINE static mem_chunk<size> impl() noexcept {
 			mem_chunk<size> chunk;
-			pow2_memset::impl<value, size>(&chunk);
+			pow2_memset::template impl<value, size>(&chunk);
 			return chunk;
 		}
 	};
@@ -447,10 +447,10 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			if (byteCount >= 4) {
 				const uint64_t inner = static_cast<uint64_t>(byteCount >= 8) << 2;
 				const uint64_t outer = byteCount - 4;
-				pow2_memcpy::impl<4>(dst, src);
-				pow2_memcpy::impl<4>(dst + inner, src + inner);
-				pow2_memcpy::impl<4>(dst + outer - inner, src + outer - inner);
-				pow2_memcpy::impl<4>(dst + outer, src + outer);
+				pow2_memcpy::template impl<4>(dst, src);
+				pow2_memcpy::template impl<4>(dst + inner, src + inner);
+				pow2_memcpy::template impl<4>(dst + outer - inner, src + outer - inner);
+				pow2_memcpy::template impl<4>(dst + outer, src + outer);
 			} else if (byteCount != 0) {
 				const uint64_t middle = byteCount >> 1;
 				const std::byte first = src[0];
@@ -466,14 +466,14 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	struct small_memset {
 		template<std::byte value> JSONIFIER_INLINE static void impl(std::byte* __restrict dst, uint64_t byteCount) noexcept {
 			if (byteCount >= 8) {
-				pow2_memset::impl<value, 8>(dst);
-				pow2_memset::impl<value, 8>(dst + byteCount - 8);
+				pow2_memset::template impl<value, 8>(dst);
+				pow2_memset::template impl<value, 8>(dst + byteCount - 8);
 			} else if (byteCount >= 4) {
-				pow2_memset::impl<value, 4>(dst);
-				pow2_memset::impl<value, 4>(dst + byteCount - 4);
+				pow2_memset::template impl<value, 4>(dst);
+				pow2_memset::template impl<value, 4>(dst + byteCount - 4);
 			} else if (byteCount >= 2) {
-				pow2_memset::impl<value, 2>(dst);
-				pow2_memset::impl<value, 2>(dst + byteCount - 2);
+				pow2_memset::template impl<value, 2>(dst);
+				pow2_memset::template impl<value, 2>(dst + byteCount - 2);
 			} else if (byteCount != 0) {
 				*dst = value;
 			}
@@ -492,13 +492,13 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 	struct small_memmove {
 		template<auto... values> JSONIFIER_INLINE static void impl(std::byte* dst, uint64_t byteCount, const std::byte* src) noexcept {
 			if (byteCount >= 8) {
-				const mem_chunk<8> head = copy_load::impl<8>(src);
-				const mem_chunk<8> tail = copy_load::impl<8>(src + byteCount - 8);
+				const mem_chunk<8> head = copy_load::template impl<8>(src);
+				const mem_chunk<8> tail = copy_load::template impl<8>(src + byteCount - 8);
 				storeChunk<8>(dst, head);
 				storeChunk<8>(dst + byteCount - 8, tail);
 			} else if (byteCount >= 4) {
-				const mem_chunk<4> head = copy_load::impl<4>(src);
-				const mem_chunk<4> tail = copy_load::impl<4>(src + byteCount - 4);
+				const mem_chunk<4> head = copy_load::template impl<4>(src);
+				const mem_chunk<4> tail = copy_load::template impl<4>(src + byteCount - 4);
 				storeChunk<4>(dst, head);
 				storeChunk<4>(dst + byteCount - 4, tail);
 			} else if (byteCount != 0) {
@@ -577,7 +577,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<std::byte value, uint64_t maxBytes> JSONIFIER_INLINE void jsonifierMemsetUpTo(void* __restrict dst, uint64_t byteCount) noexcept {
 		if (fitsMasked<maxBytes>(byteCount)) {
-			masked_memset::impl<value>(static_cast<std::byte*>(dst), byteCount);
+			masked_memset::template impl<value>(static_cast<std::byte*>(dst), byteCount);
 		} else {
 			memset_dispatcher<maxBytes>::template impl<value>(static_cast<std::byte*>(dst), byteCount);
 		}

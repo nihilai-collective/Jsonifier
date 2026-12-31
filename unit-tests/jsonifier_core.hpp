@@ -159,8 +159,7 @@ namespace core_tests {
 		});
 
 		rt_ut::unit_test<"core, root-parse-clears-errors", true>::assert_eq(true, [&]() {
-			return rootParseClearsError<bool>("true") && rootParseClearsError<int64_t>("42") && rootParseClearsError<double>("1.5") &&
-				rootParseClearsError<std::string>("\"a\"");
+			return rootParseClearsError<bool>("true") && rootParseClearsError<int64_t>("42") && rootParseClearsError<double>("1.5") && rootParseClearsError<std::string>("\"a\"");
 		});
 
 		std::cout << "Core copy/move validation tests complete." << std::endl;

@@ -75,6 +75,87 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 	template<parse_options options, typename context_type> using cursor_t = json_cursor<options, typename context_type::template_iterator_type>;
 
+	template<parse_options options, typename context_type> struct member_skipper {
+		using cursor		= cursor_t<options, context_type>;
+		using iterator_type = typename context_type::iterator_type;
+
+		template<typename iterator_type_new> JSONIFIER_INLINE bool impl(iterator_type_new& iter, context_type& context) noexcept {
+			if constexpr (structural_context_types<context_type>) {
+				if (cursor::skipKeyAndColon(iter, context)) [[likely]] {
+					return cursor::skipValue(iter, context);
+				}
+			}
+			if (!cursor::template checkChar<'"'>(iter, context)) [[unlikely]] {
+				return cursor::template reject<parse_statuses::missing_key_start>(iter, context);
+			}
+			return cursor::skipString(iter, context) && cursor::collectObjectColon(iter, context) && cursor::skipValue(iter, context);
+		}
+	};
+
+#if JSONIFIER_ANY_AVX
+	template<parse_options options, typename context_type>
+		requires(!structural_context_types<context_type>)
+	struct member_skipper<options, context_type> {
+		using cursor		= cursor_t<options, context_type>;
+		using iterator_type = typename context_type::iterator_type;
+
+		template<typename iterator_type_new> JSONIFIER_INLINE bool impl(iterator_type_new& iter, context_type& context) noexcept {
+			if (!cursor::template checkChar<'"'>(iter, context)) [[unlikely]] {
+				return cursor::template reject<parse_statuses::missing_key_start>(iter, context);
+			}
+			uint64_t afterOpen{ quotes != 0 && iter == blockStart + simd::countrZeroUnsafe(quotes) ? simd::blsr(quotes) : 0 };
+			if (afterOpen == 0) {
+				if (static_cast<uint64_t>(context.endIter - iter) > simdBytesPerBlock) [[likely]] {
+					afterOpen = simd::blsr(loadQuotes(iter));
+				}
+				if (afterOpen == 0) [[unlikely]] {
+					quotes = 0;
+					return cursor::skipString(iter, context) && cursor::collectObjectColon(iter, context) && cursor::skipValue(iter, context);
+				}
+			}
+			iter = blockStart + simd::countrZeroUnsafe(afterOpen) + 1;
+			if (!cursor::collectObjectColon(iter, context)) [[unlikely]] {
+				return false;
+			}
+			quotes = simd::blsr(afterOpen);
+			if (quotes != 0 && iter == blockStart + simd::countrZeroUnsafe(quotes)) {
+				quotes = simd::blsr(quotes);
+				if (quotes != 0) {
+					iter   = blockStart + simd::countrZeroUnsafe(quotes) + 1;
+					quotes = simd::blsr(quotes);
+					return true;
+				}
+				iter = blockStart + scannedBytes - 1;
+				return cursor::skipString(iter, context);
+			}
+			if (!cursor::skipValue(iter, context)) [[unlikely]] {
+				return false;
+			}
+			const uint64_t consumed{ static_cast<uint64_t>(iter - blockStart) };
+			quotes = consumed < simdBytesPerBlock ? quotes & (~0ull << consumed) : 0;
+			return true;
+		}
+
+	  protected:
+		iterator_type blockStart{};
+		uint64_t scannedBytes{};
+		uint64_t quotes{};
+
+		JSONIFIER_INLINE uint64_t loadQuotes(iterator_type iter) noexcept {
+			const simd_array_t block{ container_skipper::loadBlock(iter) };
+			const uint64_t backslashes{ simd::cmp_eq_op::impl(block, simd::setValues<jsonifier_simd_int_t, '\\'>()) };
+			const uint64_t rawQuotes{ simd::cmp_eq_op::impl(block, simd::setValues<jsonifier_simd_int_t, '"'>()) };
+			blockStart = iter;
+			if (backslashes == 0) [[likely]] {
+				scannedBytes = simdBytesPerBlock;
+				return rawQuotes;
+			}
+			scannedBytes = simd::countrZeroUnsafe(backslashes);
+			return rawQuotes & ((1ull << scannedBytes) - 1);
+		}
+	};
+#endif
+
 	template<typename value_type, typename context_type, parse_options options> struct key_index_finder {
 		template<typename iterator_type> JSONIFIER_INLINE static uint64_t impl(iterator_type iter, context_type& context) noexcept {
 			using cursor = cursor_t<options, context_type>;
@@ -83,9 +164,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			if constexpr (structural_context_types<context_type>) {
 				if (iter + 1 < context.endIter) [[likely]] {
 					auto keyEnd{ cursor::valuePtr(iter + 1, context) };
-					do {
-						--keyEnd;
-					} while (*keyEnd != uint_c_v<'"'>);
+					while (keyEnd > keyStart && *--keyEnd != uint_c_v<'"'>) {
+					}
 					return map::findIndexKnownEnd(keyStart, cursor::stringEnd(context), keyEnd);
 				}
 			}
@@ -423,6 +503,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			context_type& context, const uint64_t index) {
 			using cursor   = cursor_t<options, context_type>;
 			using dispatch = generate_dispatch_table_new<parse_types_impl, value_type, context_type, options, make_integer_sequence<memberCount>>;
+			member_skipper<options, context_type> skipper{};
 			while (true) {
 				if constexpr (memberCount == 1) {
 					if (auto step = parse_types_impl<value_type, context_type, options>::template processIndex<0>(value, iter, depth, context);
@@ -431,8 +512,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 					}
 				} else {
 					if constexpr (options.knownOrder) {
-						if (const uint64_t indexNew = antiHashStatesNew<memberCount, value_type>.values[index].load(std::memory_order_relaxed);
-							indexNew < memberCount) [[likely]] {
+						if (const uint64_t indexNew = antiHashStatesNew<memberCount, value_type>.values[index].load(std::memory_order_relaxed); indexNew < memberCount) [[likely]] {
 							if (auto step = dispatch::impl(value, iter, depth, context, indexNew); step.parse_result != parse_results::inactive_member) {
 								realignAfter(step, index, indexNew);
 								return step;
@@ -455,17 +535,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 						}
 					}
 				}
-				if (!cursor::template checkChar<'"'>(iter, context)) [[unlikely]] {
-					static_cast<void>(cursor::template reject<parse_statuses::missing_key_start>(iter, context));
-					return { iter, parse_results::failed };
-				}
-				if (!cursor::skipString(iter, context)) [[unlikely]] {
-					return { iter, parse_results::failed };
-				}
-				if (!cursor::collectObjectColon(iter, context)) [[unlikely]] {
-					return { iter, parse_results::failed };
-				}
-				if (!cursor::skipValue(iter, context)) [[unlikely]] {
+				if (!skipper.impl(iter, context)) [[unlikely]] {
 					return { iter, parse_results::failed };
 				}
 				switch (static_cast<uint64_t>(cursor::collectObjectSeparator(iter, depth, context))) {
@@ -534,6 +604,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			if constexpr (options.knownOrder) {
 				return processMissOutline(value, iter, depth, context);
 			} else {
+				member_skipper<options, context_type> skipper{};
 				while (true) {
 					if constexpr (memberCount == 1) {
 						if (const auto parse_result = parse_types_impl<value_type, context_type, options>::template processIndex<0>(value, iter, depth, context);
@@ -547,17 +618,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 							}
 						}
 					}
-					if (!cursor::template checkChar<'"'>(iter, context)) [[unlikely]] {
-						static_cast<void>(cursor::template reject<parse_statuses::missing_key_start>(iter, context));
-						return parse_results::failed;
-					}
-					if (!cursor::skipString(iter, context)) [[unlikely]] {
-						return parse_results::failed;
-					}
-					if (!cursor::collectObjectColon(iter, context)) [[unlikely]] {
-						return parse_results::failed;
-					}
-					if (!cursor::skipValue(iter, context)) [[unlikely]] {
+					if (!skipper.impl(iter, context)) [[unlikely]] {
 						return parse_results::failed;
 					}
 					switch (static_cast<uint64_t>(cursor::collectObjectSeparator(iter, depth, context))) {
@@ -622,6 +683,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 		JSONIFIER_NOINLINE static parse_results processMissOutline(value_type& __restrict value, auto&& __restrict iter, uint64_t depth, context_type& __restrict context) {
 			using cursor   = cursor_t<options, context_type>;
 			using dispatch = generate_dispatch_table_new<parse_types_impl, value_type, context_type, options, make_integer_sequence<memberCount>>;
+			member_skipper<options, context_type> skipper{};
 			while (true) {
 				if constexpr (memberCount == 1) {
 					if (const auto parse_result = parse_types_impl<value_type, context_type, options>::template processIndex<0>(value, iter, depth, context);
@@ -652,17 +714,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 						}
 					}
 				}
-				if (!cursor::template checkChar<'"'>(iter, context)) [[unlikely]] {
-					static_cast<void>(cursor::template reject<parse_statuses::missing_key_start>(iter, context));
-					return parse_results::failed;
-				}
-				if (!cursor::skipString(iter, context)) [[unlikely]] {
-					return parse_results::failed;
-				}
-				if (!cursor::collectObjectColon(iter, context)) [[unlikely]] {
-					return parse_results::failed;
-				}
-				if (!cursor::skipValue(iter, context)) [[unlikely]] {
+				if (!skipper.impl(iter, context)) [[unlikely]] {
 					return parse_results::failed;
 				}
 				switch (static_cast<uint64_t>(cursor::collectObjectSeparator(iter, depth, context))) {
@@ -778,6 +830,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				}
 				return processMissOutline(value, iter, depth, context);
 			} else {
+				member_skipper<options, context_type> skipper{};
 				while (true) {
 					if constexpr (memberCount == 1) {
 						if (auto step = parse_types_impl<value_type, context_type, options>::template processIndex<0>(value, iter, depth, context);
@@ -791,23 +844,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 							}
 						}
 					}
-					bool keyCollected{};
-					if constexpr (structural_context_types<context_type>) {
-						keyCollected = cursor::skipKeyAndColon(iter, context);
-					}
-					if (!keyCollected) {
-						if (!cursor::template checkChar<'"'>(iter, context)) [[unlikely]] {
-							static_cast<void>(cursor::template reject<parse_statuses::missing_key_start>(iter, context));
-							return { iter, parse_results::failed };
-						}
-						if (!cursor::skipString(iter, context)) [[unlikely]] {
-							return { iter, parse_results::failed };
-						}
-						if (!cursor::collectObjectColon(iter, context)) [[unlikely]] {
-							return { iter, parse_results::failed };
-						}
-					}
-					if (!cursor::skipValue(iter, context)) [[unlikely]] {
+					if (!skipper.impl(iter, context)) [[unlikely]] {
 						return { iter, parse_results::failed };
 					}
 					switch (static_cast<uint64_t>(cursor::collectObjectSeparator(iter, depth, context))) {
@@ -910,6 +947,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				}
 				return processMissOutline(value, iter, depth, context);
 			} else {
+				member_skipper<options, context_type> skipper{};
 				while (true) {
 					if constexpr (memberCount == 1) {
 						if (auto step = parse_types_impl<value_type, context_type, options>::template processIndex<0>(value, iter, depth, context);
@@ -923,23 +961,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 							}
 						}
 					}
-					bool keyCollected{};
-					if constexpr (structural_context_types<context_type>) {
-						keyCollected = cursor::skipKeyAndColon(iter, context);
-					}
-					if (!keyCollected) {
-						if (!cursor::template checkChar<'"'>(iter, context)) [[unlikely]] {
-							static_cast<void>(cursor::template reject<parse_statuses::missing_key_start>(iter, context));
-							return { iter, parse_results::failed };
-						}
-						if (!cursor::skipString(iter, context)) [[unlikely]] {
-							return { iter, parse_results::failed };
-						}
-						if (!cursor::collectObjectColon(iter, context)) [[unlikely]] {
-							return { iter, parse_results::failed };
-						}
-					}
-					if (!cursor::skipValue(iter, context)) [[unlikely]] {
+					if (!skipper.impl(iter, context)) [[unlikely]] {
 						return { iter, parse_results::failed };
 					}
 					switch (static_cast<uint64_t>(cursor::collectObjectSeparator(iter, depth, context))) {
@@ -1028,8 +1050,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			return step;
 		}
 
-		template<typename value_type, typename iterator_type, typename context_type> JSONIFIER_NOINLINE static parse_step<iterator_type>
-		iterateResumed(value_type& value, parse_step<iterator_type> step, uint64_t depth, context_type& context) {
+		template<typename value_type, typename iterator_type, typename context_type>
+		JSONIFIER_NOINLINE static parse_step<iterator_type> iterateResumed(value_type& value, parse_step<iterator_type> step, uint64_t depth, context_type& context) {
 			static_cast<void>(((bases::index < step.resumeIndex ||
 								   (step = bases::processIndex(value, step.iter, depth, context),
 									   step.parse_result == parse_results::active_member || step.parse_result == parse_results::realigned)) &&
@@ -1037,8 +1059,8 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			return step.parse_result == parse_results::active_member || step.parse_result == parse_results::realigned ? iterateRemaining(value, step.iter, depth, context) : step;
 		}
 
-		template<typename value_type, typename iterator_type, typename context_type> JSONIFIER_NOINLINE static parse_step<typename context_type::iterator_type>
-		iterateRemaining(value_type& value, iterator_type iter, uint64_t depth, context_type& context) {
+		template<typename value_type, typename iterator_type, typename context_type>
+		JSONIFIER_NOINLINE static parse_step<typename context_type::iterator_type> iterateRemaining(value_type& value, iterator_type iter, uint64_t depth, context_type& context) {
 			using cursor = cursor_t<optionsNew, context_type>;
 			parse_step<typename context_type::iterator_type> step{ iter, parse_results::active_member };
 			while (step.parse_result == parse_results::active_member) {
@@ -2065,7 +2087,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			if (!cursor::hasMoreInput(iter, context)) [[unlikely]] {
 				return nullptr;
 			}
-			switch (static_cast<uint8_t>(*cursor::valuePtr(iter, context))) {
+			switch (*cursor::valuePtr(iter, context)) {
 				case uint_c_v<'{'>: {
 					return iterateVariantTypesOutline<json_types::object>(value, iter, depth, context);
 				}
@@ -2119,7 +2141,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			if (!cursor::hasMoreInput(iter, context)) [[unlikely]] {
 				return nullptr;
 			}
-			switch (static_cast<uint8_t>(*cursor::valuePtr(iter, context))) {
+			switch (*cursor::valuePtr(iter, context)) {
 				case uint_c_v<'{'>: {
 					return iterateVariantTypes<json_types::object>(value, iter, depth, context);
 				}
@@ -2318,7 +2340,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			read_buffer_ptr endPtr{ cursor::notAtEnd(iter, context) ? cursor::valuePtr(iter, context) : cursor::stringEnd(context) };
 			uint64_t newSize{ static_cast<uint64_t>(endPtr - newPtr) };
 			if constexpr (!options.minified) {
-				while (newSize > 0 && whitespaceTable[static_cast<uint64_t>(newPtr[newSize - 1])]) {
+				while (newSize > 0 && whitespaceTable[newPtr[newSize - 1]]) {
 					--newSize;
 				}
 			}

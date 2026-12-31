@@ -362,7 +362,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 	}
 
 	template<simd_int_512_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE uint64_t opBitMask(const simd_int_t01 value) noexcept {
-		return static_cast<uint64_t>(_mm512_movepi8_mask(value));
+		return _mm512_movepi8_mask(value);
 	}
 
 	template<simd_int_512_types simd_int_t01> [[maybe_unused]] JSONIFIER_INLINE auto opBitMaskRaw(const simd_int_t01 value) noexcept {

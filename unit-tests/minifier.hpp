@@ -138,6 +138,33 @@ namespace minifier_tests {
 			return minifyInto(jsonifier::internal::move(input)) == expected;
 		});
 
+		rt_ut::unit_test<"buffer_minify_every_length_up_to_1024_is_idempotent", true>::assert_eq(uint64_t{}, [&] {
+			uint64_t failures{};
+			for (uint64_t length = 1; length <= 1024; ++length) {
+				std::string input(length, '1');
+				if (length > 1) {
+					for (uint64_t x = 0; x < length; ++x) {
+						input[x] = static_cast<char>('a' + (x * 7 + x / 26) % 26);
+					}
+					input.front() = '"';
+					input.back()  = '"';
+				}
+				failures += minifyInto(input) != input;
+			}
+			return failures;
+		});
+
+		rt_ut::unit_test<"buffer_minify_every_length_up_to_1024_strips_whitespace", true>::assert_eq(uint64_t{}, [&] {
+			uint64_t failures{};
+			for (uint64_t position = 0; position <= 1024; ++position) {
+				const std::string before(position, '1');
+				const std::string after(1024 - position, '2');
+				failures += minifyInto("[" + before + "3 ,\n\t4" + after + "]") != "[" + before + "3,4" + after + "]";
+				failures += minifyInto("[" + before + "3 , 4]") != "[" + before + "3,4]";
+			}
+			return failures;
+		});
+
 		rt_ut::unit_test<"buffer_minify_empty_input_returns_false_and_reports_error", true>::assert_eq(true, [&] {
 			std::string buffer{ "stale" };
 			bool success = parser.minifyJson(std::string{ "" }, buffer);

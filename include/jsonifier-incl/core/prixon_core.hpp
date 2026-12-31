@@ -30,12 +30,12 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				S " } };
 
 	  protected:
-		inline prixon_core() noexcept					 = default;
-		prixon_core& operator=(prixon_core&& other)		 = delete;
-		prixon_core(prixon_core&& other)				 = delete;
-		prixon_core& operator=(const prixon_core& other) = delete;
-		prixon_core(const prixon_core& other)			 = delete;
-		inline ~prixon_core() noexcept					 = default;
+		inline prixon_core() noexcept				= default;
+		prixon_core& operator=(prixon_core&& other) = delete;
+		prixon_core(prixon_core&& other)			= delete;
+		prixon_core& operator=(const prixon_core&)	= delete;
+		prixon_core(const prixon_core& other)		= delete;
+		inline ~prixon_core() noexcept				= default;
 	};
 
 }

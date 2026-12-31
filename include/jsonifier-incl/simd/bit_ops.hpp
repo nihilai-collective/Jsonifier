@@ -15,7 +15,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 			return static_cast<uint64_t>(std::countl_zero(value));
 		} else {
 #if JSONIFIER_LZCNT && JSONIFIER_ARCH_X64
-			return static_cast<uint64_t>(__lzcnt16(static_cast<uint16_t>(value)));
+			return __lzcnt16(value);
 #elif JSONIFIER_COMPILER_GCC || JSONIFIER_COMPILER_CLANG
 			return static_cast<uint64_t>(__builtin_clz(value) - 16);
 #elif JSONIFIER_COMPILER_MSVC && JSONIFIER_ARCH_ARM64
@@ -31,7 +31,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 			return static_cast<uint64_t>(std::countl_zero(value));
 		} else {
 #if JSONIFIER_LZCNT && JSONIFIER_ARCH_X64
-			return static_cast<uint64_t>(_lzcnt_u32(value));
+			return _lzcnt_u32(value);
 #elif JSONIFIER_COMPILER_GCC || JSONIFIER_COMPILER_CLANG
 			return static_cast<uint64_t>(__builtin_clz(value));
 #elif JSONIFIER_COMPILER_MSVC && JSONIFIER_ARCH_ARM64
@@ -47,7 +47,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 			return static_cast<uint64_t>(std::countl_zero(value));
 		} else {
 #if JSONIFIER_LZCNT && JSONIFIER_ARCH_X64
-			return static_cast<uint64_t>(_lzcnt_u64(value));
+			return _lzcnt_u64(value);
 #elif JSONIFIER_COMPILER_GCC || JSONIFIER_COMPILER_CLANG
 			return static_cast<uint64_t>(__builtin_clzll(value));
 #elif JSONIFIER_COMPILER_MSVC && JSONIFIER_ARCH_ARM64
@@ -63,7 +63,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 			return static_cast<uint64_t>(std::countr_zero(value));
 		} else {
 #if JSONIFIER_BMI && JSONIFIER_ARCH_X64
-			return static_cast<uint64_t>(_tzcnt_u32(value));
+			return _tzcnt_u32(value);
 #elif JSONIFIER_COMPILER_GCC || JSONIFIER_COMPILER_CLANG
 			return static_cast<uint64_t>(__builtin_ctz(value));
 #elif JSONIFIER_COMPILER_MSVC && JSONIFIER_ARCH_ARM64
@@ -79,7 +79,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 			return static_cast<uint64_t>(std::countr_zero(value));
 		} else {
 #if JSONIFIER_BMI && JSONIFIER_ARCH_X64
-			return static_cast<uint64_t>(_tzcnt_u32(value));
+			return _tzcnt_u32(value);
 #elif JSONIFIER_COMPILER_GCC || JSONIFIER_COMPILER_CLANG
 			return static_cast<uint64_t>(__builtin_ctz(value));
 #elif JSONIFIER_COMPILER_MSVC && JSONIFIER_ARCH_ARM64
@@ -95,7 +95,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 			return static_cast<uint64_t>(std::countr_zero(value));
 		} else {
 #if JSONIFIER_BMI && JSONIFIER_ARCH_X64
-			return static_cast<uint64_t>(_tzcnt_u64(value));
+			return _tzcnt_u64(value);
 #elif JSONIFIER_COMPILER_GCC || JSONIFIER_COMPILER_CLANG
 			return static_cast<uint64_t>(__builtin_ctzll(value));
 #elif JSONIFIER_COMPILER_MSVC && JSONIFIER_ARCH_ARM64
@@ -111,7 +111,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 			return static_cast<uint64_t>(std::countl_zero(value));
 		} else {
 #if JSONIFIER_LZCNT && JSONIFIER_ARCH_X64
-			return static_cast<uint64_t>(__lzcnt16(static_cast<uint16_t>(value)));
+			return __lzcnt16(value);
 #elif JSONIFIER_COMPILER_GCC || JSONIFIER_COMPILER_CLANG
 			return value == 0 ? 16ULL : static_cast<uint64_t>(__builtin_clz(value) - 16);
 #elif JSONIFIER_COMPILER_MSVC && JSONIFIER_ARCH_ARM64
@@ -127,7 +127,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 			return static_cast<uint64_t>(std::countl_zero(value));
 		} else {
 #if JSONIFIER_LZCNT && JSONIFIER_ARCH_X64
-			return static_cast<uint64_t>(_lzcnt_u32(value));
+			return _lzcnt_u32(value);
 #elif JSONIFIER_COMPILER_GCC || JSONIFIER_COMPILER_CLANG
 			return value == 0 ? 32ULL : static_cast<uint64_t>(__builtin_clz(value));
 #elif JSONIFIER_COMPILER_MSVC && JSONIFIER_ARCH_ARM64
@@ -143,7 +143,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 			return static_cast<uint64_t>(std::countl_zero(value));
 		} else {
 #if JSONIFIER_LZCNT && JSONIFIER_ARCH_X64
-			return static_cast<uint64_t>(_lzcnt_u64(value));
+			return _lzcnt_u64(value);
 #elif JSONIFIER_COMPILER_GCC || JSONIFIER_COMPILER_CLANG
 			return value == 0 ? 64ULL : static_cast<uint64_t>(__builtin_clzll(value));
 #elif JSONIFIER_COMPILER_MSVC && JSONIFIER_ARCH_ARM64
@@ -159,11 +159,11 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 			return static_cast<uint64_t>(std::countr_zero(value));
 		} else {
 #if JSONIFIER_BMI && JSONIFIER_ARCH_X64
-			return static_cast<uint64_t>(_tzcnt_u32(static_cast<uint32_t>(value) | 0x10000U));
+			return _tzcnt_u32(value | 0x10000U);
 #elif JSONIFIER_COMPILER_GCC || JSONIFIER_COMPILER_CLANG
-			return static_cast<uint64_t>(__builtin_ctz(static_cast<uint32_t>(value) | 0x10000U));
+			return static_cast<uint64_t>(__builtin_ctz(value | 0x10000U));
 #elif JSONIFIER_COMPILER_MSVC && JSONIFIER_ARCH_ARM64
-			return static_cast<uint64_t>(_CountTrailingZeros(static_cast<uint32_t>(value) | 0x10000U));
+			return static_cast<uint64_t>(_CountTrailingZeros(value | 0x10000U));
 #else
 			return static_cast<uint64_t>(std::countr_zero(value));
 #endif
@@ -175,7 +175,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 			return static_cast<uint64_t>(std::countr_zero(value));
 		} else {
 #if JSONIFIER_BMI && JSONIFIER_ARCH_X64
-			return static_cast<uint64_t>(_tzcnt_u32(value));
+			return _tzcnt_u32(value);
 #elif JSONIFIER_COMPILER_GCC || JSONIFIER_COMPILER_CLANG
 			return value == 0 ? 32ULL : static_cast<uint64_t>(__builtin_ctz(value));
 #elif JSONIFIER_COMPILER_MSVC && JSONIFIER_ARCH_ARM64
@@ -191,7 +191,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 			return static_cast<uint64_t>(std::countr_zero(value));
 		} else {
 #if JSONIFIER_BMI && JSONIFIER_ARCH_X64
-			return static_cast<uint64_t>(_tzcnt_u64(value));
+			return _tzcnt_u64(value);
 #elif JSONIFIER_COMPILER_GCC || JSONIFIER_COMPILER_CLANG
 			return value == 0 ? 64ULL : static_cast<uint64_t>(__builtin_ctzll(value));
 #elif JSONIFIER_COMPILER_MSVC && JSONIFIER_ARCH_ARM64
@@ -220,12 +220,12 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 
 	template<uint64_types value_type> JSONIFIER_INLINE constexpr uint64_t blsr(value_type value) noexcept {
 		if consteval {
-			return static_cast<uint64_t>(value & (value - 1));
+			return value & (value - 1);
 		} else {
 #if JSONIFIER_BMI && JSONIFIER_ARCH_X64
-			return static_cast<uint64_t>(_blsr_u64(value));
+			return _blsr_u64(value);
 #else
-			return static_cast<uint64_t>(value & (value - 1));
+			return value & (value - 1);
 #endif
 		}
 	}

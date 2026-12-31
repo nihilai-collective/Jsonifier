@@ -443,7 +443,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			collided = false;
 			for (uint64_t x{ 0 }; x < pairsNew.count; ++x) {
 				const auto& key{ pairsNew.rootPtr[x].key };
-				const auto hash{ static_cast<uint64_t>(key[returnValues.uniqueIndex]) ^ static_cast<uint64_t>(key.size()) };
+				const auto hash{ static_cast<uint64_t>(key[returnValues.uniqueIndex]) ^ key.size() };
 				const auto slot{ hash % storageSize };
 				if (returnValues.indices[slot] != indexSentinel) {
 					collided = true;
@@ -668,7 +668,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				return 0ull;
 			} else if constexpr (hashData<value_type>.hash_map_type == hash_map_types::double_element) {
 				if (checkForEnd(iter, end, hashData<value_type>.uniqueIndex)) [[likely]] {
-					return static_cast<uint64_t>(iter[static_cast<uint64_t>(hashData<value_type>.uniqueIndex)]) & 1u;
+					return static_cast<uint64_t>(iter[hashData<value_type>.uniqueIndex]) & 1u;
 				}
 				return hashData<value_type>.storageSize;
 			} else if constexpr (hashData<value_type>.hash_map_type == hash_map_types::triple_element) {
@@ -678,7 +678,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 				return hashData<value_type>.storageSize;
 			} else if constexpr (hashData<value_type>.hash_map_type == hash_map_types::single_byte) {
 				if (checkForEnd(iter, end, hashData<value_type>.uniqueIndex)) [[likely]] {
-					return hashData<value_type>.uniqueIndices[static_cast<uint64_t>(iter[static_cast<uint64_t>(hashData<value_type>.uniqueIndex)])];
+					return hashData<value_type>.uniqueIndices[static_cast<uint64_t>(iter[hashData<value_type>.uniqueIndex])];
 				}
 				return hashData<value_type>.storageSize;
 			} else if constexpr (hashData<value_type>.hash_map_type == hash_map_types::first_byte_and_unique_index) {
@@ -688,7 +688,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 					const uint8_t uniqueIdx{ arrays.uniqueIndexByFirstByte[firstByte] };
 					if (uniqueIdx != npos8 && checkForEnd(iter, end, uniqueIdx)) [[likely]] {
 						const uint8_t keyChar{ static_cast<uint8_t>(iter[uniqueIdx]) };
-						return arrays.indexByFirstByteAndChar[(static_cast<uint64_t>(firstByte) << 8) | static_cast<uint64_t>(keyChar)];
+						return arrays.indexByFirstByteAndChar[(static_cast<uint64_t>(firstByte) << 8) | keyChar];
 					}
 				}
 				return hashData<value_type>.storageSize;
@@ -762,8 +762,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			if (remaining <= 0) [[unlikely]] {
 				return nullptr;
 			}
-			const uint64_t scanLen{ (static_cast<uint64_t>(remaining) < subAmount02) ? static_cast<uint64_t>(remaining) : subAmount02 };
-			return memchar<'"', base_t<decltype(*iter)>>::impl(iter + subAmount01, scanLen);
+			return bounded_memchar<'"', subAmount02, base_t<decltype(*iter)>>::impl(iter + subAmount01, static_cast<uint64_t>(remaining));
 		}
 	};
 }

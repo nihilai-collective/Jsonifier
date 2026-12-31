@@ -117,7 +117,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		template<bool minified> JSONIFIER_INLINE bool keyMatches(read_structural_index_ptr iter, string_view key) const noexcept {
 			const uint64_t keySize{ key.size() };
-			const uint64_t span{ static_cast<uint64_t>(*(iter + 1) - *iter) };
+			const uint64_t span{ *(iter + 1) - *iter };
 			read_buffer_ptr keyStart{ root + *iter + 1 };
 			if (span == keySize + 2) [[likely]] {
 				return sameKeyBytes(keyStart, key.data(), keySize);

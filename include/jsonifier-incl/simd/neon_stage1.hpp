@@ -165,12 +165,12 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 				uint8x16_t sum{ vpaddq_u8(masked, masked) };
 				sum = vpaddq_u8(sum, sum);
 				sum = vpaddq_u8(sum, sum);
-				return static_cast<uint64_t>(vgetq_lane_u16(vreinterpretq_u16_u8(sum), 0));
+				return vgetq_lane_u16(vreinterpretq_u16_u8(sum), 0);
 			} else {
 				uint8x16_t sum{ vpaddq_u8(vandq_u8(matches.template get<0>(), bitMask), vandq_u8(matches.template get<1>(), bitMask)) };
 				sum = vpaddq_u8(sum, sum);
 				sum = vpaddq_u8(sum, sum);
-				return static_cast<uint64_t>(vgetq_lane_u32(vreinterpretq_u32_u8(sum), 0));
+				return vgetq_lane_u32(vreinterpretq_u32_u8(sum), 0);
 			}
 		}
 
@@ -327,7 +327,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal::simd {
 		}
 
 		JSONIFIER_INLINE static uint64_t correctedPopcount(const uint64_t bits) noexcept {
-			return static_cast<uint64_t>(popcount(bits));
+			return popcount(bits);
 		}
 
 		JSONIFIER_INLINE static uint64_t advance(const uint64_t bits) noexcept {

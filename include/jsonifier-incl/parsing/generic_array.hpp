@@ -23,7 +23,9 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 
 		JSONIFIER_INLINE static unrestrict_t<read_buffer_ptr> parseNumber(number_type& value, read_buffer_ptr valueStart, read_buffer_ptr valueEnd,
 			read_buffer_ptr docEnd) noexcept {
-			if constexpr (float_types<number_type>) {
+			if constexpr (std::is_same_v<number_type, double> && shape == number_shapes::general) {
+				return tape_double_parser::impl(value, valueStart, valueEnd, docEnd);
+			} else if constexpr (float_types<number_type>) {
 				return float_parser<number_type>::template parseFloat<shape>(value, valueStart, valueEnd);
 			} else if constexpr (shape == number_shapes::short_integer) {
 				return short_integer_parser<number_type>::parseInt(value, valueStart, docEnd);
@@ -32,8 +34,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 			}
 		}
 
-		JSONIFIER_INLINE static generic::parse_statuses impl(document_state* doc, read_structural_index_ptr position, uint64_t depth,
-			std::vector<number_type>& out) noexcept {
+		JSONIFIER_INLINE static generic::parse_statuses impl(document_state* doc, read_structural_index_ptr position, uint64_t depth, std::vector<number_type>& out) noexcept {
 			read_buffer_ptr root{ doc->root };
 			read_buffer_ptr docEnd{ doc->end };
 			read_structural_index_ptr tapeEnd{ doc->tapeEnd };
@@ -47,7 +48,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::internal {
 					return generic::parse_statuses::incorrect_type;
 				}
 				read_buffer_ptr parsedEnd{ parseNumber(scratch.emplace_back(), valueStart, valueEnd, docEnd) };
-				if (!parsedEnd || (parsedEnd != valueEnd && !validPostPrimitiveTable[static_cast<uint64_t>(*parsedEnd)])) [[unlikely]] {
+				if (!parsedEnd || (parsedEnd != valueEnd && !validPostPrimitiveTable[*parsedEnd])) [[unlikely]] {
 					doc->cursor = position;
 					return generic::parse_statuses::invalid_number_value;
 				}
@@ -194,7 +195,7 @@ namespace jsonifier::inline JSONIFIER_TIER_NAMESPACE::generic {
 				return parse_statuses::success;
 			}
 			static constexpr uint64_t shortFractionSliceLimit{ 10 };
-			const uint64_t firstSliceLength{ position + 1 < state->tapeEnd ? static_cast<uint64_t>(*(position + 1) - *position) : shortFractionSliceLimit + 1 };
+			const uint64_t firstSliceLength{ position + 1 < state->tapeEnd ? *(position + 1) - *position : shortFractionSliceLimit + 1 };
 			if (firstSliceLength <= shortFractionSliceLimit) {
 				return internal::profiled_array_reader<internal::number_shapes::short_fraction, float_type>::impl(state, position, depth, out);
 			}
