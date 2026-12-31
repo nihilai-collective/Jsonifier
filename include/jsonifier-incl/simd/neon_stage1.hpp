@@ -7,11 +7,11 @@
 // Sampled from Dr. Lemire's library, simdjson: https://github.com/simdjson/simdjson
 #pragma once
 
-#include <jsonifier-incl/simd/neon.hpp>
+#include <jsonifier-incl/simd/sve2_stage1.hpp>
 
 namespace jsonifier::internal::simd {
 
-#if JSONIFIER_NEON
+#if JSONIFIER_NEON || JSONIFIER_SVE2
 
 	inline constexpr array<uint64_t, simdRegistersPerBlock> shiftAmounts{ [] {
 		array<uint64_t, simdRegistersPerBlock> returnValue{};
@@ -59,6 +59,7 @@ namespace jsonifier::internal::simd {
 	#endif
 	};
 
+	#if JSONIFIER_NEON
 	struct ws_collector {
 		JSONIFIER_INLINE static uint64_t impl(const simd_array_t in01, const jsonifier_simd_int_t whitespaceTableLocal) noexcept {
 			const uint8x16_t d00{ in01.template get<0>() };
@@ -96,6 +97,7 @@ namespace jsonifier::internal::simd {
 			return vgetq_lane_u64(vreinterpretq_u64_u8(opSum0), 0);
 		}
 	};
+	#endif
 
 	struct bracket_masks {
 		uint64_t closes;
@@ -120,6 +122,7 @@ namespace jsonifier::internal::simd {
 		}
 	};
 
+	#if JSONIFIER_NEON
 	struct ws_op_collector {
 		JSONIFIER_INLINE static uint64x2_t impl(const simd_array_t in01, const jsonifier_simd_int_t opTable, const jsonifier_simd_int_t,
 			const jsonifier_simd_int_t whitespaceTableLocal) noexcept {
@@ -143,6 +146,7 @@ namespace jsonifier::internal::simd {
 			return vreinterpretq_u64_u8(vpaddq_u8(wsSum, opSum));
 		}
 	};
+	#endif
 
 	template<uint64_t registerCount> struct scalar_bitmask_collector {
 		using simd_array_type = pod_simd_array_t<registerCount, 16>;
@@ -203,16 +207,24 @@ namespace jsonifier::internal::simd {
 	template<uint64_t registerBytes, uint64_t registerCount> struct scalar_op_collector {
 		using simd_array_type = pod_simd_array_t<registerCount, registerBytes>;
 
+		JSONIFIER_INLINE static uint8x16_t matchOps(const uint8x16_t values, [[maybe_unused]] const uint8x16_t opTable) noexcept {
+	#if JSONIFIER_SVE2
+			return sve2_classifier::matchBits(values, sve2_classifier::opChars);
+	#else
+			return vceqq_u8(vqtbl1q_u8(opTable, vshrq_n_u8(vaddq_u8(values, vdupq_n_u8(3)), 4)), values);
+	#endif
+		}
+
 		JSONIFIER_INLINE static uint64_t impl(const simd_array_type in01, const uint8x16_t opTable, const uint8x16_t spaceMask) noexcept {
 			if constexpr (registerCount == simdRegistersPerBlock) {
 				return op_collector::impl(in01, opTable, spaceMask);
 			} else {
 				simd_array_type matches;
 				const uint8x16_t d00{ in01.template get<0>() };
-				matches.template set<0>(vceqq_u8(vqtbl1q_u8(opTable, vshrq_n_u8(vaddq_u8(d00, vdupq_n_u8(3)), 4)), d00));
+				matches.template set<0>(matchOps(d00, opTable));
 				if constexpr (registerCount > 1) {
 					const uint8x16_t d01{ in01.template get<1>() };
-					matches.template set<1>(vceqq_u8(vqtbl1q_u8(opTable, vshrq_n_u8(vaddq_u8(d01, vdupq_n_u8(3)), 4)), d01));
+					matches.template set<1>(matchOps(d01, opTable));
 				}
 				return scalar_bitmask_collector<registerCount>::impl(matches);
 			}

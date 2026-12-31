@@ -238,7 +238,7 @@ namespace jsonifier::internal {
 						return true;
 					}
 				}
-#elif JSONIFIER_NEON
+#elif JSONIFIER_NEON || JSONIFIER_SVE2
 				if (remaining <= 16) {
 					count = narrow_tail_block<minified, 16, 1>::impl(rope, blockPtr, tapePtr, blockBaseIndex, tail_block_builder::inputLanes(remaining));
 					return true;
@@ -445,7 +445,7 @@ namespace jsonifier::internal {
 
 		JSONIFIER_INLINE uint64_t getStructurals(const simd_array_t in01, const jsonifier_simd_int_t opTable, const jsonifier_simd_int_t spaceMask,
 			const jsonifier_simd_int_t whitespaceTableLocal) noexcept {
-#if JSONIFIER_NEON
+#if JSONIFIER_NEON || JSONIFIER_SVE2
 			const uint64x2_t wsOp{ simd::ws_op_collector::impl(in01, opTable, spaceMask, whitespaceTableLocal) };
 			const uint64_t whitespace{ vgetq_lane_u64(wsOp, 0) };
 			const uint64_t op{ vgetq_lane_u64(wsOp, 1) };
@@ -660,7 +660,7 @@ namespace jsonifier::internal {
 
 		template<bool gateQuotes> JSONIFIER_INLINE static uint64_t getStructurals(rope_type& __restrict rope, const simd_array_t in01, const jsonifier_simd_int_t opTable,
 			const jsonifier_simd_int_t spaceMask, const jsonifier_simd_int_t whitespaceTableLocal) noexcept {
-#if JSONIFIER_NEON
+#if JSONIFIER_NEON || JSONIFIER_SVE2
 			const uint64x2_t wsOp{ simd::ws_op_collector::impl(in01, opTable, spaceMask, whitespaceTableLocal) };
 			const uint64_t whitespace{ vgetq_lane_u64(wsOp, 0) };
 			const uint64_t op{ vgetq_lane_u64(wsOp, 1) };

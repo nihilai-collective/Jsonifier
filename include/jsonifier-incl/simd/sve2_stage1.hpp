@@ -13,209 +13,60 @@ namespace jsonifier::internal::simd {
 
 #if JSONIFIER_SVE2
 
-	static_assert(JSONIFIER_SVE2_VECTOR_BITS == 128,
-		"This block collapses simdRegistersPerBlock registers into a single uint64_t bitmask, and SVE2 ADDP is segment-wise; both hold only at 128-bit VL.");
+	struct sve2_classifier {
+		static constexpr uint8x16_t bitMask{ 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80 };
+		static constexpr uint8x16_t opChars{ ',', ':', '[', ']', '{', '}', ',', ':', '[', ']', '{', '}', ',', ':', '[', ']' };
+		static constexpr uint8x16_t whitespaceChars{ ' ', '\t', '\n', '\r', ' ', '\t', '\n', '\r', ' ', '\t', '\n', '\r', ' ', '\t', '\n', '\r' };
+		static constexpr uint8x16_t separatorChars{ ',', ':', '[', ']', '{', '}', ' ', '\t', '\n', '\r', ',', ':', '[', ']', '{', '}' };
 
-	inline constexpr array<uint64_t, simdRegistersPerBlock> shiftAmounts{ [] {
-		array<uint64_t, simdRegistersPerBlock> returnValue{};
-		for (uint64_t x{ 0 }; x < simdRegistersPerBlock; ++x) {
-			returnValue[x] = simdBytesPerRegister * x;
-		}
-		return returnValue;
-	}() };
-
-	consteval uint64_t getShiftAmount(const uint64_t index) noexcept {
-		return shiftAmounts[index % shiftAmounts.size()];
-	}
-
-	struct prefix_xor_op {
-		using ones_type = uint64x1_t;
-
-		JSONIFIER_INLINE static ones_type ones() noexcept {
-			return vcreate_u64(~0ULL);
+		JSONIFIER_INLINE static uint8x16_t matchBits(const uint8x16_t values, const uint8x16_t chars) noexcept {
+			const svbool_t matched = svmatch_u8(svptrue_b8(), svset_neonq_u8(svundef_u8(), values), svset_neonq_u8(svundef_u8(), chars));
+			return svget_neonq_u8(svsel_u8(matched, svset_neonq_u8(svundef_u8(), bitMask), svdup_n_u8(0)));
 		}
 
-		JSONIFIER_INLINE static uint64_t impl(const uint64_t bitmask) noexcept {
-			return impl(bitmask, ones());
+		JSONIFIER_INLINE static uint8x16_t outsideWhitespace(const uint8x16_t bits, const uint8x16_t values) noexcept {
+			return vandq_u8(bits, vcgtq_u8(values, vdupq_n_u8(0x20)));
 		}
 
-		JSONIFIER_INLINE static uint64_t impl(const uint64_t bitmask, const ones_type allOnes) noexcept {
-			const poly128_t result{ vmull_p64(static_cast<poly64_t>(bitmask), vget_lane_p64(vreinterpret_p64_u64(allOnes), 0)) };
-			return vgetq_lane_u64(vreinterpretq_u64_p128(result), 0);
+		JSONIFIER_INLINE static uint8x16_t collapse(const uint8x16_t bits0, const uint8x16_t bits1, const uint8x16_t bits2, const uint8x16_t bits3) noexcept {
+			return vpaddq_u8(vpaddq_u8(bits0, bits1), vpaddq_u8(bits2, bits3));
 		}
-	};
 
-	JSONIFIER_INLINE svuint8_t toSve(const jsonifier_simd_int_t value) noexcept {
-		return svset_neonq_u8(svundef_u8(), value);
-	}
-
-	JSONIFIER_INLINE svuint8_t sve2OpChars() noexcept {
-		alignas(16) static constexpr uint8_t opPattern[16]{ uint_c_v<','>, uint_c_v<':'>, uint_c_v<'['>, uint_c_v<']'>, uint_c_v<'{'>, uint_c_v<'}'>, uint_c_v<','>, uint_c_v<':'>,
-			uint_c_v<'['>, uint_c_v<']'>, uint_c_v<'{'>, uint_c_v<'}'>, uint_c_v<','>, uint_c_v<':'>, uint_c_v<'['>, uint_c_v<']'> };
-		return svld1_u8(svptrue_b8(), opPattern);
-	}
-
-	JSONIFIER_INLINE svuint8_t sve2WsChars() noexcept {
-		alignas(16) static constexpr uint8_t wsPattern[16]{ uint_c_v<' '>, uint_c_v<'\t'>, uint_c_v<'\n'>, uint_c_v<'\r'>, uint_c_v<' '>, uint_c_v<'\t'>, uint_c_v<'\n'>,
-			uint_c_v<'\r'>, uint_c_v<' '>, uint_c_v<'\t'>, uint_c_v<'\n'>, uint_c_v<'\r'>, uint_c_v<' '>, uint_c_v<'\t'>, uint_c_v<'\n'>, uint_c_v<'\r'> };
-		return svld1_u8(svptrue_b8(), wsPattern);
-	}
-
-	JSONIFIER_INLINE uint64_t sve2CollapseMasked(const svuint8_t masked0, const svuint8_t masked1, const svuint8_t masked2,
-		const svuint8_t masked3) noexcept {
-		uint8x16_t sum0{ vpaddq_u8(svget_neonq_u8(masked0), svget_neonq_u8(masked1)) };
-		const uint8x16_t sum1{ vpaddq_u8(svget_neonq_u8(masked2), svget_neonq_u8(masked3)) };
-		sum0 = vpaddq_u8(sum0, sum1);
-		sum0 = vpaddq_u8(sum0, sum0);
-		return vgetq_lane_u64(vreinterpretq_u64_u8(sum0), 0);
-	}
-
-	JSONIFIER_INLINE svuint8_t sve2BitMask() noexcept {
-		return svreinterpret_u8_u64(svdup_n_u64(0x8040201008040201ULL));
-	}
-
-	struct ws_collector {
-		JSONIFIER_INLINE static uint64_t impl(const simd_array_t in01, const jsonifier_simd_int_t) noexcept {
-			const auto pg = svptrue_b8();
-			const auto bitMask = sve2BitMask();
-			const auto wsChars = sve2WsChars();
-			return sve2CollapseMasked(svand_u8_z(svmatch_u8(pg, toSve(in01.template get<0>()), wsChars), bitMask, bitMask),
-				svand_u8_z(svmatch_u8(pg, toSve(in01.template get<1>()), wsChars), bitMask, bitMask), svand_u8_z(svmatch_u8(pg, toSve(in01.template get<2>()), wsChars), bitMask, bitMask),
-				svand_u8_z(svmatch_u8(pg, toSve(in01.template get<3>()), wsChars), bitMask, bitMask));
+		JSONIFIER_INLINE static uint64_t matchBlock(const simd_array_t in01, const uint8x16_t chars) noexcept {
+			const uint8x16_t bits{ collapse(matchBits(in01.template get<0>(), chars), matchBits(in01.template get<1>(), chars), matchBits(in01.template get<2>(), chars),
+				matchBits(in01.template get<3>(), chars)) };
+			return vgetq_lane_u64(vreinterpretq_u64_u8(vpaddq_u8(bits, bits)), 0);
 		}
 	};
 
 	struct op_collector {
 		JSONIFIER_INLINE static uint64_t impl(const simd_array_t in01, const jsonifier_simd_int_t, const jsonifier_simd_int_t) noexcept {
-			const auto pg = svptrue_b8();
-			const auto bitMask = sve2BitMask();
-			const auto opChars = sve2OpChars();
-			return sve2CollapseMasked(svand_u8_z(svmatch_u8(pg, toSve(in01.template get<0>()), opChars), bitMask, bitMask),
-				svand_u8_z(svmatch_u8(pg, toSve(in01.template get<1>()), opChars), bitMask, bitMask), svand_u8_z(svmatch_u8(pg, toSve(in01.template get<2>()), opChars), bitMask, bitMask),
-				svand_u8_z(svmatch_u8(pg, toSve(in01.template get<3>()), opChars), bitMask, bitMask));
+			return sve2_classifier::matchBlock(in01, sve2_classifier::opChars);
 		}
 	};
 
-	template<typename rope_block> struct rope_detector : rope_block {
-		template<bool gateQuotes = true, typename... prefix_xor_args> JSONIFIER_INLINE void next(const simd_array_t in01, const jsonifier_simd_int_t bsRegister,
-			const jsonifier_simd_int_t quoteRegister, const prefix_xor_args... prefixXorArgs) noexcept {
-			const auto pg = svptrue_b8();
-			const auto bitMask = sve2BitMask();
-			const svuint8_t d0 = toSve(in01.template get<0>());
-			const svuint8_t d1 = toSve(in01.template get<1>());
-			const svuint8_t d2 = toSve(in01.template get<2>());
-			const svuint8_t d3 = toSve(in01.template get<3>());
-			const auto eqBs0 = svcmpeq_u8(pg, d0, toSve(bsRegister));
-			const auto eqQ0 = svcmpeq_u8(pg, d0, toSve(quoteRegister));
-			const auto eqBs1 = svcmpeq_u8(pg, d1, toSve(bsRegister));
-			const auto eqQ1 = svcmpeq_u8(pg, d1, toSve(quoteRegister));
-			const auto eqBs2 = svcmpeq_u8(pg, d2, toSve(bsRegister));
-			const auto eqQ2 = svcmpeq_u8(pg, d2, toSve(quoteRegister));
-			const auto eqBs3 = svcmpeq_u8(pg, d3, toSve(bsRegister));
-			const auto eqQ3 = svcmpeq_u8(pg, d3, toSve(quoteRegister));
-			const uint64_t backslashLocal{ sve2CollapseMasked(svand_u8_z(eqBs0, bitMask, bitMask), svand_u8_z(eqBs1, bitMask, bitMask), svand_u8_z(eqBs2, bitMask, bitMask),
-				svand_u8_z(eqBs3, bitMask, bitMask)) };
-			const uint64_t quotesLocal{ sve2CollapseMasked(svand_u8_z(eqQ0, bitMask, bitMask), svand_u8_z(eqQ1, bitMask, bitMask), svand_u8_z(eqQ2, bitMask, bitMask),
-				svand_u8_z(eqQ3, bitMask, bitMask)) };
-			const uint64_t escaped{ nextEscapeAndTerminalCode(backslashLocal) };
-			const uint64_t quotes{ (quotesLocal & ~escaped) };
-			rope_block::escaped = escaped;
-			rope_block::quotes	= quotes;
-			return quotes ? finishNext(prefixXorArgs...) : finishNextNoQuotes();
-		}
-
-		template<uint64_t registerBytes, uint64_t registerCount> JSONIFIER_INLINE void nextScalar(const pod_simd_array_t<registerCount, registerBytes> in01,
-			const simd_register_t<registerBytes> bsRegister, const simd_register_t<registerBytes> quoteRegister) noexcept {
-			next(in01, bsRegister, quoteRegister);
-		}
-
-		JSONIFIER_INLINE uint64_t nextEscapeAndTerminalCode(const uint64_t backslashLocal) noexcept {
-			if (!backslashLocal) {
-				const uint64_t escaped{ nextIsEscaped };
-				nextIsEscaped = 0;
-				return escaped;
-			}
-			const uint64_t escapeAndTerminalCode{ nextEscapeAndTerminalCodeImpl(backslashLocal & ~nextIsEscaped) };
-			const uint64_t escaped{ escapeAndTerminalCode ^ (backslashLocal | nextIsEscaped) };
-			nextIsEscaped = (escapeAndTerminalCode & backslashLocal) >> 63;
-			return escaped;
-		}
-
-		JSONIFIER_INLINE uint64_t nextEscapeAndTerminalCodeImpl(const uint64_t potentialEscape) noexcept {
-			static constexpr uint64_t oddBits{ 0xAAAAAAAAAAAAAAAAULL };
-			const uint64_t maybeEscaped{ potentialEscape << 1 };
-			const uint64_t maybeEscapedAndOddBits{ maybeEscaped | oddBits };
-			const uint64_t evenSeriesCodesAndOddBits{ maybeEscapedAndOddBits - potentialEscape };
-			return evenSeriesCodesAndOddBits ^ oddBits;
-		}
-
-		JSONIFIER_INLINE uint64_t followsScalarEnd(const uint64_t scalarEnd) noexcept {
-			const uint64_t shifted{ (scalarEnd << 1) | prevScalarEnd };
-			prevScalarEnd = scalarEnd >> 63;
-			return shifted;
-		}
-
-		template<typename... prefix_xor_args> JSONIFIER_INLINE void finishNext(const prefix_xor_args... prefixXorArgs) noexcept {
-			const uint64_t outsideString{ prefix_xor_op::impl(rope_block::quotes, prefixXorArgs...) ^ prevOutsideString };
-			prevOutsideString		  = static_cast<uint64_t>(static_cast<int64_t>(outsideString) >> 63);
-			rope_block::outsideString = outsideString;
-		}
-
-		JSONIFIER_INLINE void finishNextNoQuotes() noexcept {
-			rope_block::outsideString = prevOutsideString;
-		}
-
-		JSONIFIER_INLINE void reset() noexcept {
-			prevOutsideString = ~0ULL;
-			prevScalarEnd	  = 1ULL;
-			nextIsEscaped	  = 0;
-		}
-
-		uint64_t prevOutsideString{ ~0ULL };
-		uint64_t prevScalarEnd{ 1ULL };
-		uint64_t nextIsEscaped{};
-	};
-
-	template<uint64_t registerBytes, uint64_t registerCount> using pod_ws_collector = ws_collector;
-
-	template<uint64_t registerBytes, uint64_t registerCount> using scalar_op_collector = op_collector;
-
-	struct tape_writer_op {
-		JSONIFIER_INLINE static uint32_t extractIndex(const uint64_t base, const uint64_t bits) noexcept {
-			return static_cast<uint32_t>(countrZero(bits) + base);
-		}
-
-		JSONIFIER_INLINE static uint64_t correctedPopcount(const uint64_t bits) noexcept {
-			return popcount(bits);
-		}
-
-		JSONIFIER_INLINE static uint64_t advance(const uint64_t bits) noexcept {
-			return blsr(bits);
+	struct ws_collector {
+		JSONIFIER_INLINE static uint64_t impl(const simd_array_t in01, const jsonifier_simd_int_t) noexcept {
+			return sve2_classifier::matchBlock(in01, sve2_classifier::whitespaceChars);
 		}
 	};
 
-	template<uint64_t size> consteval array<uint8_t, size> generateWhitespaceArraySve2() noexcept {
-		static constexpr const uint8_t values[]{ 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xFFu, 0xFFu, 0x00u, 0x00u, 0xFFu, 0x00u, 0x00u };
-		array<uint8_t, size> returnValues{};
-		for (uint64_t x{ 0 }; x < size; ++x) {
-			returnValues[x] = values[x % 16];
+	struct ws_op_collector {
+		JSONIFIER_INLINE static uint64x2_t impl(const simd_array_t in01, const jsonifier_simd_int_t, const jsonifier_simd_int_t, const jsonifier_simd_int_t) noexcept {
+			const uint8x16_t d0{ in01.template get<0>() };
+			const uint8x16_t d1{ in01.template get<1>() };
+			const uint8x16_t d2{ in01.template get<2>() };
+			const uint8x16_t d3{ in01.template get<3>() };
+			const uint8x16_t separators0{ sve2_classifier::matchBits(d0, sve2_classifier::separatorChars) };
+			const uint8x16_t separators1{ sve2_classifier::matchBits(d1, sve2_classifier::separatorChars) };
+			const uint8x16_t separators2{ sve2_classifier::matchBits(d2, sve2_classifier::separatorChars) };
+			const uint8x16_t separators3{ sve2_classifier::matchBits(d3, sve2_classifier::separatorChars) };
+			const uint8x16_t separatorBits{ sve2_classifier::collapse(separators0, separators1, separators2, separators3) };
+			const uint8x16_t opBits{ sve2_classifier::collapse(sve2_classifier::outsideWhitespace(separators0, d0), sve2_classifier::outsideWhitespace(separators1, d1),
+				sve2_classifier::outsideWhitespace(separators2, d2), sve2_classifier::outsideWhitespace(separators3, d3)) };
+			return vreinterpretq_u64_u8(vpaddq_u8(separatorBits, opBits));
 		}
-		return returnValues;
 	};
-
-	template<uint64_t size> alignas(simdBytesPerRegister) inline constexpr array<uint8_t, size> whitespaceArray{ generateWhitespaceArraySve2<size>() };
-
-	template<uint64_t size> consteval array<uint8_t, size> generateOpArraySve2() noexcept {
-		static constexpr const uint8_t values[]{ 0xFFu, 0x00u, uint_c_v<','>, uint_c_v<':'>, 0x00u, uint_c_v<'['>, uint_c_v<']'>, uint_c_v<'{'>, uint_c_v<'}'>, 0x00u, 0x00u, 0x00u,
-			0x00u, 0x00u, 0x00u, 0x00u };
-		array<uint8_t, size> returnValues{};
-		for (uint64_t x{ 0 }; x < size; ++x) {
-			returnValues[x] = values[x % 16];
-		}
-		return returnValues;
-	};
-
-	template<uint64_t size> alignas(simdBytesPerRegister) inline constexpr array<uint8_t, size> opArray{ generateOpArraySve2<size>() };
 
 #endif
 
