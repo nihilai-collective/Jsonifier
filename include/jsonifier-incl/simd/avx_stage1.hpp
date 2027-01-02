@@ -220,12 +220,17 @@ namespace jsonifier::internal::simd {
 		static constexpr uint8_t signBitAboveSpace{ 0x80u - 0x21u };
 
 		JSONIFIER_INLINE static pseudo_structural_masks impl(const simd_array_t in01, const jsonifier_simd_int_t whitespaceOpTable) noexcept {
+		#if JSONIFIER_AMD
+			const uint64_t whitespaceOrOp{ opCmpEq(in01.get<0>(), opPermuteBytes(whitespaceOpTable, in01.get<0>())) };
+			return { whitespaceOrOp, opCmpGtMasked(whitespaceOrOp, in01.get<0>(), setValues<jsonifier_simd_int_t, ' '>()) };
+		#else
 			uint64_t whitespaceOrOp{ opCmpEq(in01.get<0>(), opPermuteBytes(whitespaceOpTable, in01.get<0>())) };
 		#if JSONIFIER_COMPILER_CLANG
 			__asm__("" : "+r"(whitespaceOrOp));
 		#endif
 			const uint64_t aboveSpace{ opBitMask(opAddBytes(in01.get<0>(), setValues<jsonifier_simd_int_t, signBitAboveSpace>())) };
 			return { whitespaceOrOp, whitespaceOrOp & aboveSpace };
+		#endif
 		}
 	};
 

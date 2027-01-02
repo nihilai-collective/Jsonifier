@@ -403,6 +403,11 @@ namespace jsonifier::internal::simd {
 	}
 
 	template<simd_int_512_types simd_int_t01, simd_int_512_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE auto opCmpGtMasked(const uint64_t keep, const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		return static_cast<uint64_t>(_mm512_mask_cmpgt_epi8_mask(keep, value, other));
+	}
+
+	template<simd_int_512_types simd_int_t01, simd_int_512_types simd_int_t02>
 	[[maybe_unused]] JSONIFIER_INLINE auto opSubs(const simd_int_t01 value, const simd_int_t02 other) noexcept {
 		return _mm512_subs_epu8(value, other);
 	}
