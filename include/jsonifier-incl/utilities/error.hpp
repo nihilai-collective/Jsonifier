@@ -18,7 +18,6 @@ namespace jsonifier::internal {
 		parsing,
 		minifying,
 		prettifying,
-		validating,
 		count,
 	};
 
@@ -42,6 +41,11 @@ namespace jsonifier::internal {
 		exceeded_max_depth,
 		unexpected_token,
 		illegal_control_character,
+		incorrect_type,
+		no_such_field,
+		index_out_of_bounds,
+		invalid_json_pointer,
+		capacity,
 		count,
 	};
 
@@ -49,46 +53,20 @@ namespace jsonifier::internal {
 		success,
 		no_input,
 		invalid_string_length,
-		invalid_number_value,
-		incorrect_structural_index,
 		count,
 	};
 
 	enum class prettify_statuses : uint8_t {
 		success,
 		no_input,
-		exceeded_max_depth,
 		incorrect_structural_index,
 		unclosed_object,
 		unclosed_array,
+		imbalanced_braces,
 		count,
 	};
 
-	enum class validate_statuses : uint8_t {
-		success,
-		missing_object_start,
-		missing_object_end,
-		missing_array_start,
-		missing_array_end,
-		invalid_string_characters,
-		missing_colon,
-		missing_comma,
-		invalid_number_value,
-		invalid_null_value,
-		invalid_bool_value,
-		invalid_escape_characters,
-		missing_comma_or_closing_brace,
-		no_input,
-		count,
-	};
-
-	inline void appendUnsigned(string& stream, uint64_t value) {
-		char buffer[24];
-		auto* end = to_chars<uint64_t>::impl(buffer, value);
-		stream.append(buffer, static_cast<size_t>(end - buffer));
-	}
-
-	inline void appendErrorType(status_classes status_class, string& stream, uint64_t value) {
+	inline void appendErrorType(status_classes status_class, string& stream, uint64_t value) noexcept {
 		switch (static_cast<uint64_t>(status_class)) {
 			case static_cast<uint64_t>(status_classes::parsing): {
 				stream += getName(static_cast<parse_statuses>(value));
@@ -102,52 +80,65 @@ namespace jsonifier::internal {
 				stream += getName(static_cast<prettify_statuses>(value));
 				return;
 			}
-			case static_cast<uint64_t>(status_classes::validating): {
-				stream += getName(static_cast<validate_statuses>(value));
-				return;
-			}
 			default: {
 				return;
 			}
 		}
 	}
 
-	inline void appendEscapedByte(string& stream, char b) {
+	inline void appendUnsigned(string& stream, uint64_t value) noexcept {
+		uint8_t buffer[24];
+		auto* end{ to_chars<uint64_t>::impl(buffer, value) };
+		stream.append(std::bit_cast<const char*>(+buffer), static_cast<uint64_t>(end - buffer));
+	}
+
+	inline void appendEscapedByte(string& stream, char b) noexcept {
 		switch (b) {
-			case '\a':
+			case '\a': {
 				stream += "\\a";
 				return;
-			case '\b':
+			}
+			case '\b': {
 				stream += "\\b";
 				return;
-			case '\f':
+			}
+			case '\f': {
 				stream += "\\f";
 				return;
-			case '\n':
+			}
+			case '\n': {
 				stream += "\\n";
 				return;
-			case '\r':
+			}
+			case '\r': {
 				stream += "\\r";
 				return;
-			case '\t':
+			}
+			case '\t': {
 				stream += "\\t";
 				return;
-			case '\v':
+			}
+			case '\v': {
 				stream += "\\v";
 				return;
-			case '\\':
+			}
+			case '\\': {
 				stream += "\\\\";
 				return;
-			case '\'':
+			}
+			case '\'': {
 				stream += "\\'";
 				return;
-			case '\"':
+			}
+			case '\"': {
 				stream += "\\\"";
 				return;
-			case '\0':
+			}
+			case '\0': {
 				stream += "\\0";
 				return;
-			default:
+			}
+			default: {
 				if (std::isprint(static_cast<uint8_t>(b))) {
 					stream += b;
 					return;
@@ -155,13 +146,14 @@ namespace jsonifier::internal {
 					static constexpr char hexDigits[]{ "0123456789abcdef" };
 					stream += "\\x";
 					stream += hexDigits[(static_cast<uint8_t>(b) >> 4U) & 0xFU];
-					stream += hexDigits[static_cast<uint8_t>(b) & 0xFU];
+					stream += hexDigits[static_cast<uint64_t>(b) & 0xFU];
 					return;
 				}
+			}
 		}
 	}
 
-	enum class json_structural_type : int8_t {
+	enum class json_structural_types : int8_t {
 		error		 = -1,
 		unset		 = 0,
 		string		 = '"',
@@ -176,24 +168,24 @@ namespace jsonifier::internal {
 		object_end	 = '}',
 	};
 
-	alignas(64) static constexpr array<bool, 256> boolTable{ []() constexpr {
-		array<bool, 256> returnValues{};
-		returnValues['t'] = true;
-		returnValues['f'] = true;
+	consteval array<bool, 256ULL> genBoolTable() noexcept {
+		array<bool, 256ULL> returnValues{};
+		returnValues[uint_c_v<'t'>] = true;
+		returnValues[uint_c_v<'f'>] = true;
 		return returnValues;
-	}() };
+	}
 
-	class error {
-	  public:
-		template<parse_options parseOpts, typename iterator_type, typename string_buffer_type> friend struct json_iterator;
+	alignas(64) inline constexpr auto boolTableRaw{ genBoolTable() };
 
+	inline constexpr const bool* __restrict boolTable{ boolTableRaw.data() };
+
+	struct error {
 		inline error() noexcept = default;
 
-		template<typename error_class> inline error(std::source_location sourceLocationNew, status_classes errorClassNew, read_buffer_ptr rootIterNew, read_buffer_ptr errorPosNew,
-			read_buffer_ptr endIterNew, error_class typeNew) noexcept
-			: sourceLocation{ sourceLocationNew }, errorClass{ errorClassNew }, rootIter{ rootIterNew }, errorPos{ errorPosNew }, endIter{ endIterNew },
-			  errorType{ static_cast<uint64_t>(typeNew) } {
-			formatReport();
+		template<typename error_class> inline error(const std::source_location& sourceLocation, status_classes errorClassNew, read_buffer_ptr rootIter, read_buffer_ptr errorPos,
+			read_buffer_ptr endIter, error_class typeNew) noexcept
+			: errorReport{ formatReport(sourceLocation, errorClassNew, static_cast<uint64_t>(typeNew), rootIter, errorPos, endIter) }, errorType{ static_cast<uint64_t>(typeNew) },
+			  errorClass{ errorClassNew } {
 		}
 
 		template<status_classes errorClassNew, typename error_class> inline static error constructError(error_class typeNew, read_buffer_ptr rootIter, read_buffer_ptr errorPos,
@@ -206,42 +198,28 @@ namespace jsonifier::internal {
 			return { sourceLocation, errorClassNew, rootIter, errorPos, endIter, typeNew };
 		}
 
-		template<typename error_class> inline operator error_class() const noexcept {
-			return static_cast<error_class>(errorType);
-		}
-
 		inline bool operator==(const error& rhs) const noexcept {
-			return errorClass == rhs.errorClass && errorType == rhs.errorType && errorIndex == rhs.errorIndex && line == rhs.line && localIndex == rhs.localIndex;
+			return errorClass == rhs.errorClass && errorType == rhs.errorType && getInputReport() == rhs.getInputReport();
 		}
 
-		inline std::string_view reportError() const noexcept {
-			return reportString.operator std::basic_string_view<char>();
+		inline string_view getInputReport() const noexcept {
+			const string_view report{ errorReport.data(), errorReport.size() };
+			return report.substr(0, report.find("\nIn file: "));
 		}
 
-	  protected:
-		std::source_location sourceLocation{};
-		status_classes errorClass{};
-		read_buffer_ptr rootIter{};
-		read_buffer_ptr errorPos{};
-		read_buffer_ptr endIter{};
-		uint64_t localIndex{};
-		string reportString{};
-		uint64_t errorIndex{};
-		uint64_t errorType{};
-		uint64_t line{};
-
-		inline void formatReport() noexcept {
-			line	   = 0;
-			localIndex = 0;
-			errorIndex = 0;
+		inline static string formatReport(const std::source_location& sourceLocation, status_classes errorClass, uint64_t errorType, read_buffer_ptr rootIter,
+			read_buffer_ptr errorPos, read_buffer_ptr endIter) noexcept {
+			uint64_t line		= 0;
+			uint64_t localIndex = 0;
+			uint64_t errorIndex = 0;
 			string context{};
 			if (errorPos && endIter && rootIter && errorPos >= rootIter && errorPos <= endIter) {
 				errorIndex = static_cast<uint64_t>(errorPos - rootIter);
 
 				line = static_cast<uint64_t>(std::count(rootIter, errorPos, '\n') + 1);
 
-				read_buffer_ptr scan		   = errorPos;
-				uint64_t distanceFromLineStart = 0;
+				read_buffer_ptr scan{ errorPos };
+				uint64_t distanceFromLineStart{ 0 };
 				while (scan > rootIter && *(scan - 1) != '\n') {
 					--scan;
 					++distanceFromLineStart;
@@ -249,9 +227,9 @@ namespace jsonifier::internal {
 				localIndex = distanceFromLineStart;
 
 				if (errorPos < endIter) {
-					uint64_t errorLength = std::min(static_cast<uint64_t>(16ULL), static_cast<uint64_t>(endIter - errorPos));
-					string_view view{ errorPos, errorLength };
-					context = string{ std::begin(view), static_cast<uint64_t>(view.size()) };
+					uint64_t errorLength{ std::min(static_cast<uint64_t>(16ULL), static_cast<uint64_t>(endIter - errorPos)) };
+					string_view view{ std::bit_cast<const char*>(errorPos), errorLength };
+					context = string{ std::begin(view), view.size() };
 					for (auto& c: context) {
 						if (c == '\t') {
 							c = ' ';
@@ -277,30 +255,47 @@ namespace jsonifier::internal {
 			stream += "\nIn file: ";
 			stream += sourceLocation.file_name();
 			stream += ", at line/column: ";
-			appendUnsigned(stream, static_cast<uint64_t>(sourceLocation.line()));
+			appendUnsigned(stream, sourceLocation.line());
 			stream += ":";
-			appendUnsigned(stream, static_cast<uint64_t>(sourceLocation.column()));
+			appendUnsigned(stream, sourceLocation.column());
 			stream += "\n";
-			reportString = stream;
+			return stream;
 		}
 
-		inline static void collectValues(string& stream, const string& inputValues) {
-			for (uint64_t i = 0; i < 32 && i < inputValues.size(); ++i) {
+		inline static void collectValues(string& stream, const string& inputValues) noexcept {
+			for (uint64_t i{ 0 }; i < 32 && i < inputValues.size(); ++i) {
 				stream += "'";
 				appendEscapedByte(stream, inputValues[i]);
 				stream += "' ";
 			}
 			return;
 		}
+
+		template<typename error_class> inline operator error_class() const noexcept {
+			return static_cast<error_class>(errorType);
+		}
+
+		inline string reportError() const noexcept {
+			return errorReport;
+		}
+
+		inline operator bool() const noexcept {
+			return errorClass != status_classes::unset;
+		}
+
+		JSONIFIER_INLINE void clear() noexcept {
+			errorClass = status_classes::unset;
+			errorReport.clear();
+		}
+
+		string errorReport{};
+		uint64_t errorType{};
+		status_classes errorClass{};
 	};
 
-	template<size_t buffer_size> inline static basic_stream<buffer_size>& operator<<(basic_stream<buffer_size>& os, const error& errorNew) noexcept {
-		os << errorNew.reportError();
-		return os;
-	}
-
-	inline static std::ostream& operator<<(std::ostream& os, const error& errorNew) noexcept {
-		os << errorNew.reportError();
+	template<internal::ostream_types ostream_type> inline ostream_type& operator<<(ostream_type& os, const error& errorNew) noexcept {
+		string value{ errorNew.reportError() };
+		os.write(value.data(), static_cast<int64_t>(value.size()));
 		return os;
 	}
 
