@@ -209,6 +209,43 @@ namespace jsonifier::internal::simd {
 		}
 	};
 
+	#if JSONIFIER_AVX512 && JSONIFIER_HAS_AVX512VBMI
+
+	struct pseudo_structural_masks {
+		uint64_t whitespaceOrOp;
+		uint64_t op;
+	};
+
+	struct ws_op_collector {
+		static constexpr uint8_t signBitAboveSpace{ 0x80u - 0x21u };
+
+		JSONIFIER_INLINE static pseudo_structural_masks impl(const simd_array_t in01, const jsonifier_simd_int_t whitespaceOpTable) noexcept {
+			uint64_t whitespaceOrOp{ opCmpEq(in01.get<0>(), opPermuteBytes(whitespaceOpTable, in01.get<0>())) };
+		#if JSONIFIER_COMPILER_CLANG
+			__asm__("" : "+r"(whitespaceOrOp));
+		#endif
+			const uint64_t aboveSpace{ opBitMask(opAddBytes(in01.get<0>(), setValues<jsonifier_simd_int_t, signBitAboveSpace>())) };
+			return { whitespaceOrOp, whitespaceOrOp & aboveSpace };
+		}
+	};
+
+	consteval array<uint8_t, 64> generateWhitespaceOpArray() noexcept {
+		static constexpr uint8_t values[]{ uint_c_v<' '>, uint_c_v<'\t'>, uint_c_v<'\n'>, uint_c_v<'\r'>, uint_c_v<','>, uint_c_v<':'>, uint_c_v<'['>, uint_c_v<']'>, uint_c_v<'{'>,
+			uint_c_v<'}'> };
+		array<uint8_t, 64> returnValues{};
+		for (uint64_t x{ 0 }; x < 64; ++x) {
+			returnValues[x] = static_cast<uint8_t>(x ^ 1u);
+		}
+		for (const uint8_t value: values) {
+			returnValues[value % 64] = value;
+		}
+		return returnValues;
+	}
+
+	alignas(simdBytesPerRegister) inline constexpr array<uint8_t, 64> whitespaceOpArray{ generateWhitespaceOpArray() };
+
+	#endif
+
 	template<uint64_t registerBytes, uint64_t registerCount> struct pod_cmp_eq_op {
 		using simd_type		  = simd_register_t<registerBytes>;
 		using simd_array_type = pod_simd_array_t<registerCount, registerBytes>;

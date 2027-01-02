@@ -653,7 +653,11 @@ namespace jsonifier::internal {
 			if constexpr (minified) {
 				resetImpl<minified, gateQuotes>(bsRegister, quoteRegister, opTable, spaceMask);
 			} else {
+#if JSONIFIER_AVX512 && JSONIFIER_HAS_AVX512VBMI
+				const jsonifier_simd_int_t whitespaceTableLocal{ simd::gatherValues<jsonifier_simd_int_t>(simd::whitespaceOpArray.data()) };
+#else
 				const jsonifier_simd_int_t whitespaceTableLocal{ simd::gatherValues<jsonifier_simd_int_t>(simd::whitespaceArray<simdBytesPerRegister>.data()) };
+#endif
 				resetImpl<minified, gateQuotes>(bsRegister, quoteRegister, opTable, spaceMask, whitespaceTableLocal);
 			}
 		}
@@ -664,6 +668,10 @@ namespace jsonifier::internal {
 			const uint64x2_t wsOp{ simd::ws_op_collector::impl(in01, opTable, spaceMask, whitespaceTableLocal) };
 			const uint64_t whitespace{ vgetq_lane_u64(wsOp, 0) };
 			const uint64_t op{ vgetq_lane_u64(wsOp, 1) };
+#elif JSONIFIER_AVX512 && JSONIFIER_HAS_AVX512VBMI
+			const simd::pseudo_structural_masks masks{ simd::ws_op_collector::impl(in01, whitespaceTableLocal) };
+			const uint64_t whitespace{ general_register_op<!gateQuotes>::impl(masks.whitespaceOrOp) };
+			const uint64_t op{ general_register_op<!gateQuotes>::impl(masks.op) };
 #else
 			const uint64_t whitespace{ general_register_op<!gateQuotes>::impl(simd::ws_collector::impl(in01, whitespaceTableLocal)) };
 			const uint64_t op{ general_register_op<!gateQuotes>::impl(simd::op_collector::impl(in01, opTable, spaceMask)) };

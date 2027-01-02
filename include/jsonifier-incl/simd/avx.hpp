@@ -380,6 +380,13 @@ namespace jsonifier::internal::simd {
 		return _mm512_shuffle_epi8(value, other);
 	}
 
+			#if JSONIFIER_HAS_AVX512VBMI
+	template<simd_int_512_types simd_int_t01, simd_int_512_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE auto opPermuteBytes(const simd_int_t01 table, const simd_int_t02 indices) noexcept {
+		return _mm512_permutexvar_epi8(indices, table);
+	}
+			#endif
+
 	template<simd_int_512_types simd_int_t01, simd_int_512_types simd_int_t02>
 	[[maybe_unused]] JSONIFIER_INLINE auto opCmpNeq(const simd_int_t01 value, const simd_int_t02 other) noexcept {
 		return static_cast<uint64_t>(_mm512_cmpneq_epi8_mask(value, other));
@@ -398,6 +405,11 @@ namespace jsonifier::internal::simd {
 	template<simd_int_512_types simd_int_t01, simd_int_512_types simd_int_t02>
 	[[maybe_unused]] JSONIFIER_INLINE auto opSubs(const simd_int_t01 value, const simd_int_t02 other) noexcept {
 		return _mm512_subs_epu8(value, other);
+	}
+
+	template<simd_int_512_types simd_int_t01, simd_int_512_types simd_int_t02>
+	[[maybe_unused]] JSONIFIER_INLINE auto opAddBytes(const simd_int_t01 value, const simd_int_t02 other) noexcept {
+		return _mm512_add_epi8(value, other);
 	}
 
 	template<simd_int_512_types simd_int_t01, simd_int_512_types simd_int_t02>
